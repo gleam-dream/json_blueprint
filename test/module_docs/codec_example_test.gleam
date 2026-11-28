@@ -68,7 +68,7 @@ pub fn supported(schema: codec.Schema) -> Bool {
     | codec.NullableSchema(_)
     | codec.UnionSchema(_)
     | codec.AnySchema -> False
-    // A kind added in a later 2.x release: reject what is not known.
+    // A kind added in a later minor release: reject what is not known.
     codec.OtherSchema(_) -> False
   }
 }

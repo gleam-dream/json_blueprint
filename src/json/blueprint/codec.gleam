@@ -96,7 +96,7 @@
 //// `schema_document` render it as JSON Schema; code that translates a
 //// schema, such as a provider adapter, reads it with `view`, which gives
 //// the kind at the root, and `description`. `view` has a fixed set of
-//// variants for 2.x, and a kind added later reaches it as
+//// variants within a major version, and a kind added later reaches it as
 //// `OtherSchema(document)`, so a match like this one keeps compiling:
 ////
 //// ```gleam
@@ -120,7 +120,7 @@
 ////     | codec.NullableSchema(_)
 ////     | codec.UnionSchema(_)
 ////     | codec.AnySchema -> False
-////     // A kind added in a later 2.x release: reject what is not known.
+////     // A kind added in a later minor release: reject what is not known.
 ////     codec.OtherSchema(_) -> False
 ////   }
 //// }
@@ -170,14 +170,15 @@ pub opaque type Schema {
 /// one for a provider. Children are `Schema` values: call `view` on them to
 /// walk the tree.
 ///
-/// Evolution policy: these variants are fixed for every 2.x release. A schema
-/// kind added in a minor release reaches `view` as `OtherSchema(document)`,
-/// where `document` is that kind's JSON Schema object, as `schema_value`
-/// renders it. A consumer written against 2.0 therefore keeps compiling and
-/// decides in its `OtherSchema` branch whether to forward the document or
-/// reject the schema. A dedicated variant for a new kind is a breaking change
-/// and arrives only in a major release; until then a minor release may add a
-/// function that reads it. No 2.0 schema produces `OtherSchema`.
+/// Evolution policy: these variants are fixed within a major version. A
+/// schema kind added in a minor release reaches `view` as
+/// `OtherSchema(document)`, where `document` is that kind's JSON Schema
+/// object, as `schema_value` renders it. A consumer written against an
+/// earlier minor release therefore keeps compiling and decides in its
+/// `OtherSchema` branch whether to forward the document or reject the schema.
+/// A dedicated variant for a new kind is a breaking change and arrives only
+/// in a major release; until then a minor release may add a function that
+/// reads it. No current schema kind produces `OtherSchema`.
 ///
 /// Descriptions are annotations, not kinds: `view` looks through them and
 /// `description` reads them, so a described string is still a
@@ -210,8 +211,8 @@ pub type SchemaView {
   UnionSchema(variants: List(VariantSchema))
   /// `value()`: any JSON value, `{}` in a document.
   AnySchema
-  /// A kind added after 2.0, as its JSON Schema object. See the evolution
-  /// policy above.
+  /// A kind added in a later minor release, as its JSON Schema object. See
+  /// the evolution policy above.
   OtherSchema(document: Value)
 }
 

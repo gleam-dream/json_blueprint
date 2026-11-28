@@ -1165,9 +1165,9 @@ pub fn placeholder_lets_a_generic_wrapper_derive_its_own_test() {
 
 // --- schema view -----------------------------------------------------------------
 
-/// Every stable kind, matched without a catch-all. If 2.x adds or removes a
-/// `SchemaView` variant, this stops compiling, which is the breaking change
-/// the evolution policy forbids outside a major release.
+/// Every stable kind, matched without a catch-all. If a minor release adds or
+/// removes a `SchemaView` variant, this stops compiling, which is the breaking
+/// change the evolution policy forbids outside a major release.
 fn kind(schema: codec.Schema) -> String {
   case codec.view(schema) {
     codec.StringSchema -> "string"
