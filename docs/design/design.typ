@@ -7,7 +7,7 @@
     #no-goal(title: "Claim general JSON Schema conformance")[The #term("term-finite-profile") has bounded independent evidence. A Draft 2020-12 dialect label does not imply support for every keyword or an arbitrary remote schema.]
     #invariant(title: "Runtime conversion never invokes generation", enforcement: "mechanism")[The package includes both contexts. Runtime conversion never invokes source generation; the application build explicitly calls generation and compiles its returned source. The consumer check compiles a production copy without development dependencies.]
     #points(
-      [Ownership and finite support are recorded in #adr(1). Generation placement is recorded in #adr(8). The owner selected version 2.0.0 for the consolidated package in #adr(13), superseding the hold in #adr(11). The 1.x API is removed in #adr(20); the #lnk("../MIGRATION.md")[migration guide] gives its codec and Value equivalents and the wire formats that changed.],
+      [Ownership and finite support are recorded in #adr(1). Generation placement is recorded in #adr(8). The legacy decoder API is removed in #adr(20); the #lnk("../MIGRATION.md")[migration guide] gives its codec and Value equivalents and the wire formats that changed.],
     )
   ])
 
@@ -60,7 +60,7 @@
     ]
     #subsection(title: "Executable documentation")[
       #points(
-        [Usage is compiled code. Each topic is a module of the #lnk("../../examples/README.md")[examples package], which the gate builds and runs on both targets. The shared pinned Snips tool synchronizes README snippets from marked regions of compiled, tested examples. Local bespoke snippet-equality checkers remain removed. The move from the removed 1.x API to codecs is a compiled test, #lnk("../../examples/test/migration_test.gleam")[examples/test/migration_test.gleam]. Public module examples and the codegen consumer remain executable behavioral tests.],
+        [Usage is compiled code. Each topic is a module of the #lnk("../../examples/README.md")[examples package], which the gate builds and runs on both targets. The shared pinned Snips tool synchronizes README snippets from marked regions of compiled, tested examples. Local bespoke snippet-equality checkers remain removed. The move from the removed legacy decoder API to codecs is a compiled test, #lnk("../../examples/test/migration_test.gleam")[examples/test/migration_test.gleam]. Public module examples and the codegen consumer remain executable behavioral tests.],
         [Prose and checked examples stay aligned. Documentation that states a limit or default names the design section that owns it.],
       )
     ]
