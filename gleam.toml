@@ -2,7 +2,7 @@ name = "json_blueprint"
 version = "3.0.0"
 internal_modules = ["json/blueprint/internal", "json/blueprint/internal/*", "json/blueprint/codegen/internal", "json/blueprint/codegen/internal/*"]
 
-description = "Simplify JSON encoding/decoding while automatically generating JSON schemas for your data types."
+description = "Bidirectional JSON codecs with strict decoding, exact numbers and Draft 2020-12 schemas derived from the same definition."
 licences = ["MIT"]
 repository = { type = "github", user = "gleam-dream", repo = "json_blueprint" }
 
