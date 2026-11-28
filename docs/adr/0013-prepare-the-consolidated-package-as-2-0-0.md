@@ -2,6 +2,8 @@
 
 <a id="adr-0013"></a>
 
+- **Status.** The version choice is historical: [ADR-0020](0020-remove-the-1x-api.md#adr-0020) removes the legacy modules this decision kept, and the package moved to 3.0.0. Generator and runtime APIs still share one compatibility boundary, now the 3.x one.
+
 - **Decision, 2026-10-25.** Prepare `json_blueprint` version 2.0.0 with its legacy
   modules, codecs, exact values, runtime contracts, and source generators in one
   package. The owner selected this version and requested migration instructions.

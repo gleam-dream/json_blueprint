@@ -2,7 +2,7 @@
 
 <a id="adr-0016"></a>
 
-- **Status.** Partly superseded by [ADR-0020](0020-remove-the-1x-api.md#adr-0020), which removes the standard-native generated decoder.
+- **Status.** Partly superseded by [ADR-0020](0020-remove-the-1x-api.md#adr-0020), which removes the standard-native generated decoder and the frozen legacy APIs; the package moved to 3.0.0, so the statement below that they and version 2.0.0 are unchanged no longer holds.
 
 - **Decision.** The typed-definition generator emits specialized text encoders,
   strict native-tree decoders and schema structures. Its codec accessor registers
