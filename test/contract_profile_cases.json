@@ -350,7 +350,7 @@
     "path": "$[\"maximum\"]"
   },
   {
-    "name": "nullable-boolean",
+    "name": "nullable-any",
     "schema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "anyOf": [
@@ -360,8 +360,8 @@
         true
       ]
     },
-    "kind": "unsupported",
-    "path": "$[\"anyOf\"][1]"
+    "kind": "accepted",
+    "path": "$"
   },
   {
     "name": "nullable-empty",

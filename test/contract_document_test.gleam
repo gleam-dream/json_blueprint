@@ -953,3 +953,21 @@ pub fn document_nullable_takes_any_supported_inner_schema_test() {
     )),
   )
 }
+
+pub fn document_nullable_takes_a_boolean_schema_alternative_test() {
+  // `true` is the any schema, as it is at the top level.
+  let assert Ok(any_inner) =
+    contract.load(doc("\"anyOf\":[{\"type\":\"null\"},true]"))
+  contract.schema(any_inner)
+  |> codec.to_tree
+  |> should.equal(tree.NullableSchema(tree.AnySchema))
+
+  // `false` stays refused, at the alternative's own path.
+  contract.load(doc("\"anyOf\":[false,{\"type\":\"null\"}]"))
+  |> should.equal(
+    Error(contract.UnsupportedDocument(
+      [Field("anyOf"), Index(0)],
+      contract.UnsupportedSchemaForm,
+    )),
+  )
+}

@@ -1305,16 +1305,8 @@ fn parse_nullable(
     value.Array([left, right]) -> {
       let left_path = at(path, Index(0))
       let right_path = at(path, Index(1))
-      use left_members <- result.try(schema_members(left, left_path))
-      use left_members <- result.try(without_description(
-        left_members,
-        left_path,
-      ))
-      use right_members <- result.try(schema_members(right, right_path))
-      use right_members <- result.try(without_description(
-        right_members,
-        right_path,
-      ))
+      use left_members <- result.try(alternative_members(left, left_path))
+      use right_members <- result.try(alternative_members(right, right_path))
       case is_null_schema(left_members), is_null_schema(right_members) {
         True, False -> {
           use parsed <- result.map(parse_schema(right, right_path))
@@ -1330,6 +1322,21 @@ fn parse_nullable(
     value.Array([]) -> Error(malformed(path, InvalidNullableAlternatives))
     value.Array(_) -> Error(unsupported(path, ArbitraryUnion))
     _ -> Error(malformed(path, ExpectedArray))
+  }
+}
+
+/// The members used to recognise the null alternative. A boolean schema is
+/// never null; `parse_schema` decides whether it is supported.
+fn alternative_members(
+  raw: Value,
+  path: List(PathSegment),
+) -> Result(List(#(String, Value)), DocumentError) {
+  case raw {
+    value.Bool(_) -> Ok([])
+    _ -> {
+      use members <- result.try(schema_members(raw, path))
+      without_description(members, path)
+    }
   }
 }
 
