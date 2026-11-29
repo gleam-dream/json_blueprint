@@ -6,11 +6,11 @@
 //// the kind at the root, and `codec.description`. A description is not a kind:
 //// `view` looks through it and `description` reads it.
 ////
-//// The variants of `SchemaView` are fixed for every 2.x release. A schema
+//// The variants of `SchemaView` are fixed within a major version. A schema
 //// kind added in a minor release reaches `view` as `OtherSchema(document)`,
-//// with the kind's JSON Schema object, so code written against 2.0 keeps
-//// compiling and decides in that branch whether to forward the document or
-//// refuse the schema.
+//// with the kind's JSON Schema object, so code written against an earlier
+//// minor release keeps compiling and decides in that branch whether to
+//// forward the document or refuse the schema.
 ////
 //// A schema is never built by hand. `codec.map_enum_labels` derives one with
 //// other labels in its string enumerations, and `codec.map_descriptions` one

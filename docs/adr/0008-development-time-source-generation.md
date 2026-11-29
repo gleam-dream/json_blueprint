@@ -2,6 +2,8 @@
 
 <a id="adr-0008"></a>
 
+- **Status.** The closing statement that the ADR 0011 version hold remains in force is superseded by [ADR-0013](0013-prepare-the-consolidated-package-as-2-0-0.md#adr-0013), recorded the same day, which ended the hold.
+
 - **Decision.** The typed-definition generator is a dev-only package. Runtime applications use generated source and stable major-version runtime helpers. Schema materialization remains a distinct internal experiment. Full schema-driven native generation remains intended capability.
 - **Rationale.** Generation needs explicit source references and a compiler to establish native types. Keeping it outside application dependencies avoids a runtime type-generation fiction and unnecessary generator machinery in the ordinary facade.
 - **Alternatives.** A runtime schema cannot supply a compiled native type parameter. Emitting opaque callbacks without source references cannot reconstruct their code. Publishing every lowering helper as ordinary API adds compatibility obligations without ordinary consumer capability.

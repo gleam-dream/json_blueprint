@@ -5,7 +5,7 @@
   #section(title: "Foundation", lead: [One definition supplies typed conversion and an inspectable JSON contract.], body: [
     #goal(title: "Describe schema-aware data once")[Applications retain one #term("term-codec") for JSON conversion, schema publication, and schema-aware composition. Runtime schema documents produce contracts for wire validation.]
     #goal(title: "Reject hostile input within explicit bounds")[Strict text admission retains exact numbers and duplicate-key evidence. A byte bound and a nesting-depth bound apply by default, and a trusted caller removes them explicitly; consumers own numeric policies and any policy over decoded structure.]
-    #invariant(title: "Every text decoder parses within the default bounds", enforcement: "mechanism")[Codecs and generated modules decode text only through the strict parser, so the default byte and depth bounds apply to every text decoder the package offers. The 1.x decoders that parsed with gleam/json behind a byte check alone are removed.]
+    #invariant(title: "Every text decoder parses within the default bounds", enforcement: "mechanism")[Codecs and generated modules decode text only through the strict parser, so the default byte and depth bounds apply to every text decoder the package offers. The legacy decoders that parsed with gleam/json behind a byte check alone are removed.]
     #invariant(title: "Number comparison preserves mathematical value", enforcement: "mechanism")[#term("term-exact-number") comparison and integrality never pass through Float. Native construction and projection check target representation limits.]
     #invariant(title: "A witness retains the value that was validated", enforcement: "mechanism")[A #term("term-validated-value") retains an immutable value and the accepting normalized schema. A replacement value requires another validation.]
     #invariant(title: "Unknown schema never becomes inferred schema", enforcement: "mechanism")[A custom codec without a schema reports UnknownSchema. Every enclosing schema query propagates that absence.]
@@ -13,7 +13,7 @@
     #principle(title: "Keep wire acceptance separate from native projection")[A schema may accept an exact value that a requested native type cannot represent. Callers distinguish schema rejection, parse rejection, and native conversion failure.]
     #principle(title: "Keep callback ownership explicit")[Caller mappings own their laws and application checks. A retained schema does not certify a callback's inverse, purity, or encoding behavior.]
     #points(
-      [Ownership and finite support are recorded in #adr(1). Number policy is recorded in #adr(2). Native admission supersedes #adr(3) in #adr(14); #adr(19) supersedes its byte-only default with byte and depth bounds on by default. #adr(20) removes the 1.x API that #adr(7) froze. #adr(21) extends the finite profile of #adr(1) to accept and ignore annotation keywords.],
+      [Ownership and finite support are recorded in #adr(1). Number policy is recorded in #adr(2). Native admission supersedes #adr(3) in #adr(14); #adr(19) supersedes its byte-only default with byte and depth bounds on by default. #adr(20) removes the legacy decoder API that #adr(7) froze. #adr(21) extends the finite profile of #adr(1) to accept and ignore annotation keywords.],
     )
   ])
 
@@ -189,7 +189,7 @@
         [success], [r / empty object], [Decode the retained r from a closed empty object; encoder ignores input],
       ))
       #points(
-        [Generated codecs may register a specialized text encoder and native-tree decoder through the versioned internal registration seam. Ordinary codec operations dispatch to those functions; composing a new ordinary container or mapping retains Value encoding semantics rather than propagating the text shortcut. The generation context owns emitted source. #adr(16)],
+        [Generated codecs may register a specialized text encoder and native-tree decoder through the internal registration seam, which carries the generated-helper compatibility contract. Ordinary codec operations dispatch to those functions; composing a new ordinary container or mapping retains Value encoding semantics rather than propagating the text shortcut. The generation context owns emitted source. #adr(16)],
         [A codec's accepted native domain can be narrower than its schema. Native Int digit limits and Float overflow are projections, not mathematical schema constraints. try_map may impose application checks that its preserved schema cannot express.],
         [For caller-authored mappings, a successful encode/decode roundtrip is a caller law. The type system proves neither inverse mappings nor equality to a schema language. A constant success codec has the retained constant as its valid native domain.],
         [DefinitionError distinguishes duplicate names/tags, empty union/enum, duplicate enum native values, reversed bounds, unsafe JavaScript integer bounds, and a field continuation that does not finish a record. Diagnostics name definition data rather than untrusted input.],
@@ -225,7 +225,7 @@
         #then[Re-encoding includes the field with null.]
       ]
       #points(
-        [A field holds its child codec, continuation and getter once, so a value bound before the field chain is copied once, however late the field that uses it. The #lnk("../../CODEC-PRACTICE.md")[codec practice guide] states the consumer rules for each minimum version. #adr(18)],
+        [A field holds its child codec, continuation and getter once, so a value bound before the field chain is copied once, however late the field that uses it. The #lnk("../../CODEC-PRACTICE.md")[codec practice guide] states the consumer rules for sending codecs between processes. #adr(18)],
         [A total mapped record has no record-builder continuation capability. A field continuation must remain a field/success record codec; terminating it in another shape is NotARecord.],
         [An Order total that differs from earlier decoded item quantities can return Custom at Field("total") when the check belongs inside that field's codec. Mapping the whole record reports at the record root. #adr(4) records the builder and definition-error policy.],
       )
@@ -274,7 +274,7 @@
       #points(
         [EncodeError and DecodeError each carry a root-to-leaf List(PathSegment) and structured Reason. Field(name) and Index(index) locate data. Empty paths identify the root; parse failures become InvalidJson at the root with their own byte location.],
         [Built-in rendered value reasons omit input values and unknown names from diagnostics. The typed path can still contain a name from the input. Custom messages render verbatim; the caller owns redaction and user-facing safety.],
-        [Reason and ParseReason may gain minor-release alternatives. Callers use a fallback branch where exhaustiveness across upgrades matters. Schema errors, document errors, definition errors, parse errors, value errors, and number projections remain separate outcome families.],
+        [Reason and ParseReason may gain alternatives without a breaking change. Callers use a fallback branch where exhaustiveness across upgrades matters. Schema errors, document errors, definition errors, parse errors, value errors, and number projections remain separate outcome families.],
       )
     ]
   ])
@@ -284,9 +284,9 @@
     #subsection(title: "Schema discovery and public projection")[
       #points(
         [codec.schema returns an opaque #term("term-schema") or UnknownSchema after definition discovery. schema_value renders the schema node; schema_document adds the Draft 2020-12 declaration; schema_json renders the complete document as text.],
-        [#term("term-schema-view") has fixed alternatives throughout 2.x: StringSchema, StringEnumSchema, IntSchema, IntegerRangeSchema, NumberSchema, NumberRangeSchema, BoolSchema, PairSchema, ListSchema, NullableSchema, ObjectSchema, UnionSchema, AnySchema, and OtherSchema.],
+        [#term("term-schema-view") has a fixed set of alternatives, each a projection of a finite schema kind.],
         [Descriptions are optional annotations read by codec.description; view looks through them. The latest description at one node replaces the earlier one. Child descriptions remain local to their nodes.],
-        [A future minor-release kind reaches OtherSchema with its rendered schema object. A dedicated projection alternative requires a major release. PropertySchema and VariantSchema may gain fields; consumers read them by label. No current finite kind produces OtherSchema. #adr(5) records the evolution contract.],
+        [A schema kind added without a breaking change reaches OtherSchema with its rendered schema object. A dedicated projection alternative is a breaking change. PropertySchema and VariantSchema may gain fields; consumers read them by label. No current finite kind produces OtherSchema. #adr(5) records the evolution contract.],
         [map_enum_labels returns the schema with every string-enum label at any depth passed through a caller function. Structure, label order, bounds, property names, union tags and descriptions are unchanged, so the result equals the schema that string_enum of the mapped labels describes in the same places. Two labels of one enumeration mapped to one string return DuplicateEnumLabel with the repeated mapped label; separate enumerations may share a label, and the empty string remains a label. map_descriptions returns the schema with every description passed through a caller function; it is total and the result is a #term("term-contract-match") of its input. Both leave the source codec unchanged, so a codec whose labels were mapped no longer matches a contract of the mapped schema. #adr(17) records the scope.],
       )
     ]
@@ -302,7 +302,7 @@
         [Closed object], [type, properties, required, additionalProperties], [All three structure members explicit; additionalProperties must be false],
         [Homogeneous array], [type, items], [Exactly one item schema],
         [Pair], [type, prefixItems, minItems, maxItems], [Two prefix schemas and both lengths equal two; no items member],
-        [Nullable], [anyOf], [Exactly one plain null schema plus one supported object schema],
+        [Nullable], [anyOf], [Exactly two alternatives, in either order: a plain null schema and one other supported schema of any shape],
         [Tagged union], [type object, oneOf], [Nonempty closed variants; tag const string; exactly declared payload presence],
       ))
       #points(
@@ -383,7 +383,7 @@
     #points(
       [A family enters the profile only when it defines encoding and decoding agreement, schema semantics, rejection behavior, finite resource policy, and independent oracle fixtures. No constraint is silently discarded to accept a remote schema.],
       [Provider and protocol consumers own admission of a supported schema. They may reject AnySchema, tuple forms, optionality, unions, numeric precision, or future OtherSchema independently of generic local validity. Successful local loading is not proof of remote acceptance.],
-      [#adr(1) records the rationale and scope. The 1.x schema renderer that described a broader language without enforcing it is removed (#adr(20)).],
+      [#adr(1) records the rationale and scope. The legacy schema renderer that described a broader language without enforcing it is removed (#adr(20)).],
     )
   ])
 

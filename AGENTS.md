@@ -2,7 +2,7 @@
 
 - JSON Blueprint owns schema-aware values, codecs, schema projection and finite runtime contracts. Protocol admission, business policy and execution belong to consumers.
 - Read the design (`docs/design/`), glossary, coverage and the relevant ADRs before changing behavior. Keep unbuilt intent in the pending ledgers and out of the present-tense design.
-- The 1.x root and schema modules are removed (ADR 0020); every text decoder parses through the bounded strict parser. Source generators belong to this package and run through explicit build tasks. Version 2.0.0 is the published baseline (ADR 0013); further version changes require an explicit release decision.
+- The 1.x root and schema modules are removed (ADR 0020); every text decoder parses through the bounded strict parser. Source generators belong to this package and run through explicit build tasks. Version changes require an explicit release decision (ADR 0013).
 - Strict Value parsing and the `gleam/json` bridges (`codec.decoder`, `value.decoder`) have different precision, duplicate-key and resource guarantees; the bridges leave them to whoever parsed the text.
 
 ## Commands

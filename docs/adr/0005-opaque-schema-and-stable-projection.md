@@ -2,6 +2,8 @@
 
 <a id="adr-0005"></a>
 
+- **Status.** The "fixed 2.x" wording below is read as fixed within each major version: version 3.0.0 keeps the same `SchemaView` variants under the same evolution contract.
+
 - **Decision.** Schema is opaque. `view` exposes a fixed 2.x `SchemaView` with opaque children and `OtherSchema(document)` for future minor-release kinds. Descriptions use an accessor rather than another kind wrapper.
 - **Rationale.** Exhaustive matching on the former transparent union meant adding one schema kind broke provider and protocol walkers. A documented fallback branch could not enforce future compatibility.
 - **Alternatives.** A kind-only classification cannot support recursive provider conversion. A visitor callback record itself changes when a new callback is added. An opaque visitor builder with a default is heavier than the stable projection.

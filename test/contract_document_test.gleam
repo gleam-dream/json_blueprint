@@ -917,3 +917,57 @@ pub fn document_errors_deep_in_a_schema_keep_root_to_leaf_paths_test() {
     )),
   )
 }
+
+pub fn document_nullable_takes_any_supported_inner_schema_test() {
+  // The null alternative may come first or second, and the other alternative
+  // need not be an object.
+  let assert Ok(null_first) =
+    contract.load(doc("\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]"))
+  contract.same_schema(null_first, contract_of(codec.nullable(codec.int())))
+  |> should.equal(True)
+
+  let assert Ok(null_second) =
+    contract.load(doc(
+      "\"anyOf\":[{\"type\":\"array\",\"items\":{\"type\":\"string\"}},{\"type\":\"null\"}]",
+    ))
+  contract.same_schema(
+    null_second,
+    contract_of(codec.nullable(codec.list(codec.string()))),
+  )
+  |> should.equal(True)
+
+  let assert Ok(nested) =
+    contract.load(doc(
+      "\"anyOf\":[{\"type\":\"null\"},{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"boolean\"}]}]",
+    ))
+  contract.schema(nested)
+  |> codec.to_tree
+  |> should.equal(tree.NullableSchema(tree.NullableSchema(tree.BoolSchema)))
+
+  // Two null alternatives are not a nullable schema.
+  contract.load(doc("\"anyOf\":[{\"type\":\"null\"},{\"type\":\"null\"}]"))
+  |> should.equal(
+    Error(contract.UnsupportedDocument(
+      [Field("anyOf")],
+      contract.ArbitraryUnion,
+    )),
+  )
+}
+
+pub fn document_nullable_takes_a_boolean_schema_alternative_test() {
+  // `true` is the any schema, as it is at the top level.
+  let assert Ok(any_inner) =
+    contract.load(doc("\"anyOf\":[{\"type\":\"null\"},true]"))
+  contract.schema(any_inner)
+  |> codec.to_tree
+  |> should.equal(tree.NullableSchema(tree.AnySchema))
+
+  // `false` stays refused, at the alternative's own path.
+  contract.load(doc("\"anyOf\":[false,{\"type\":\"null\"}]"))
+  |> should.equal(
+    Error(contract.UnsupportedDocument(
+      [Field("anyOf"), Index(0)],
+      contract.UnsupportedSchemaForm,
+    )),
+  )
+}
