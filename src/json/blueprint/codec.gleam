@@ -133,6 +133,7 @@
 //// Both return another checked `Schema` of the same structure and leave the
 //// codec as it is.
 
+import gleam/bit_array
 import gleam/dict.{type Dict}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
@@ -1160,7 +1161,9 @@ pub fn integer_between(minimum: Int, maximum: Int) -> Codec(Int) {
 
 fn digit_count(item: Int) -> Int {
   // Digits are ASCII, so bytes count them without walking graphemes.
-  string.byte_size(int.to_string(int.absolute_value(item)))
+  bit_array.byte_size(
+    bit_array.from_string(int.to_string(int.absolute_value(item))),
+  )
 }
 
 fn within(item: Number, lower: Number, upper: Number) -> Bool {

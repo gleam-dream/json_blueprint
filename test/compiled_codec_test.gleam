@@ -1,5 +1,6 @@
 import generated/option_codec
 import generated/order_codec
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -407,13 +408,14 @@ pub fn generated_json_rejects_text_above_one_mebibyte_test() {
   let fitting =
     order_json_with_note(string.repeat(
       "a",
-      one_mebibyte - string.byte_size(base),
+      one_mebibyte - bit_array.byte_size(bit_array.from_string(base)),
     ))
-  string.byte_size(fitting) |> should.equal(one_mebibyte)
+  bit_array.byte_size(bit_array.from_string(fitting))
+  |> should.equal(one_mebibyte)
   let oversized =
     order_json_with_note(string.repeat(
       "a",
-      one_mebibyte - string.byte_size(base) + 1,
+      one_mebibyte - bit_array.byte_size(bit_array.from_string(base)) + 1,
     ))
 
   order_codec.decode_order_json(fitting) |> should.be_ok

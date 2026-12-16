@@ -457,7 +457,7 @@ fn describe(expression: String, description: option.Option(String)) -> String {
 // token. Bounds admitted with limits larger than defaults remain representable.
 fn exact_bound(value: number.Number) -> String {
   let token = number.to_string(value)
-  let length = string.byte_size(token)
+  let length = bit_array.byte_size(bit_array.from_string(token))
   let exponent = case string.split_once(token, "e") {
     Error(_) -> 0
     Ok(#(_, digits)) -> {

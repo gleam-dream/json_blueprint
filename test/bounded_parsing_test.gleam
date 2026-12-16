@@ -1,3 +1,4 @@
+import gleam/bit_array
 import gleam/list
 import gleam/order
 import gleam/string
@@ -18,7 +19,8 @@ fn shares_input(text: String) -> Bool
 
 /// `text` padded with trailing spaces to exactly `size` bytes.
 fn padded(text: String, size: Int) -> String {
-  text <> string.repeat(" ", size - string.byte_size(text))
+  text
+  <> string.repeat(" ", size - bit_array.byte_size(bit_array.from_string(text)))
 }
 
 fn byte_limit_failure(max: Int) -> codec.DecodeError {
@@ -68,7 +70,7 @@ pub fn strict_decode_counts_utf8_bytes_test() {
   // Each "é" is one UTF-16 code unit but two UTF-8 bytes.
   let fits = "\"" <> string.repeat("é", { one_mib - 2 } / 2) <> "\""
   let over = "\"" <> string.repeat("é", one_mib / 2) <> "\""
-  string.byte_size(fits) |> should.equal(one_mib)
+  bit_array.byte_size(bit_array.from_string(fits)) |> should.equal(one_mib)
   codec.decode_json(codec.string(), fits) |> should.be_ok
   codec.decode_json(codec.string(), over)
   |> should.equal(Error(byte_limit_failure(one_mib)))
