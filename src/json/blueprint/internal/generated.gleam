@@ -66,10 +66,6 @@ fn at_decode(
 
 // --- errors for generated enum arms -------------------------------------------
 
-pub fn unknown_enum_value() -> Result(a, EncodeError) {
-  refuse(codec.UnknownEnumValue)
-}
-
 pub fn unknown_enum_label() -> Result(a, DecodeError) {
   fail(codec.UnknownEnumLabel)
 }

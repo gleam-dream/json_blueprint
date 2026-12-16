@@ -95,3 +95,34 @@ pub fn generated_nested_nullable_is_refused_test() {
     )
     == Error(codegen.InvalidDefinition(codec.NestedNullable))
 }
+
+// --- generated enum encoders ---------------------------------------------------
+
+pub type Role {
+  Admin
+  Member
+}
+
+/// A generated enum encoder matches the listed constructors with no
+/// catch-all, so the compiler refuses a definition that misses one where
+/// the generated module is compiled. 3.x compared by equality and returned
+/// `UnknownEnumValue` from a catch-all when a value hit the missing one.
+pub fn generated_enum_encoder_matches_every_constructor_test() {
+  let assert Ok(admin) =
+    codegen.enum_variant("admin", Admin, "definition_checks_test.Admin")
+  let assert Ok(member) =
+    codegen.enum_variant("member", Member, "definition_checks_test.Member")
+  let assert Ok(definition) =
+    codegen.string_enum("definition_checks_test.Role", [admin, member])
+  let assert Ok(module) = codegen.compile("generated/role", "role", definition)
+  assert !string.contains(module.content, "unknown_enum_value")
+  assert !string.contains(module.content, "_ if item ==")
+  assert string.contains(
+    module.content,
+    "    definition_checks_test.Admin -> Ok(value.String(\"admin\"))",
+  )
+  assert string.contains(
+    module.content,
+    "    definition_checks_test.Member -> Ok(json.string(\"member\"))",
+  )
+}

@@ -9,7 +9,7 @@ import json/blueprint/value
 import materialize_fixtures
 
 pub const generated_fingerprint: String =
-  "62637488964056E21A59281CFE086A043DA2013C"
+  "B806E456B333EB58C5FFF6B425EBB484DB84E8F6"
 
 const order_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
@@ -592,14 +592,11 @@ fn order_compiled_inner_properties_right_value_encode(
   item: materialize_fixtures.OrderStatus,
 ) -> Result(value.Value, codec.EncodeError) {
   case item {
-    _ if item == materialize_fixtures.Pending -> Ok(value.String("pending"))
-    _ if item == materialize_fixtures.Processing ->
-      Ok(value.String("processing"))
-    _ if item == materialize_fixtures.ShippedQuoted ->
+    materialize_fixtures.Pending -> Ok(value.String("pending"))
+    materialize_fixtures.Processing -> Ok(value.String("processing"))
+    materialize_fixtures.ShippedQuoted ->
       Ok(value.String("shipped\n\r\f\t\"quoted\""))
-    _ if item == materialize_fixtures.DeliveredUnicode ->
-      Ok(value.String("delivered 🚀 fn"))
-    _ -> generated.unknown_enum_value()
+    materialize_fixtures.DeliveredUnicode -> Ok(value.String("delivered 🚀 fn"))
   }
 }
 
@@ -623,13 +620,11 @@ fn order_compiled_inner_properties_right_value_native_encode(
   item: materialize_fixtures.OrderStatus,
 ) -> Result(json.Json, codec.EncodeError) {
   case item {
-    _ if item == materialize_fixtures.Pending -> Ok(json.string("pending"))
-    _ if item == materialize_fixtures.Processing -> Ok(json.string("processing"))
-    _ if item == materialize_fixtures.ShippedQuoted ->
+    materialize_fixtures.Pending -> Ok(json.string("pending"))
+    materialize_fixtures.Processing -> Ok(json.string("processing"))
+    materialize_fixtures.ShippedQuoted ->
       Ok(json.string("shipped\n\r\f\t\"quoted\""))
-    _ if item == materialize_fixtures.DeliveredUnicode ->
-      Ok(json.string("delivered 🚀 fn"))
-    _ -> generated.unknown_enum_value()
+    materialize_fixtures.DeliveredUnicode -> Ok(json.string("delivered 🚀 fn"))
   }
 }
 

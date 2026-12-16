@@ -9,7 +9,6 @@ pub type OrderStatus {
   Processing
   ShippedQuoted
   DeliveredUnicode
-  Unmapped
 }
 
 /// `note` is absent (`None`), `null` (`Some(None)`) or a string

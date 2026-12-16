@@ -9,7 +9,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "9D3732F11A909C7C903DD605651D5E19008DF249"
+  "53FC7A52E058046559FC7F2345D70ABD4914E2E9"
 
 const export_job_schema_value: schema_tree.Tree =
   schema_tree.DescribedSchema(
@@ -113,10 +113,9 @@ fn export_job_compiled_inner_properties_left_left_left_right_value_encode(
   item: export_job.Format,
 ) -> Result(value.Value, codec.EncodeError) {
   case item {
-    _ if item == export_job.Csv -> Ok(value.String("csv"))
-    _ if item == export_job.Json -> Ok(value.String("json"))
-    _ if item == export_job.Pdf -> Ok(value.String("pdf"))
-    _ -> generated.unknown_enum_value()
+    export_job.Csv -> Ok(value.String("csv"))
+    export_job.Json -> Ok(value.String("json"))
+    export_job.Pdf -> Ok(value.String("pdf"))
   }
 }
 
@@ -139,10 +138,9 @@ fn export_job_compiled_inner_properties_left_left_left_right_value_native_encode
   item: export_job.Format,
 ) -> Result(json.Json, codec.EncodeError) {
   case item {
-    _ if item == export_job.Csv -> Ok(json.string("csv"))
-    _ if item == export_job.Json -> Ok(json.string("json"))
-    _ if item == export_job.Pdf -> Ok(json.string("pdf"))
-    _ -> generated.unknown_enum_value()
+    export_job.Csv -> Ok(json.string("csv"))
+    export_job.Json -> Ok(json.string("json"))
+    export_job.Pdf -> Ok(json.string("pdf"))
   }
 }
 

@@ -188,17 +188,6 @@ pub fn generated_nested_codec_matches_runtime_errors_test() {
   |> should.equal(codec.encode(runtime, outside_range))
   order_codec.encode_order_json(outside_range)
   |> should.equal(codec.encode_json(runtime, outside_range))
-
-  let unknown_status =
-    materialize_fixtures.Order(..order, status: materialize_fixtures.Unmapped)
-  codec.encode(runtime, unknown_status)
-  |> should.equal(Error(EncodeError([Field("status")], codec.UnknownEnumValue)))
-  order_codec.encode_order(unknown_status)
-  |> should.equal(codec.encode(runtime, unknown_status))
-  codec.encode(generated, unknown_status)
-  |> should.equal(codec.encode(runtime, unknown_status))
-  order_codec.encode_order_json(unknown_status)
-  |> should.equal(codec.encode_json(runtime, unknown_status))
 }
 
 pub fn generated_codec_reports_every_decode_reason_like_runtime_test() {
@@ -339,10 +328,13 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   |> should.equal(codec.schema(wrapped(runtime)))
   codec.encode(
     wrapped(generated),
-    materialize_fixtures.Order(..order, status: materialize_fixtures.Unmapped),
+    materialize_fixtures.Order(..order, order_id: 0),
   )
   |> should.equal(
-    Error(EncodeError([Field("order"), Field("status")], codec.UnknownEnumValue)),
+    Error(EncodeError(
+      [Field("order"), Field("order_id")],
+      codec.IntegerOutsideRange(1, 999_999),
+    )),
   )
 }
 
