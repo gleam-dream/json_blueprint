@@ -1,19 +1,19 @@
 # JSON Blueprint
 
-> **Version 3.0.0 is a breaking release.** Read the
+> **Version 4.0.0 is a breaking release.** Read the
 > [migration guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/MIGRATION.md)
-> before upgrading from 2.x or 1.x.
+> before upgrading from 3.x or earlier.
 >
-> - Every text decoder now refuses input nested deeper than 128 levels (and
->   larger than 1 MiB) by default. Raise the bound with `value.with_max_depth`,
->   or use `value.unlimited()` for trusted text.
-> - The 1.x modules `json/blueprint` and `json/blueprint/schema` are removed.
->   Use codecs.
-> - Generated codecs no longer export `decode_<name>_json_native`. Call
->   `decode_<name>_json` and regenerate checked-in modules.
-> - `contract.parse` now accepts and ignores annotation keywords such as
->   `title` and `default`.
-> - Dependents move their range to `>= 3.0.0 and < 4.0.0`.
+> - Encoding is total: `codec.encode` returns a `Value` and
+>   `codec.encode_json` a `String`, and `EncodeError` is removed. Only
+>   `codec.to_json` can fail, with `UnrepresentableNumber`.
+> - `integer_between` and `number_between` map to a type of yours that owns
+>   the range, and `string_enum` takes a label function.
+> - `try_map` and `custom` take total encode functions.
+> - `contract.value_codec` is a `Codec(ValidatedValue)`.
+> - A `nullable` inside a `nullable` is a definition mistake.
+> - Generated modules encode without `Result`; regenerate checked-in modules.
+> - Dependents move their range to `>= 4.0.0 and < 5.0.0`.
 
 [![CI](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml)
 [![json_blueprint on Hex](https://img.shields.io/hexpm/v/json_blueprint?label=Hex%3A%20json_blueprint)](https://hex.pm/packages/json_blueprint)
@@ -48,11 +48,12 @@ authorization, protocol policy, and effects in custom callbacks.
 - Tagged unions represent sum types as `{"tag": "...", "value": ...}`;
   unit variants omit `value`.
 - Built-in codecs cover strings, booleans, integers, exact numbers, lists,
-  pairs, enums, nullable values, and inclusive numeric bounds.
+  pairs, enums, nullable values, and inclusive numeric bounds on a type that
+  owns them.
 - `map`, `try_map`, and `custom` adapt application types; later fields can be
   checked against fields already decoded.
-- Encode and decode failures carry JSON paths, and definition mistakes have
-  typed errors. Native parse-error locations are unavailable.
+- Encoding cannot fail. Decode failures carry JSON paths, and definition
+  mistakes have typed errors. Native parse-error locations are unavailable.
 - `value.parse` admits bounded text, preserves exact JSON numbers, and rejects
   repeated object keys. `Value` can also bridge to `gleam/json` and
   `gleam/dynamic/decode`.
@@ -82,15 +83,15 @@ acceptance, while a `Codec(a)` owns conversion to and from an application type.
 
 ## Installation
 
-Install JSON Blueprint 3 from Hex:
+Install JSON Blueprint 4 from Hex:
 
 ```sh
-gleam add json_blueprint@3
+gleam add json_blueprint@4
 ```
 
 The 1.x `json/blueprint` and `json/blueprint/schema` modules are removed in
 3.0; 2.x releases still include them. Before upgrading an existing
-application from 2.x or 1.x, follow the
+application from 3.x or earlier, follow the
 [migration guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/MIGRATION.md).
 
 ## Choosing a codec
@@ -131,21 +132,44 @@ pub type Role {
   Member
 }
 
+/// An age from 0 to 150; `new_age` is the only way to build one.
+pub opaque type Age {
+  Age(years: Int)
+}
+
+pub fn new_age(years: Int) -> Result(Age, String) {
+  case years >= 0 && years <= 150 {
+    True -> Ok(Age(years))
+    False -> Error("an age is from 0 to 150")
+  }
+}
+
+pub fn years(age: Age) -> Int {
+  age.years
+}
+
 pub type User {
-  User(name: String, age: Int, email: Option(String), role: Role)
+  User(name: String, age: Age, email: Option(String), role: Role)
 }
 
 pub fn user_codec() -> Codec(User) {
   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
-  use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
-    u.age
-  })
+  use age <- codec.field(
+    "age",
+    codec.integer_between(0, 150, decode: new_age, encode: years),
+    get: fn(u) { u.age },
+  )
   use email <- codec.optional_field("email", codec.string(), get: fn(u) {
     u.email
   })
   use role <- codec.field(
     "role",
-    codec.string_enum([#("admin", Admin), #("member", Member)]),
+    codec.string_enum([#("admin", Admin), #("member", Member)], fn(role) {
+      case role {
+        Admin -> "admin"
+        Member -> "member"
+      }
+    }),
     get: fn(u) { u.role },
   )
   codec.success(User(name:, age:, email:, role:))
@@ -157,7 +181,7 @@ pub fn round_trip() -> Result(User, String) {
     codec.decode_json(user_codec(), text)
     |> result.map_error(codec.describe_decode_error),
   )
-  let assert Ok(_text) = codec.encode_json(user_codec(), user)
+  let _text = codec.encode_json(user_codec(), user)
   let assert Ok(_schema) = codec.schema_json(user_codec())
   Ok(user)
 }
@@ -168,7 +192,9 @@ pub fn round_trip() -> Result(User, String) {
 
 Built-in record decoding rejects unknown fields, duplicate keys, and wrong
 types. Errors identify the path, for example
-`$["age"]: integer outside range 0 to 150`. Custom callbacks define their own
+`$["age"]: integer outside range 0 to 150`. Encoding cannot fail: `Age` owns
+its range, and the role's `case` names every constructor, so every `User` has
+JSON the codec writes and reads back. Custom callbacks define their own
 effects and laws.
 
 ## Tagged unions
@@ -238,8 +264,13 @@ and numbers, string enums, tagged unions, and any JSON value. It refuses other
 schema forms instead of silently dropping constraints; this is not general
 JSON Schema validation. See the [oracle and its limits](https://github.com/gleam-dream/json_blueprint/blob/main/docs/ORACLE.md).
 
-`codec.int()` accepts at most 24 digits and, on JavaScript, must stay within the
-safe integer range. Use `codec.number()` for larger exact values.
+`codec.int()` decodes at most 24 digits and, on JavaScript, only integers
+within the safe range; it encodes any `Int` exactly. On JavaScript an `Int`
+is a double: one past the safe range is written as that double, and an
+`Infinity` or `NaN` from overflowing arithmetic panics when encoded. Use
+`codec.number()` for larger exact values. `codec.to_json` is the one encoding
+operation that can fail: a number with no exact `gleam/json` form returns
+`UnrepresentableNumber` with its path.
 `codec.decoder` inherits the parser's precision, duplicate-key, and resource
 behavior.
 
@@ -307,9 +338,9 @@ pub fn example() {
 <!-- prettier-ignore-end -->
 
 - A `Definition(a)` mirrors the codec shapes: `string`, `int`, `number`,
-  `bool`, `integer_between`, `pair`, `list`, `nullable`, `string_enum`,
-  `required` and `optional` properties joined with `combine` and closed with
-  `object`, and `imap` with a `named_mapping`.
+  `bool`, `integer_between` with a `named_refinement`, `pair`, `list`,
+  `nullable`, `string_enum`, `required` and `optional` properties joined with
+  `combine` and closed with `object`, and `imap` with a `named_mapping`.
 - `runtime(definition)` returns its codec for interpreted use. Applications
   using generated functions need JSON Blueprint and generated source.
 - `compile(module_path, name, definition)` returns the module source. Write
@@ -354,7 +385,7 @@ From the repository root, `nix develop --command sh scripts/benchmark.sh` runs t
 
 - The separate `json/blueprint/codegen/schema` module accepts an admitted closed-object `codec.Schema` and explicit module and root names. Its `compile` function returns the same `GeneratedModule` source record as the typed-definition generator.
 - A generated schema module exports native root and nested record types plus one root codec accessor. Applications use ordinary `codec.encode`, `codec.decode`, and their strict text counterparts with that codec.
-- Supported children include closed records, strings, booleans, native integers and integer ranges, exact numbers and number ranges, lists, pairs, nullable values, and optional properties. Constraints and descriptions survive generation; supported structure is checked by Gleam on outbound native values while ordinary codecs check value constraints.
+- Supported children include closed records, strings, booleans, native integers and integer ranges, exact numbers and number ranges, lists, pairs, nullable values, and optional properties. Constraints and descriptions survive generation. Each range becomes an opaque type with a checked constructor, `new_<name>`, and a reader, `<name>_value`, so every native value the module can build encodes. A nullable directly inside a nullable is refused.
 - Wire names are preserved. Native names are deterministic; invalid names, name collisions, and unsupported shapes return typed failures with logical schema locations instead of partial source.
 - Enums, tagged unions, unconstrained values, shared or recursive definitions, and non-object roots are outside this generation slice. Runtime-schema admission does not imply generation support.
 - The [separate order consumer](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/README.md) demonstrates the complete workflow, including a schema file, development-only generation task, committed output, application-owned policy, recovery, both runtime targets, and freshly generated-code integration tests. Its production package depends only on JSON Blueprint and compiled source.

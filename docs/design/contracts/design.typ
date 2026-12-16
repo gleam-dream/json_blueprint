@@ -12,8 +12,9 @@
     #invariant(title: "Record decoding rejects extra and repeated fields", enforcement: "mechanism")[Closed record decoding rejects unknown members and repeated members. Strict text admission rejects repeated keys before native decoding.]
     #principle(title: "Keep wire acceptance separate from native projection")[A schema may accept an exact value that a requested native type cannot represent. Callers distinguish schema rejection, parse rejection, and native conversion failure.]
     #principle(title: "Keep callback ownership explicit")[Caller mappings own their laws and application checks. A retained schema does not certify a callback's inverse, purity, or encoding behavior.]
+    #principle(title: "Encoding is total")[Every native value of a codec's type has JSON. A rule that would refuse a value at encode time belongs where the codec is defined, as a definition mistake, or to the value's own type, as a checked constructor.]
     #points(
-      [Ownership and finite support are recorded in #adr(1). Number policy is recorded in #adr(2). Native admission supersedes #adr(3) in #adr(14); #adr(19) supersedes its byte-only default with byte and depth bounds on by default. #adr(20) removes the legacy decoder API that #adr(7) froze. #adr(21) extends the finite profile of #adr(1) to accept and ignore annotation keywords.],
+      [Ownership and finite support are recorded in #adr(1). Number policy is recorded in #adr(2). Native admission supersedes #adr(3) in #adr(14); #adr(19) supersedes its byte-only default with byte and depth bounds on by default. #adr(20) removes the legacy decoder API that #adr(7) froze. #adr(21) extends the finite profile of #adr(1) to accept and ignore annotation keywords. #adr(22) makes encoding total and amends the encoding contract of #adr(6).],
     )
   ])
 
@@ -73,7 +74,7 @@
       #relates(cardinality: "1 : 0..n")[Property and variant records retain opaque child Schemas with exact name/requiredness and tag/payload associations.]
     ]
     #entity(id: "codec", title: "Codec(a)", description: [Compiled native conversion and discoverable schema capability.], kind: "value-object", owner: "Typed codecs", domain: "JSON contracts", lifecycle: "immutable", tint: "teal")[
-      #attribute(name: "Native directions", type: "a -> Result(Value, EncodeError); Value -> Result(a, DecodeError)", provenance: "authored")[Constructors compose directions; custom callbacks are supplied by the caller.]
+      #attribute(name: "Native directions", type: "a -> Value; Value -> Result(a, DecodeError)", provenance: "authored")[Constructors compose directions; custom callbacks are supplied by the caller. Encoding is total: no encode failure type exists.]
       #attribute(name: "Definition and placeholder", type: "Deferred schema result; fn() -> a", provenance: "derived")[Definition discovery is computed on demand. This is not a promised cached or constant-time schema lookup.]
       #relates(cardinality: "1 : 0..1")[A codec supplies one Schema when known. Its type parameter a is supplied by the native program, never by runtime schema text.]
     ]
@@ -87,7 +88,7 @@
     ]
     #points(
       [Value objects have no persistent identifiers, mutable state fields, commands that change them, or emitted domain events. There is no vacant or revoked state to model: replacement discards the previous value and requires fresh evidence.],
-      [Sum types model Value, SchemaView, typed failures, and union construction. Products model errors with paths, properties, variants, parse locations, and generated source results. Numeric bounds and enum membership are refinements on accepted values.],
+      [Sum types model Value, SchemaView, typed failures, and union construction. Products model errors with paths, properties, variants, parse locations, and generated source results. Numeric bounds and enum membership are refinements checked on decoding; on encoding the native type owns them, through a checked constructor or a label function over its constructors.],
       [Limits are immutable caller-authored settings. Each setter retains its supplied value and keeps the other bound; `unlimited` sets neither. A nonpositive byte limit or a negative depth limit rejects every input.],
     )
   ])
@@ -159,7 +160,7 @@
       #points(
         [to_string emits compact JSON, escapes strings, and preserves ordered members. It does not normalize object order or reject duplicate members supplied through raw Object construction. Rendering has no independent byte bound.],
         [value.to_json first tries an exact native integer within 400 output digits, then a finite Float whose shortest roundtrip decimal compares equal to the Number. It returns the offending Number if no exact rendered standard-JSON form exists. This bridge criterion differs from exact binary64 equality: decimal 0.1 has an exact printed JSON form despite an inexact binary representation.],
-        [codec.to_json retains the offending numeric node's Field/Index path as UnrepresentableNumber. Applications propagate that Result before entering APIs that require an infallible JSON encoder; replacing failure with null changes application data.],
+        [codec.to_json is the one fallible encoding operation, because a gleam/json value has no form for some exact numbers. It returns UnrepresentableNumber with the offending node's Field/Index path and the Number. Applications propagate that Result before entering APIs that require an infallible JSON encoder, or use encode_json, which writes the number; replacing failure with null changes application data.],
         [value.decoder and codec.decoder consume a native parser's output. That parser owns size, duplicate names, member order, and already-rounded numeric precision. These bridges cannot restore discarded evidence or enforce strict text limits retroactively.],
         [Sources: #lnk("../../../src/json/blueprint/value.gleam")[rendering and bridge implementation] and #lnk("../../../test/value_test.gleam")[bridge cases].],
       )
@@ -167,7 +168,7 @@
   ])
 
   #section(title: "Typed codecs", lead: [This unit composes bidirectional conversion for caller-owned native types and discovers the supported schema.], body: [
-    #answers(title: "Codec boundary", responsibility: [Encode and decode native a using one retained definition and known wire shape.], interface: [Primitive codecs, collection codecs, record and union builders, mapping, custom, encode/decode, schema, check, placeholder.], interactions: [On both targets, strict text admission builds a native tree for direct built-in and generated decoding; custom callbacks convert their subtree to Value. Schema publication exposes an opaque schema for consumer admission.], invariants: [Built-in constructors preserve their declared wire shape. Unknown child schema propagates through every enclosing schema query. On Erlang, a codec's #term("term-flat-size") equals its #term("term-in-heap-size") apart from sharing inside the caller's own values, one reference per union variant held by the variant and by its tagging function or tagged value, module literals, which a copy does not copy, and a codec with a definition mistake.], failure: [Value failures return path and Reason. Source definition mistakes panic at first affected use; check returns DefinitionError instead. The exception is a value tagged by a tagging function or tagged value from another union, which panics when encoded and which check cannot see.])
+    #answers(title: "Codec boundary", responsibility: [Encode and decode native a using one retained definition and known wire shape.], interface: [Primitive codecs, collection codecs, record and union builders, mapping, custom, encode/decode, schema, check, placeholder.], interactions: [On both targets, strict text admission builds a native tree for direct built-in and generated decoding; custom callbacks convert their subtree to Value. Schema publication exposes an opaque schema for consumer admission.], invariants: [Built-in constructors preserve their declared wire shape. Unknown child schema propagates through every enclosing schema query. On Erlang, a codec's #term("term-flat-size") equals its #term("term-in-heap-size") apart from sharing inside the caller's own values, one reference per union variant held by the variant and by its tagging function or tagged value, module literals, which a copy does not copy, and a codec with a definition mistake.], failure: [Encoding has no failure outcome. Decode failures return path and Reason. Source definition mistakes panic at first affected use; check returns DefinitionError instead. A few mistakes are visible only in an encoded value and panic when it is encoded: a value tagged by a tagging function or tagged value from another union, null written inside nullable by a custom codec without a schema, a contract value codec given a value validated against a schema its contract refuses, and, on JavaScript, an Infinity or NaN from overflowing arithmetic.])
     #points(
       [Each input a combinator receives (child codecs, a record's continuation and getter, enum variants, bounds, caller callbacks) is referenced once by the codec's stored terms, through one stored closure per combinator that builds the codec's operations each time they are needed; a union variant also keeps its tag and its identity. Operations are rebuilt per use and per element: a list of records rebuilds each record's field operations for every element, while input-free leaves return constant operations. Union-heavy conversion therefore allocates more short-lived memory than records of prebuilt closures did, in exchange for a copy that holds every input once. #adr(18)],
       [Derived data that grows with the inputs, such as an enum's label list, may replace them but is never kept beside them; it is derived inside the operation that needs it, so a codec keeps no cache. Fixed-size derived data, such as integer bounds, digit counts and a definition mistake, is computed once when a combinator is built and shares no subterm with an input. Copy-size tests check every public function of the package that returns a codec, and a completeness check fails when one has none. The #lnk("../../../test/codec_probe.gleam")[codec probe] pins results, errors, paths, schemas and the order and number of caller callbacks; its expected lines change only with a named design change.],
@@ -176,34 +177,47 @@
       #md-table(3, (
         [Constructor], [Native and JSON shape], [Acceptance and encoding rule],
         [string / bool], [String / Bool], [Exact JSON type; placeholder empty string / false],
-        [int], [Native Int / mathematical integer], [Both directions require at most 24 digits and target safety; a longer encoded integer returns ExpectedInt, an unsafe JavaScript integer returns UnsafeInteger],
+        [int], [Native Int / mathematical integer], [Decoding requires at most 24 digits and target safety; encoding writes any Int exactly, and on JavaScript an Int past the safe range as the double it is],
         [float], [Float / number], [Decode nearest binary64, refuse overflow; encode shortest roundtrip decimal],
         [number], [Number / number], [Exact passthrough without native projection],
-        [integer_between], [Int / bounded mathematical integer], [Inclusive safe-native bounds; projection digits derive from bounds],
-        [number_between], [Number / bounded number], [Inclusive exact comparisons],
-        [string_enum], [Caller value / bare string label], [Nonempty unique labels and unique native values; exact case-sensitive labels],
+        [integer_between], [Caller type / bounded mathematical integer], [Inclusive safe-native bounds; projection digits derive from bounds; decoding checks the range, then the caller's checked constructor; encoding writes the caller's reader result. Both bounds must pass the constructor and read back unchanged],
+        [number_between], [Caller type / bounded number], [Inclusive exact comparisons; the same constructor and reader pair and bound check as integer_between],
+        [string_enum], [Caller value / bare string label], [Nonempty unique labels and unique native values; exact case-sensitive labels; encoding writes the caller's label function result, which must give each listed value its listed label],
         [pair], [`#(a, b)` / two-element array], [Exact length; failures retain index 0 or 1],
         [list], [List(a) / array], [Decode and encode each item with its zero-based index],
-        [nullable], [Option(a) / null or inner], [None is null; Some cannot encode through inner as null],
+        [nullable], [Option(a) / null or inner], [None is null; the inner codec's JSON cannot be null],
         [value], [Value / any], [Identity conversion with AnySchema; text admission still applies],
         [success], [r / empty object], [Decode the retained r from a closed empty object; encoder ignores input],
       ))
       #points(
         [Generated codecs may register a specialized text encoder and native-tree decoder through the internal registration seam, which carries the generated-helper compatibility contract. Ordinary codec operations dispatch to those functions; composing a new ordinary container or mapping retains Value encoding semantics rather than propagating the text shortcut. The generation context owns emitted source. #adr(16)],
-        [A codec's accepted native domain can be narrower than its schema. Native Int digit limits and Float overflow are projections, not mathematical schema constraints. try_map may impose application checks that its preserved schema cannot express.],
+        [A codec's decoded native domain can be narrower than its schema. Native Int digit limits and Float overflow are decoding projections, not mathematical schema constraints. try_map may impose decoding checks that its preserved schema cannot express.],
+        [Encoding writes every native value of the codec's type. A refinement holds on encoding only as far as the native type owns it: a range type whose only constructor checks the range, or a label function written as a case over every constructor, which Gleam checks for exhaustiveness. A plain Int or String with identity mappings owns no range or membership, so encoding writes a value the same codec refuses to decode. A constructor left out of an enum's list cannot be detected where the codec is defined. #adr(22)],
         [For caller-authored mappings, a successful encode/decode roundtrip is a caller law. The type system proves neither inverse mappings nor equality to a schema language. A constant success codec has the retained constant as its valid native domain.],
-        [DefinitionError distinguishes duplicate names/tags, empty union/enum, duplicate enum native values, reversed bounds, unsafe JavaScript integer bounds, and a field continuation that does not finish a record. Diagnostics name definition data rather than untrusted input.],
+        [DefinitionError distinguishes duplicate names/tags, empty union/enum, duplicate enum native values, a label function that gives a listed value another label, reversed bounds, unsafe JavaScript integer bounds, a bound the caller's constructor refuses or its reader does not give back, a nullable around a codec whose JSON can be null, and a field continuation that does not finish a record. Diagnostics name definition data rather than untrusted input.],
       )
-      #behavior(title: "A nullable inner null cannot erase Some", level: "boundary", area: "Constructor acceptance")[
-        #given[A native Some value has an inner encoder that produces null.]
-        #when[The application encodes it through nullable.]
-        #then[Encoding returns NullInsideNullable instead of losing its native distinction.]
+      #behavior(title: "Encoding is total", level: "boundary", area: "Constructor acceptance")[
+        #given[A codec without a definition mistake and any native value of its type.]
+        #when[The application encodes the value.]
+        #then[encode returns a Value and encode_json returns text; neither has a failure outcome.]
+        #then[An Int longer than 24 digits is written exactly, and decoding it through int refuses it with ExpectedInt.]
       ]
-      #behavior(title: "Integer encoding preserves its decoding domain", level: "boundary", area: "Constructor acceptance")[
-        #given[A native integer exceeds the plain integer codec's digit domain.]
-        #when[The application encodes it through that codec.]
-        #then[Encoding refuses it rather than producing a value that the same codec cannot decode.]
-        #then[Explicit integer ranges retain their separate bound-derived digit domain.]
+      #behavior(title: "A nullable cannot wrap a codec whose JSON can be null", level: "boundary", area: "Constructor acceptance")[
+        #given[nullable wraps another nullable, value, or a custom codec whose schema admits null.]
+        #when[The application checks or first uses the codec.]
+        #then[check returns NestedNullable, and first use panics with that mistake, because Some(None) and None would both be null.]
+        #then[A custom codec without a schema cannot be decided where it is defined; writing null inside nullable panics when encoded.]
+      ]
+      #behavior(title: "A range belongs to the value's type", level: "boundary", area: "Constructor acceptance")[
+        #given[integer_between or number_between with a caller's checked constructor and reader.]
+        #when[The application checks the codec, or decodes a number.]
+        #then[check returns RefusedIntegerBound or RefusedNumberBound when the constructor refuses a bound or the reader does not give it back.]
+        #then[Decoding refuses a number outside the range with IntegerOutsideRange or NumberOutsideRange before the constructor runs; a constructor refusal is Custom with its message.]
+      ]
+      #behavior(title: "An enum label function agrees with its labels", level: "boundary", area: "Constructor acceptance")[
+        #given[string_enum with listed label and value pairs and a label function.]
+        #when[The application checks the codec.]
+        #then[check returns MismatchedEnumLabel with the first listed label whose value the function labels otherwise.]
       ]
       #points(
         [Sources: #lnk("../../../src/json/blueprint/codec.gleam")[constructors], #lnk("../../../test/codec_test.gleam")[codec cases], and #lnk("../../../test/api_control_test.gleam")[public failure handling].],
@@ -259,8 +273,8 @@
     ]
     #subsection(title: "Mappings and custom conversion")[
       #points(
-        [map takes total functions in both directions and derives its placeholder from the inner codec. try_map takes fallible functions plus an explicit placeholder; a conversion failure becomes Custom at the current codec path. Both preserve the inner schema without claiming that business checks are schema-expressible.],
-        [custom accepts functions over Value, an Option(Schema), and a placeholder. None reports UnknownSchema; Some retains a checked schema but does not independently validate every callback result. Captured state and side effects remain callback-owner responsibility.],
+        [map takes total functions in both directions and derives its placeholder from the inner codec. try_map takes a fallible decode function, a total encode function and an explicit placeholder; it refines decoding only, and a decode failure becomes Custom at the current codec path. Both preserve the inner schema without claiming that business checks are schema-expressible.],
+        [custom accepts a total encode function to Value, a fallible decode function from Value, an Option(Schema), and a placeholder. None reports UnknownSchema; Some retains a checked schema but does not independently validate every callback result. Captured state and side effects remain callback-owner responsibility.],
         [placeholder returns description data for composing wrappers. It must never be encoded as fallback application data. A callback invoked during description may encounter this value even when application decoding never accepts it.],
       )
       #behavior(title: "Unknown custom schema propagates", level: "boundary", area: "Custom conversion")[
@@ -272,7 +286,7 @@
     ]
     #subsection(title: "Paths and safe diagnostics")[
       #points(
-        [EncodeError and DecodeError each carry a root-to-leaf List(PathSegment) and structured Reason. Field(name) and Index(index) locate data. Empty paths identify the root; parse failures become InvalidJson at the root with their own byte location.],
+        [DecodeError carries a root-to-leaf List(PathSegment) and structured Reason; UnrepresentableNumber from to_json carries a path and the Number. Field(name) and Index(index) locate data. Empty paths identify the root; parse failures become InvalidJson at the root with their own byte location.],
         [Built-in rendered value reasons omit input values and unknown names from diagnostics. The typed path can still contain a name from the input. Custom messages render verbatim; the caller owns redaction and user-facing safety.],
         [Reason and ParseReason may gain alternatives without a breaking change. Callers use a fallback branch where exhaustiveness across upgrades matters. Schema errors, document errors, definition errors, parse errors, value errors, and number projections remain separate outcome families.],
       )
@@ -355,16 +369,16 @@
         [Closed object and union validation reject duplicate or unknown names before validating declared children. Required properties and payloads retain Field paths; collections retain Index paths. AnySchema accepts the supplied value unchanged, including a manually constructed raw Object with duplicate members.],
         [Successful validation creates the opaque witness. contract.decode obtains the retained codec's schema, compares normalized shapes, then invokes that codec's native decoder. Schema mismatch and unavailable schema both become ContractMismatch. contract.decoder makes that comparison once for a codec and a contract and returns a function for many witnesses; the function still refuses a witness whose accepting schema has another normalized shape.],
         [A witness for the mathematical integer 1e30 can still fail codec.int native decoding due to its 24-digit projection bound or JavaScript safety. A witness for a finite exact number beyond binary64 can fail codec.float with FloatOutOfRange. Those outcomes do not invalidate the mathematical schema.],
-        [contract.value_codec supplies Codec(Value) with the contract's schema. Encoding and decoding validate against that same finite schema. Successful conversion returns the supplied Value unchanged, retaining object order and exact numbers. A failure retains the validation path and Reason in the operation's EncodeError or DecodeError. Enclosing record and collection codecs prepend their Field and Index paths.],
-        [This adapter validates structure and supported value constraints on each call without projecting exact numbers into native types. Typed and generated codecs retain their own encoding checks; they do not gain a separate schema-validation pass. Schema acceptance does not certify caller callbacks or business policy. #adr(6) records the scope and migration cost.],
+        [contract.value_codec supplies Codec(ValidatedValue) with the contract's schema. Decoding validates against that finite schema and returns the witness; a failure retains the validation path and Reason in DecodeError, and enclosing record and collection codecs prepend their Field and Index paths. Encoding writes the witness's Value unchanged, retaining object order and exact numbers.],
+        [Encoding trusts a witness of this contract, or of one whose normalized shape is equal, without validating again. A witness of another schema is validated again; if this contract refuses it, encoding panics, as a value tagged by another union does. Typed and generated codecs do not gain a separate schema-validation pass. Schema acceptance does not certify caller callbacks or business policy. #adr(6) records the scope and migration cost; #adr(22) moves the check from encoding to the witness.],
         [Direct validate/load have no independent depth, width, or time guard. Parsed text has a byte-admission bound, which is not a heap quota; manually assembled values carry no admission proof. Consumers choose bounded construction/admission where their threat model requires it.],
         [Object validation searches names with string-specific comparisons up to 40 input members and builds a temporary dictionary above that count. A direct check of the first 32 members rejects an early name failure before the dictionary is built. Accepted values, member order, and first-error paths do not depend on the cutoff, and the dictionary is discarded after each validation. #adr(9) records the trade-off.],
       )
-      #behavior(title: "The dynamic codec enforces its contract when encoding", level: "boundary", area: "Value encoding")[
-        #given[The application retains a contract-backed Value codec.]
-        #when[The application encodes a value through that codec.]
-        #then[A value accepted by the contract is returned unchanged.]
-        #then[A value refused by the contract returns an encoding failure with the first validation path and reason.]
+      #behavior(title: "The dynamic codec encodes only validated values", level: "boundary", area: "Value encoding")[
+        #given[The application retains a contract-backed value codec.]
+        #when[The application encodes a ValidatedValue of that contract through it.]
+        #then[The witness's Value is written unchanged.]
+        #then[A Value the contract refuses has no witness, so the refusal is the ValidationError from validate, with the first path and reason, before anything is encoded.]
       ]
     ]
   ])
@@ -392,7 +406,7 @@
       #points(
         [The independent oracle compares emitted and normalized schemas, codec decoding, and runtime validation with Python jsonschema Draft202012Validator against a frozen manifest. Selected cases carry stable identifiers and expected schemas/instances; missing, extra, duplicate, or replaced cases fail closed.],
         [The frozen manifest holds the finite cases in named families. Duplicate-key evidence is checked before native export can erase it. Exact-number kernel tests and target float-bit tests remain separate from this Boolean finite corpus. The retained 62-case Erlang arithmetic oracle executes the public number API and independently recomputes its results with Python Decimal and Fraction; both-target unit tests retain native-integer differences.],
-        [Constructor law tests cover admitted native encode/decode and valid re-encoding where applicable. The contract-backed Value adapter enforces finite schema acceptance in both directions. Custom mapping and native projection constraints require their own explicit law scope.],
+        [Constructor law tests cover admitted native encode/decode and valid re-encoding where applicable. The contract-backed value adapter enforces finite schema acceptance when decoding and encodes only witnesses. Custom mapping and native projection constraints require their own explicit law scope.],
         [Hostile tests exercise parser grammar, resource bounds, duplicate keys, malformed/unsupported schemas, and deterministic generated inputs. Wide collection traversal uses tail-recursive paths where the implementation supplies them; caller-constructed unbounded trees retain no guaranteed stack bound.],
         [The pinned JSONTestSuite byte corpus runs on both targets without network access. Two upstream-valid duplicate-name documents are explicit strict-policy refusals; each implementation-defined fixture has a declared result. Deterministic generated documents and mutations compare acceptance and exact rendered meaning with Python JSON decoding and symbolic normalized decimal coefficients and exponents. Successful byte admission also agrees with text admission and parse/render/parse. This bounded corpus is not exhaustive fuzzing or general conformance certification.],
         [Sources: #lnk("../../../test/schema_check.py")[independent checker], #lnk("../../../test/schema_manifest.json")[frozen manifest], #lnk("../../../test/schema_oracle_test.gleam")[runtime cases], and #lnk("../../../test/hostile_test.gleam")[hostile cases]. #lnk("../../ORACLE.md")[The oracle document] pins the references, states reproducible commands and evidence limits; #adr(2) records the source attribution.],
@@ -410,8 +424,8 @@
 
   #section(title: "End-to-end walkthrough", lead: [A caller retains one User codec, admits text, publishes its schema, and can validate runtime data before native conversion.], body: [
     #points(
-      [User has name:String, age:Int bounded zero through 150, optional email:String, and Role encoded as admin/member. The record builder ends in User(name:, age:, email:, role:) and supplies native getters for each field.],
-      [The input {"name":"Ada","age":36,"role":"admin"} passes byte admission, retains exact age, and decodes email as None. Encoding omits email. Schema publication includes closed properties, required name/age/role, exact age bounds, and the enum labels.],
+      [User has name:String, age:Age, a type whose only constructor admits zero through 150, optional email:String, and Role encoded as admin/member by a label function over its constructors. The record builder ends in User(name:, age:, email:, role:) and supplies native getters for each field.],
+      [The input {"name":"Ada","age":36,"role":"admin"} passes byte admission, retains exact age, and decodes email as None. Encoding omits email and cannot fail. Schema publication includes closed properties, required name/age/role, exact age bounds, and the enum labels.],
     )
     #sequence(title: "Validation precedes native conversion", caption: [The sequence is synchronous. Callback behavior belongs to the retained native codec; no process or transport is implied.], participants: (
       (id: "app", label: "Application", shape: "actor"),

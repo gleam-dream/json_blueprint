@@ -264,7 +264,8 @@ captured by every later continuation on 2.1.x.
 /// and not rebuilt per conversion. On 2.1.x every later continuation
 /// captured the whole codec, so avoid this form there.
 fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
-  let sources = codec.string_enum(list.map(offered, fn(id) { #(id, id) }))
+  let sources =
+    codec.string_enum(list.map(offered, fn(id) { #(id, id) }), fn(id) { id })
   use claim <- codec.field("claim", codec.string(), get: fn(c: Citation) {
     c.claim
   })
@@ -293,7 +294,7 @@ pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
   use source_ids <- codec.field(
     "source_ids",
     // The enum codec is built here, where the field uses it.
-    codec.list(codec.string_enum(labels)),
+    codec.list(codec.string_enum(labels, fn(id) { id })),
     get: fn(c) { c.source_ids },
   )
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
@@ -397,8 +398,9 @@ applies this check to the examples above.
 ## Generator gaps
 
 The typed-definition generator (`json/blueprint/codegen`) compiles strings,
-native integers and integer ranges, booleans, pairs, lists, nullable values,
-string enums, closed objects, `imap` with a `named_mapping`, and descriptions. It does not yet cover the following. Use
+native integers, integer ranges on a type of yours named by a
+`named_refinement`, booleans, pairs, lists, nullable values, string enums,
+closed objects, `imap` with a `named_mapping`, and descriptions. It does not yet cover the following. Use
 combinators for these shapes, following the rules above.
 
 - `Float` fields: there is no generated `float`.
@@ -422,13 +424,11 @@ Generated modules have these costs:
 - They import `gleam/json` and `gleam/dynamic`, so the consuming package must
   depend on `gleam_json` directly. Without that dependency the build emits a
   transitive-dependency warning.
-- Up to 2.1.1, an enum definition that names every constructor of its type
-  produces `Unreachable pattern` warnings in the generated encoders, which
-  fails a build with `--warnings-as-errors`. The generator on `main` compares
-  enum values by equality and emits no warning; regenerate the module once a
-  release includes that change. Until then, build the package that holds the
-  generated module without `--warnings-as-errors`, or accept the two warnings
-  per enum.
+- A generated enum encoder is a `case` over the constructors the definition
+  lists, with no catch-all, so encoding cannot fail. A definition that leaves
+  out a constructor of its type produces a module that does not compile; list
+  every constructor. Up to 2.1.1, a definition that named every constructor
+  produced `Unreachable pattern` warnings instead.
 
 The schema-driven generator binds each child codec with `let` before its field
 chain, the form that rule 1 forbids on 2.1.x. There its order codec copies in
