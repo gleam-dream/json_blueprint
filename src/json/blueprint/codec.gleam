@@ -819,11 +819,15 @@ fn string_placeholder() -> String {
 /// A JSON integer as an `Int`, with the schema `{"type": "integer"}`.
 ///
 /// Decoding accepts any exact integer spelling, such as `12`, `12.0` or
-/// `1.2e1`, of at most 24 digits. A longer integer, a fraction, or on
+/// `1.2e1`, whose value has at most 800 digits. The bound is on the value,
+/// not the text, so an exponent cannot expand a short token such as
+/// `1e100000` into a huge integer, and it is the default number parser's
+/// bound on digits as written, so every integer literal without an exponent
+/// that the default parser admits reads. A longer integer, a fraction, or on
 /// JavaScript an integer outside ±9,007,199,254,740,991 fails with
-/// `ExpectedInt`; use `number()` for larger values. Encoding also refuses
-/// integers longer than 24 digits with `ExpectedInt`; unsafe JavaScript
-/// integers fail with `UnsafeInteger`.
+/// `ExpectedInt`; use `number()` for larger values. Encoding writes only
+/// what decoding reads back: an integer longer than 800 digits fails with
+/// `ExpectedInt`, and an unsafe JavaScript integer with `UnsafeInteger`.
 pub fn int() -> Codec(Int) {
   leaf(int_ops)
 }
@@ -850,9 +854,13 @@ fn int_definition() -> Result(Option(Tree), DefinitionError) {
   Ok(Some(tree.IntSchema))
 }
 
+/// The most digits `int()` reads or writes. It is the default number
+/// parser's bound on significant digits as written.
+const int_digits = native.int_digits
+
 fn encode_checked_int(item: Int) -> Result(Value, EncodeError) {
   use encoded <- result.try(encode_int(item))
-  case digit_count(item) <= 24 {
+  case digit_count(item) <= int_digits {
     True -> Ok(encoded)
     False -> refuse(ExpectedInt)
   }
@@ -877,7 +885,7 @@ fn encode_int(item: Int) -> Result(Value, EncodeError) {
 fn decode_int(raw: Value) -> Result(Int, DecodeError) {
   case raw {
     value.Number(item) ->
-      case number.to_int(item, 24) {
+      case number.to_int(item, int_digits) {
         Ok(integer) -> Ok(integer)
         Error(_) -> fail(ExpectedInt)
       }

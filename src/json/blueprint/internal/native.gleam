@@ -173,8 +173,11 @@ fn native_float(_raw: Raw) -> Result(Float, Nil) {
   Error(Nil)
 }
 
+/// The most digits `codec.int()` reads or writes.
+pub const int_digits = 800
+
 @target(erlang)
-/// Exact integer projection retains the codec's 24-digit native contract.
+/// Exact integer projection retains the codec's 800-digit native contract.
 pub fn int(raw: Raw) -> Result(Int, NumericError) {
   case number_input(raw) {
     Other -> Error(NotNumber)
@@ -185,7 +188,8 @@ pub fn int(raw: Raw) -> Result(Int, NumericError) {
         number.from_json_token(token)
         |> result.map_error(fn(_) { Unrepresentable }),
       )
-      number.to_int(exact, 24) |> result.map_error(fn(_) { Unrepresentable })
+      number.to_int(exact, int_digits)
+      |> result.map_error(fn(_) { Unrepresentable })
     }
   }
 }
@@ -212,7 +216,7 @@ pub fn int(raw: Raw) -> Result(Int, NumericError) {
             number.from_json_token(token)
             |> result.map_error(fn(_) { Unrepresentable }),
           )
-          number.to_int(exact, 24)
+          number.to_int(exact, int_digits)
           |> result.map_error(fn(_) { Unrepresentable })
         }
       }

@@ -114,9 +114,8 @@ pub fn bounded_25_digit_integer_projection_matches_document_test() {
   let bounded = codec.integer_between(0, large)
   let assert Ok(raw) = codec.encode(bounded, large)
   codec.decode(bounded, raw) |> should.equal(Ok(large))
-  // `int()` stops at 24 digits; the bounds widen the projection.
-  codec.decode(codec.int(), raw)
-  |> should.equal(Error(DecodeError([], codec.ExpectedInt)))
+  // `int()` reads 800 digits, so it reads this value too.
+  codec.decode(codec.int(), raw) |> should.equal(Ok(large))
   let assert Ok(runtime_contract) = contract.from_codec(bounded)
   contract.validate(runtime_contract, raw) |> should.be_ok
   let assert Ok(description) = codec.schema(bounded)

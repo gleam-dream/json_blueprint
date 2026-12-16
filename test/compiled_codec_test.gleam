@@ -55,16 +55,22 @@ pub fn custom_codec_retains_the_known_schema_test() {
 @target(erlang)
 pub fn generated_integer_digit_boundary_matches_runtime_test() {
   let runtime = materialize_fixtures.build_order_codec()
-  let largest = 999_999_999_999_999_999_999_999
+  let assert Ok(nines) =
+    number.parse(string.repeat("9", 800), number.default_limits())
+  let assert Ok(largest) = number.to_int(nines, 800)
   list.each([largest, -largest], fn(count) {
     let order =
       materialize_fixtures.Order(..sample_order(), items: [#("item", count)])
     let assert Ok(encoded) = order_codec.encode_order(order)
     codec.encode(runtime, order) |> should.equal(Ok(encoded))
     order_codec.decode_order(encoded) |> should.equal(Ok(order))
+    // Past 50 digits the runtime text writes an integer with an exponent and
+    // the generated text without one; each reads back as the same order.
     let assert Ok(text) = order_codec.encode_order_json(order)
-    codec.encode_json(runtime, order) |> should.equal(Ok(text))
+    let assert Ok(runtime_text) = codec.encode_json(runtime, order)
     order_codec.decode_order_json(text) |> should.equal(Ok(order))
+    order_codec.decode_order_json(runtime_text) |> should.equal(Ok(order))
+    codec.decode_json(runtime, text) |> should.equal(Ok(order))
   })
   list.each([largest + 1, -largest - 1], fn(count) {
     let order =

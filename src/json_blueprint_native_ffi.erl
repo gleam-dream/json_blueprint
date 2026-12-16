@@ -134,12 +134,19 @@ array_loop([X | Xs], F, I, Done) ->
 number_input(X) when is_integer(X) -> {integer, X};
 number_input({json_blueprint_decimal, Token}) -> {decimal, Token};
 number_input(_) -> other.
+% codec.int() reads integers of at most 800 digits (native.int_digits). Most
+% integers are small, so only one beyond 24 digits has its digits counted.
 integer(X) when
     is_integer(X),
     X > -1000000000000000000000000,
     X < 1000000000000000000000000
 ->
     {ok, X};
+integer(X) when is_integer(X) ->
+    case byte_size(integer_to_binary(abs(X))) =< 800 of
+        true -> {ok, X};
+        false -> {error, nil}
+    end;
 integer(_) ->
     {error, nil}.
 floating(X) when is_integer(X) ->

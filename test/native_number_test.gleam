@@ -66,7 +66,7 @@ pub fn native_number_projection_has_no_global_token_or_digit_limit_test() {
 
 @target(erlang)
 pub fn native_integer_projection_preserves_fraction_and_size_checks_test() {
-  list.each(["1.00000000000000001", "-1.00000000000000001", "1e24"], fn(token) {
+  list.each(["1.00000000000000001", "-1.00000000000000001", "1e800"], fn(token) {
     let assert Ok(raw) = native.parse(token, Some(1024), None)
     native.int(raw) |> should.equal(Error(native.Unrepresentable))
   })
@@ -77,8 +77,22 @@ pub fn native_integer_projection_preserves_fraction_and_size_checks_test() {
   let assert Ok(raw) =
     native.parse("999999999999999999999999", Some(1024), None)
   native.int(raw) |> should.equal(Ok(999_999_999_999_999_999_999_999))
+  // `codec.int()` reads integers of at most 800 digits, however written.
   let assert Ok(raw) =
     native.parse("1000000000000000000000000", Some(1024), None)
+  native.int(raw) |> should.equal(Ok(1_000_000_000_000_000_000_000_000))
+  let nines = string.repeat("9", 800)
+  let assert Ok(raw) = native.parse(nines, Some(1024), None)
+  let assert Ok(largest) =
+    number.to_int(
+      {
+        let assert Ok(found) = number.parse(nines, number.default_limits())
+        found
+      },
+      800,
+    )
+  native.int(raw) |> should.equal(Ok(largest))
+  let assert Ok(raw) = native.parse("1" <> nines, Some(1024), None)
   native.int(raw) |> should.equal(Error(native.Unrepresentable))
 }
 

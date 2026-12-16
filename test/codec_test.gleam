@@ -89,7 +89,7 @@ pub fn int_codec_test() {
   codec.decode(c, value.Number(num("1.2e1"))) |> should.equal(Ok(12))
   codec.decode(c, value.Number(num("1.5")))
   |> should.equal(fail([], codec.ExpectedInt))
-  codec.decode(c, value.Number(num("1e24")))
+  codec.decode(c, value.Number(num("1e800")))
   |> should.equal(fail([], codec.ExpectedInt))
   codec.decode(c, value.String("42"))
   |> should.equal(fail([], codec.ExpectedInt))
@@ -101,7 +101,8 @@ pub fn int_codec_test() {
 @target(erlang)
 pub fn int_codec_digit_boundary_is_symmetric_test() {
   let c = codec.int()
-  let largest = 999_999_999_999_999_999_999_999
+  // `int()` reads and writes integers of at most 800 digits.
+  let assert Ok(largest) = number.to_int(num(string.repeat("9", 800)), 800)
   list.each([largest, -largest], fn(item) {
     let assert Ok(encoded) = codec.encode(c, item)
     codec.decode(c, encoded) |> should.equal(Ok(item))
