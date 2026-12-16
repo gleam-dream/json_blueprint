@@ -394,6 +394,30 @@ multiple of `erts_debug:size/1`, or a fixed step per nesting layer or label.
 The [examples copy-cost test](../examples/test/copy_cost_test.gleam)
 applies this check to the examples above.
 
+## Change a format readers first
+
+A record codec is a closed object: its schema says
+`"additionalProperties": false`, its decoder refuses an unknown member, and
+`contract` validates the same way. A reader that has not learned a new field
+therefore refuses a document that carries it. Add a field in three releases,
+and give every reader, including a partner that validates against your
+published schema, the second release before any writer ships the third:
+
+1. The current format.
+2. Readers first: declare the field with `codec.optional_field` and a getter
+   that always returns `None`, for example `get: fn(_) { None }`. The codec
+   reads the field when it is present and never writes it, and its schema lists
+   the field as optional. Publish this schema to every reader.
+3. Writers: change the getter to return the field's value. Documents written
+   now validate against the second release's schema.
+
+Removing a field runs in reverse, also in three releases: make it optional in
+every reader, then stop writing it, then drop it from the readers once no
+document still carries it. A rename is an addition followed by a removal. The
+schema stays closed on
+purpose: one precise contract shared by the schema, the decoder and
+`contract`, so a reader never silently drops data it does not know.
+
 ## Generator gaps
 
 The typed-definition generator (`json/blueprint/codegen`) compiles strings,
