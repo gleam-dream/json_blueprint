@@ -28,20 +28,20 @@ pub fn generated_codec_roundtrip_and_schema_laws_test() {
 
   int.range(0, 128, Nil, fn(_, seed) {
     let candidate = order(seed)
-    let encoded = codec.encode(handwritten, candidate)
-    let wire = codec.encode_json(handwritten, candidate)
-    order_codec.encode_order(candidate) |> should.equal(encoded)
-    order_codec.encode_order_json(candidate) |> should.equal(wire)
-    let native = vanilla_order.encode(candidate)
+    let assert Ok(encoded) = codec.encode(handwritten, candidate)
+    let assert Ok(wire) = codec.encode_json(handwritten, candidate)
+    order_codec.encode_order(candidate) |> should.equal(Ok(encoded))
+    order_codec.encode_order_json(candidate) |> should.equal(Ok(wire))
+    let assert Ok(native) = vanilla_order.encode(candidate)
     json.to_string(native) |> should.equal(wire)
     json.parse(wire, vanilla_order.decoder()) |> should.equal(Ok(candidate))
 
     let assert Ok(witness) = contract.validate(loaded, encoded)
     contract.value(witness) |> should.equal(encoded)
-    codec.encode(contract.value_codec(loaded), witness)
-    |> should.equal(encoded)
+    codec.encode(contract.value_codec(loaded), encoded)
+    |> should.equal(Ok(encoded))
     list.each([handwritten, interpreted, compiled], fn(current) {
-      codec.encode(current, candidate) |> should.equal(encoded)
+      codec.encode(current, candidate) |> should.equal(Ok(encoded))
       codec.decode(current, encoded) |> should.equal(Ok(candidate))
       codec.decode_json(current, wire) |> should.equal(Ok(candidate))
       contract.decode(current, witness) |> should.equal(Ok(candidate))
@@ -65,7 +65,7 @@ pub fn generated_codec_rejects_single_fault_mutations_test() {
   let assert Ok(schema_contract) = contract.from_codec(handwritten)
   let assert Ok(zero) = number.from_int(0)
   int.range(0, 32, Nil, fn(_, seed) {
-    let assert value.Object(fields) = codec.encode(handwritten, order(seed))
+    let assert Ok(value.Object(fields)) = codec.encode(handwritten, order(seed))
     let mutations = [
       #(
         value.Object(list.filter(fields, fn(pair) { pair.0 != "order_id" })),
@@ -101,7 +101,7 @@ pub fn generated_codec_rejects_single_fault_mutations_test() {
     list.each(mutations, fn(mutation) {
       let #(invalid, expected) = mutation
       contract.validate(schema_contract, invalid) |> should.be_error
-      codec.decode(contract.value_codec(schema_contract), invalid)
+      codec.encode(contract.value_codec(schema_contract), invalid)
       |> should.be_error
       list.each([handwritten, compiled], fn(current) {
         codec.decode(current, invalid) |> should.equal(Error(expected))

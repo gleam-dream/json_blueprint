@@ -19,18 +19,15 @@
 ////
 //// pub fn user_codec() -> Codec(User) {
 ////   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
-////   use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
+////   use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
+////     u.age
+////   })
 ////   use email <- codec.optional_field("email", codec.string(), get: fn(u) {
 ////     u.email
 ////   })
 ////   use role <- codec.field(
 ////     "role",
-////     codec.string_enum([#("admin", Admin), #("member", Member)], fn(role) {
-////       case role {
-////         Admin -> "admin"
-////         Member -> "member"
-////       }
-////     }),
+////     codec.string_enum([#("admin", Admin), #("member", Member)]),
 ////     get: fn(u) { u.role },
 ////   )
 ////   codec.success(User(name:, age:, email:, role:))
@@ -40,7 +37,10 @@
 ////   let text = "{\"name\":\"Ada\",\"age\":36,\"role\":\"admin\"}"
 ////   case codec.decode_json(user_codec(), text) {
 ////     Error(error) -> Error(codec.describe_decode_error(error))
-////     Ok(user) -> Ok(codec.encode_json(user_codec(), user))
+////     Ok(user) -> {
+////       let assert Ok(text) = codec.encode_json(user_codec(), user)
+////       Ok(text)
+////     }
 ////   }
 //// }
 //// ```
@@ -88,25 +88,11 @@
 //// `DefinitionError` instead, for codecs built from runtime data such as enum
 //// labels loaded from a database; call it at startup.
 ////
-//// Encoding is total: `encode` and `encode_json` return the JSON, never an
-//// error. A value that a codec could not write is ruled out where the codec
-//// is defined or by the value's own type: `string_enum` takes a total label
-//// function, `integer_between` and `number_between` map to a type of yours
-//// that owns the range, `try_map` and `custom` encode with total functions,
-//// and `nullable` refuses an inner codec whose JSON can already be `null`.
-//// Only `to_json` can fail, with `UnrepresentableNumber`, for a number that
-//// `gleam/json` cannot write exactly.
-////
-//// A codec writes only what it reads back. A value outside a codec's own
-//// invariant, such as an `encode` result outside `integer_between`'s range
-//// or a label `string_enum` does not list, is a defect in the program, and
-//// encoding it panics with a message naming the codec and the value.
-////
-//// `DecodeError` is a `{path, reason}` record, rendered by
-//// `describe_decode_error`: the library owns the path, and a `Custom` reason
-//// renders the caller's message. `Reason` may gain variants in minor
-//// releases; match it with a `_` branch, and build errors with
-//// `decode_failure`.
+//// `DecodeError` and `EncodeError` are `{path, reason}` records, rendered
+//// by `describe_decode_error` and `describe_encode_error`: the library owns
+//// the path, and a `Custom` reason renders the caller's message. `Reason`
+//// may gain variants in minor releases; match it with a `_` branch, and
+//// build errors with `decode_failure` and `encode_failure`.
 ////
 //// `schema` returns an opaque `Schema`. `schema_value` and
 //// `schema_document` render it as JSON Schema; code that translates a
@@ -422,19 +408,6 @@ pub type DefinitionError {
   ReversedNumberBounds(minimum: Number, maximum: Number)
   /// On JavaScript, a bound of `integer_between` outside the safe range.
   UnsafeIntegerBound(bound: Int)
-  /// The `decode` function of `integer_between` refuses `bound`, or its
-  /// `encode` function does not give `bound` back.
-  RefusedIntegerBound(bound: Int)
-  /// The `decode` function of `number_between` refuses `bound`, or its
-  /// `encode` function does not give `bound` back.
-  RefusedNumberBound(bound: Number)
-  /// The label function of `string_enum` gives another label for the value
-  /// listed under `label`.
-  MismatchedEnumLabel(label: String)
-  /// `nullable` was given a codec whose JSON can already be `null`, such as
-  /// another `nullable` or `value()`, so `Some` of its `null` would decode
-  /// as `None`.
-  NestedNullable
   /// `formats` lists no format.
   EmptyFormats
   /// A document can match the formats at positions `first` and `second` of
@@ -449,9 +422,12 @@ pub type PathSegment {
   Index(index: Int)
 }
 
-/// Why a value failed to decode: JSON, structure, native conversion,
-/// numeric bounds, contract-matching and `Custom` failures. Encoding has no
-/// failures; `to_json` has its own `UnrepresentableNumber`.
+/// Why a value failed to decode or encode. Typed decoding can report JSON,
+/// structure, native conversion and contract-matching failures. Typed encoding
+/// can report enum values, native numeric safety and nullable failures.
+/// `contract.value_codec` can also report structure and label failures while
+/// encoding. Both directions can report numeric bounds and `Custom` failures;
+/// `to_json` can additionally report `UnrepresentableNumber`.
 ///
 /// May gain variants in a minor release; match with a `_` branch.
 pub type Reason {
@@ -473,10 +449,18 @@ pub type Reason {
   FloatOutOfRange
   /// `contract.decode`: the codec's schema differs from the contract's.
   ContractMismatch
+  UnknownEnumValue
+  /// On JavaScript, an `Int` outside the safe integer range.
+  UnsafeInteger
+  /// On JavaScript, an infinite or NaN `Float`.
+  NonFiniteFloat
+  /// `nullable` was given `Some(x)` whose inner codec encodes `x` as `null`.
+  NullInsideNullable
+  /// `to_json`: the number has no exact `gleam/json` form.
+  UnrepresentableNumber(Number)
   IntegerOutsideRange(minimum: Int, maximum: Int)
   NumberOutsideRange(minimum: Number, maximum: Number)
-  /// A message from `try_map`, the `decode` function of `integer_between`
-  /// or `number_between`, or `decode_failure`.
+  /// A message from `try_map`, `decode_failure` or `encode_failure`.
   Custom(message: String)
   /// The value is in none of the formats of `formats`: the failure of each
   /// format, in the listed order, with paths from the value.
@@ -488,16 +472,21 @@ pub type DecodeError {
   DecodeError(path: List(PathSegment), reason: Reason)
 }
 
-/// `to_json` met a number at `path` that has no exact `gleam/json` form,
-/// such as `1e400`. Read fields by label.
-pub type UnrepresentableNumber {
-  UnrepresentableNumber(path: List(PathSegment), number: Number)
+/// An encoding failure at `path`. Read fields by label.
+pub type EncodeError {
+  EncodeError(path: List(PathSegment), reason: Reason)
 }
 
 /// A decoding failure with `Custom(message)` at the current path, for
 /// `custom` decoders.
 pub fn decode_failure(message: String) -> DecodeError {
   DecodeError([], Custom(message))
+}
+
+/// An encoding failure with `Custom(message)` at the current path, for
+/// `custom` encoders.
+pub fn encode_failure(message: String) -> EncodeError {
+  EncodeError([], Custom(message))
 }
 
 // --- codec -------------------------------------------------------------------
@@ -551,8 +540,8 @@ fn placeholder_of(codec: Codec(a)) -> a {
 /// The operations of a codec, built on demand and never stored in a codec.
 type Ops(a) {
   Ops(
-    text_encode: Option(fn(a) -> String),
-    encode: fn(a) -> Value,
+    text_encode: Option(fn(a) -> Result(String, EncodeError)),
+    encode: fn(a) -> Result(Value, EncodeError),
     decode: fn(Value) -> Result(a, DecodeError),
     native_decode: fn(native.Raw) -> Result(a, DecodeError),
     // The schema, `None` when unknown, or the first definition mistake.
@@ -561,8 +550,6 @@ type Ops(a) {
     // A value of `a` for describing records and for failed `decoder` runs.
     placeholder: fn() -> a,
     fields: Option(Fields(a)),
-    // Whether this codec's JSON can be `null`, so `nullable` can refuse it.
-    accepts_null: Bool,
   )
 }
 
@@ -572,7 +559,7 @@ type Fields(a) {
   Fields(
     // Thread visited declarations through conversion, without running
     // placeholder continuations again. Decode results count present members.
-    encode: fn(a, Seen) -> List(#(String, Value)),
+    encode: fn(a, Seen) -> Result(List(#(String, Value)), EncodeError),
     decode: fn(List(#(String, Value)), Seen) -> Result(#(a, Int), DecodeError),
     native_decode: fn(native.Raw, Seen) -> Result(#(a, Int), DecodeError),
     names: fn() -> List(String),
@@ -619,9 +606,8 @@ pub fn check(codec: Codec(a)) -> Result(Codec(a), DefinitionError) {
 
 // --- use ---------------------------------------------------------------------
 
-/// Encode to a `Value`. Encoding cannot fail: a codec writes every value of
-/// its type.
-pub fn encode(codec: Codec(a), item: a) -> Value {
+/// Encode to a `Value`.
+pub fn encode(codec: Codec(a), item: a) -> Result(Value, EncodeError) {
   ops(codec).encode(item)
 }
 
@@ -631,11 +617,11 @@ pub fn decode(codec: Codec(a), raw: Value) -> Result(a, DecodeError) {
 }
 
 /// Encode to compact JSON text.
-pub fn encode_json(codec: Codec(a), item: a) -> String {
+pub fn encode_json(codec: Codec(a), item: a) -> Result(String, EncodeError) {
   let found = ops(codec)
   case found.text_encode {
     Some(encode) -> encode(item)
-    None -> value.to_string(found.encode(item))
+    None -> found.encode(item) |> result.map(value.to_string)
   }
 }
 
@@ -660,27 +646,26 @@ pub fn decode_json_with_limits(
   ops(codec).native_decode(raw)
 }
 
-/// Encode to `gleam/json`, for libraries that take `json.Json`. This is the
-/// one conversion that can fail: `gleam/json` writes a number only as an
-/// `Int` or a `Float`, so a number with no exact form there, such as `1e400`
-/// from `number()` or `value()`, is `UnrepresentableNumber` at its path
-/// rather than a rounded or `null` value. Codecs of `Int`, `Float` and
-/// `String` never produce one. `encode_json` writes every number exactly.
-pub fn to_json(
-  codec: Codec(a),
-  item: a,
-) -> Result(json.Json, UnrepresentableNumber) {
-  value_to_json(encode(codec, item), [])
+/// Encode to `gleam/json`, for libraries that take `json.Json`. Numbers are
+/// exact: a number with no exact `gleam/json` form, such as `1e400`, fails
+/// with `UnrepresentableNumber`. Codecs of `Int`, `Float` and `String`
+/// never produce one.
+pub fn to_json(codec: Codec(a), item: a) -> Result(json.Json, EncodeError) {
+  use encoded <- result.try(encode(codec, item))
+  value_to_json(encoded, [])
 }
 
 fn value_to_json(
   raw: Value,
   path: List(PathSegment),
-) -> Result(json.Json, UnrepresentableNumber) {
+) -> Result(json.Json, EncodeError) {
   case raw {
     value.Number(item) ->
       value.to_json(raw)
-      |> result.replace_error(UnrepresentableNumber(list.reverse(path), item))
+      |> result.replace_error(EncodeError(
+        list.reverse(path),
+        UnrepresentableNumber(item),
+      ))
     value.Array(items) ->
       list.index_map(items, fn(item, index) { #(index, item) })
       |> list.try_map(fn(pair) {
@@ -738,7 +723,7 @@ pub fn decoder(codec: Codec(a)) -> decode.Decoder(a) {
 ///         _ -> Ok(items)
 ///       }
 ///     },
-///     encode: fn(items) { items },
+///     encode: Ok,
 ///     placeholder: codec.placeholder(inner),
 ///   )
 /// }
@@ -774,6 +759,10 @@ fn fail(reason: Reason) -> Result(a, DecodeError) {
   Error(DecodeError([], reason))
 }
 
+fn refuse(reason: Reason) -> Result(a, EncodeError) {
+  Error(EncodeError([], reason))
+}
+
 /// A JSON string.
 pub fn string() -> Codec(String) {
   leaf(string_ops)
@@ -794,15 +783,14 @@ const string_operations =
     definition: string_definition,
     placeholder: string_placeholder,
     fields: None,
-    accepts_null: False,
   )
 
 fn string_definition() -> Result(Option(Tree), DefinitionError) {
   Ok(Some(tree.StringSchema))
 }
 
-fn encode_string(item: String) -> Value {
-  value.String(item)
+fn encode_string(item: String) -> Result(Value, EncodeError) {
+  Ok(value.String(item))
 }
 
 fn decode_string(raw: Value) -> Result(String, DecodeError) {
@@ -826,10 +814,9 @@ fn string_placeholder() -> String {
 /// Decoding accepts any exact integer spelling, such as `12`, `12.0` or
 /// `1.2e1`, of at most 24 digits. A longer integer, a fraction, or on
 /// JavaScript an integer outside ±9,007,199,254,740,991 fails with
-/// `ExpectedInt`; use `number()` for larger values. Encoding writes an `Int`
-/// exactly, and only one `int()` reads back: encoding an `Int` longer than 24
-/// digits, or on JavaScript one outside the safe range, panics, because the
-/// program holds a value this codec cannot carry.
+/// `ExpectedInt`; use `number()` for larger values. Encoding also refuses
+/// integers longer than 24 digits with `ExpectedInt`; unsafe JavaScript
+/// integers fail with `UnsafeInteger`.
 pub fn int() -> Codec(Int) {
   leaf(int_ops)
 }
@@ -843,17 +830,24 @@ const int_built = Operations(int_operations)
 const int_operations =
   Ops(
     text_encode: None,
-    encode: encode_int,
+    encode: encode_checked_int,
     decode: decode_int,
     native_decode: native_decode_int,
     definition: int_definition,
     placeholder: int_placeholder,
     fields: None,
-    accepts_null: False,
   )
 
 fn int_definition() -> Result(Option(Tree), DefinitionError) {
   Ok(Some(tree.IntSchema))
+}
+
+fn encode_checked_int(item: Int) -> Result(Value, EncodeError) {
+  use encoded <- result.try(encode_int(item))
+  case digit_count(item) <= 24 {
+    True -> Ok(encoded)
+    False -> refuse(ExpectedInt)
+  }
 }
 
 fn native_decode_int(raw: native.Raw) -> Result(Int, DecodeError) {
@@ -865,100 +859,10 @@ fn int_placeholder() -> Int {
   0
 }
 
-fn encode_int(item: Int) -> Value {
-  value.Number(int_number(item))
-}
-
-/// The number an `Int` encodes as, exactly. `int()` reads at most 24 digits
-/// and, on JavaScript, only safe integers, so an `Int` outside that domain
-/// would be written as text `int()` cannot read: a defect that panics.
-/// Generated codecs share it.
-@internal
-pub fn int_number(item: Int) -> Number {
+fn encode_int(item: Int) -> Result(Value, EncodeError) {
   case number.from_int(item) {
-    Ok(parsed) ->
-      // Below 10^15 the digit count needs no rendering.
-      case item > -small_int && item < small_int || digit_count(item) <= 24 {
-        True -> parsed
-        False ->
-          unreadable_panic(
-            "int()",
-            int.to_string(item),
-            "it is longer than 24 digits, the most int() reads; use number() "
-              <> "for larger integers",
-          )
-      }
-    Error(_) ->
-      unreadable_panic(
-        "int()",
-        int.to_string(item),
-        "on JavaScript it is outside the safe integer range, which int() "
-          <> "refuses to read because it cannot hold the value exactly",
-      )
-  }
-}
-
-const small_int = 1_000_000_000_000_000
-
-/// A value outside the codec's own invariant: writing it would make JSON
-/// the same codec refuses to read, so the program has a defect.
-@internal
-pub fn unreadable_panic(codec_name: String, written: String, why: String) -> a {
-  panic as {
-    "json_blueprint: "
-    <> codec_name
-    <> " cannot write "
-    <> written
-    <> ": "
-    <> why
-    <> ". A codec writes only what it reads back"
-  }
-}
-
-/// An `Int` inside a range whose bounds are safe integers: exact on every
-/// target, and as many digits as the range reads.
-@internal
-pub fn range_int_number(item: Int) -> Number {
-  let assert Ok(exact) = number.from_int(item)
-    as "json_blueprint: an integer inside safe bounds is safe"
-  exact
-}
-
-@internal
-pub fn integer_range_name(minimum: Int, maximum: Int) -> String {
-  "integer_between("
-  <> int.to_string(minimum)
-  <> ", "
-  <> int.to_string(maximum)
-  <> ")"
-}
-
-@internal
-pub fn integer_outside_panic(minimum: Int, maximum: Int, written: Int) -> a {
-  unreadable_panic(
-    integer_range_name(minimum, maximum),
-    int.to_string(written),
-    "its encode function returned a value outside the range",
-  )
-}
-
-/// The shortest decimal that reads back as the float. Only JavaScript can
-/// hold a non-finite float, made by arithmetic that Erlang refuses, and JSON
-/// has no number for it.
-@internal
-pub fn float_number(item: Float) -> Number {
-  case number.from_float(item) {
-    Ok(parsed) -> parsed
-    Error(_) -> non_finite_panic()
-  }
-}
-
-@internal
-pub fn non_finite_panic() -> a {
-  panic as {
-    "json_blueprint: cannot encode Infinity or NaN; JSON has no such number. "
-    <> "On JavaScript, arithmetic that overflows a double gives one, where "
-    <> "Erlang raises"
+    Ok(parsed) -> Ok(value.Number(parsed))
+    Error(_) -> refuse(UnsafeInteger)
   }
 }
 
@@ -979,10 +883,6 @@ fn decode_int(raw: Value) -> Result(Int, DecodeError) {
 /// that float is not exactly one tenth; a number beyond the float range
 /// fails with `FloatOutOfRange`. Encoding writes the shortest decimal that
 /// reads back as the same float. Use `number()` to keep numbers exact.
-///
-/// Only JavaScript can hold an infinite or NaN float, from arithmetic that
-/// overflows, where Erlang raises; JSON has no such number, so encoding one
-/// panics.
 pub fn float() -> Codec(Float) {
   leaf(float_ops)
 }
@@ -1002,15 +902,17 @@ const float_operations =
     definition: float_definition,
     placeholder: float_placeholder,
     fields: None,
-    accepts_null: False,
   )
 
 fn float_definition() -> Result(Option(Tree), DefinitionError) {
   Ok(Some(tree.NumberSchema))
 }
 
-fn encode_float(item: Float) -> Value {
-  value.Number(float_number(item))
+fn encode_float(item: Float) -> Result(Value, EncodeError) {
+  case number.from_float(item) {
+    Ok(parsed) -> Ok(value.Number(parsed))
+    Error(_) -> refuse(NonFiniteFloat)
+  }
 }
 
 fn decode_float(raw: Value) -> Result(Float, DecodeError) {
@@ -1058,15 +960,14 @@ const number_operations =
     definition: number_definition,
     placeholder: zero,
     fields: None,
-    accepts_null: False,
   )
 
 fn number_definition() -> Result(Option(Tree), DefinitionError) {
   Ok(Some(tree.NumberSchema))
 }
 
-fn encode_number(item: Number) -> Value {
-  value.Number(item)
+fn encode_number(item: Number) -> Result(Value, EncodeError) {
+  Ok(value.Number(item))
 }
 
 fn decode_number(raw: Value) -> Result(Number, DecodeError) {
@@ -1131,15 +1032,14 @@ const bool_operations =
     definition: bool_definition,
     placeholder: bool_placeholder,
     fields: None,
-    accepts_null: False,
   )
 
 fn bool_definition() -> Result(Option(Tree), DefinitionError) {
   Ok(Some(tree.BoolSchema))
 }
 
-fn encode_bool(item: Bool) -> Value {
-  value.Bool(item)
+fn encode_bool(item: Bool) -> Result(Value, EncodeError) {
+  Ok(value.Bool(item))
 }
 
 fn decode_bool(raw: Value) -> Result(Bool, DecodeError) {
@@ -1165,9 +1065,7 @@ fn bool_placeholder() -> Bool {
 /// Its schema is `AnySchema`, which renders as `{}`, the JSON Schema that
 /// accepts every value; a record with a `value()` field describes that field
 /// as `{}`. When a narrower schema for the value is known, use
-/// `contract.value_codec`, whose values are validated against it. Its JSON
-/// can be `null`, so `nullable(value())` is a definition mistake; `value()`
-/// alone already holds `value.Null`.
+/// `contract.value_codec`, which validates the value on encoding and decoding.
 pub fn value() -> Codec(Value) {
   leaf(value_ops)
 }
@@ -1182,23 +1080,18 @@ const value_operations =
   Ops(
     text_encode: None,
     encode: pass_value,
-    decode: decode_value,
+    decode: pass_value,
     native_decode: native_value,
     definition: value_definition,
     placeholder: value_placeholder,
     fields: None,
-    accepts_null: True,
   )
 
 fn value_definition() -> Result(Option(Tree), DefinitionError) {
   Ok(Some(tree.AnySchema))
 }
 
-fn pass_value(item: Value) -> Value {
-  item
-}
-
-fn decode_value(item: Value) -> Result(Value, DecodeError) {
+fn pass_value(item: Value) -> Result(Value, a) {
   Ok(item)
 }
 
@@ -1209,49 +1102,8 @@ fn value_placeholder() -> Value {
 // --- refinements -------------------------------------------------------------
 
 /// An integer from `minimum` to `maximum` inclusive, with those bounds in the
-/// schema, as a type of yours that owns the range, so that encoding cannot
-/// meet an integer outside it:
-///
-/// ```gleam
-/// // In your module: only `new` builds an `Age`.
-/// pub opaque type Age {
-///   Age(years: Int)
-/// }
-///
-/// pub fn new(years: Int) -> Result(Age, String) {
-///   case years >= 0 && years <= 150 {
-///     True -> Ok(Age(years))
-///     False -> Error("age outside 0 to 150")
-///   }
-/// }
-///
-/// pub fn years(age: Age) -> Int {
-///   age.years
-/// }
-///
-/// // Where the codec is defined:
-/// codec.integer_between(0, 150, decode: age.new, encode: age.years)
-/// ```
-///
-/// Decoding checks the range, failing with `IntegerOutsideRange`, then calls
-/// `decode`, your type's checked constructor; its `Error(message)` fails
-/// with `Custom(message)`. Encoding writes what `encode` returns, and panics
-/// if that is outside the range, which this codec would refuse to read.
-///
-/// Reversed bounds and, on JavaScript, a bound outside the safe range are
-/// definition mistakes. So is a `decode` that refuses a bound or an `encode`
-/// that does not give that bound back; `check` and `schema` report it. The
-/// placeholder is `decode(minimum)`.
-///
-/// `decode: Ok` with `encode: fn(n) { n }` keeps a plain `Int`, which owns no
-/// range: the type then lets the program hold a value outside it, and
-/// encoding that value panics. A type that owns the range rules it out.
-pub fn integer_between(
-  minimum: Int,
-  maximum: Int,
-  decode from: fn(Int) -> Result(t, String),
-  encode to: fn(t) -> Int,
-) -> Codec(t) {
+/// schema. Reversed bounds are a definition mistake.
+pub fn integer_between(minimum: Int, maximum: Int) -> Codec(Int) {
   let defect = case minimum > maximum {
     True -> Some(ReversedIntegerBounds(minimum, maximum))
     False ->
@@ -1265,34 +1117,29 @@ pub fn integer_between(
   let upper = number.from_int(maximum) |> result.unwrap(zero())
   let digits = int.max(digit_count(minimum), digit_count(maximum))
   operations(fn() {
-    let refine = fn(item: Number) -> Result(t, DecodeError) {
-      case number.is_integer(item) {
-        False -> fail(ExpectedInt)
-        True ->
-          case within(item, lower, upper) {
-            False -> fail(IntegerOutsideRange(minimum, maximum))
-            True ->
-              case number.to_int(item, digits) {
-                Error(_) -> fail(ExpectedInt)
-                Ok(integer) -> from(integer) |> custom_failure
-              }
-          }
-      }
-    }
     Ops(
       text_encode: None,
       encode: fn(item) {
         ensure(defect)
-        let written = to(item)
-        case written >= minimum && written <= maximum {
-          True -> value.Number(range_int_number(written))
-          False -> integer_outside_panic(minimum, maximum, written)
+        case item >= minimum && item <= maximum {
+          True -> encode_int(item)
+          False -> refuse(IntegerOutsideRange(minimum, maximum))
         }
       },
       decode: fn(raw) {
         ensure(defect)
         case raw {
-          value.Number(item) -> refine(item)
+          value.Number(item) ->
+            case number.is_integer(item) {
+              False -> fail(ExpectedInt)
+              True ->
+                case within(item, lower, upper) {
+                  False -> fail(IntegerOutsideRange(minimum, maximum))
+                  True ->
+                    number.to_int(item, digits)
+                    |> result.replace_error(DecodeError([], ExpectedInt))
+                }
+            }
           _ -> fail(ExpectedInt)
         }
       },
@@ -1304,50 +1151,27 @@ pub fn integer_between(
             native_numeric_failure(error, ExpectedInt)
           }),
         )
-        refine(item)
+        case number.is_integer(item) {
+          False -> fail(ExpectedInt)
+          True ->
+            case within(item, lower, upper) {
+              False -> fail(IntegerOutsideRange(minimum, maximum))
+              True ->
+                number.to_int(item, digits)
+                |> result.replace_error(DecodeError([], ExpectedInt))
+            }
+        }
       },
       definition: fn() {
         case defect {
           Some(error) -> Error(error)
-          None ->
-            case
-              refused_integer_bound(from, to, minimum),
-              refused_integer_bound(from, to, maximum)
-            {
-              Some(error), _ | None, Some(error) -> Error(error)
-              None, None -> Ok(Some(tree.IntegerRangeSchema(minimum, maximum)))
-            }
+          None -> Ok(Some(tree.IntegerRangeSchema(minimum, maximum)))
         }
       },
-      placeholder: fn() {
-        case from(minimum) {
-          Ok(item) -> item
-          Error(_) -> definition_panic(RefusedIntegerBound(minimum))
-        }
-      },
+      placeholder: fn() { minimum },
       fields: None,
-      accepts_null: False,
     )
   })
-}
-
-fn custom_failure(outcome: Result(t, String)) -> Result(t, DecodeError) {
-  result.map_error(outcome, fn(message) { DecodeError([], Custom(message)) })
-}
-
-fn refused_integer_bound(
-  from: fn(Int) -> Result(t, String),
-  to: fn(t) -> Int,
-  bound: Int,
-) -> Option(DefinitionError) {
-  case from(bound) {
-    Ok(item) ->
-      case to(item) == bound {
-        True -> None
-        False -> Some(RefusedIntegerBound(bound))
-      }
-    Error(_) -> Some(RefusedIntegerBound(bound))
-  }
 }
 
 fn digit_count(item: Int) -> Int {
@@ -1363,127 +1187,58 @@ fn within(item: Number, lower: Number, upper: Number) -> Bool {
 }
 
 /// A number from `minimum` to `maximum` inclusive, exactly, with those bounds
-/// in the schema, as a type of yours that owns the range, as for
-/// `integer_between`. Decoding checks the range, failing with
-/// `NumberOutsideRange`, then calls `decode`; encoding writes what `encode`
-/// returns, and panics if that is outside the range. Reversed bounds, a `decode` that refuses a bound and an `encode`
-/// that does not give that bound back are definition mistakes. The
-/// placeholder is `decode(minimum)`.
-pub fn number_between(
-  minimum: Number,
-  maximum: Number,
-  decode from: fn(Number) -> Result(t, String),
-  encode to: fn(t) -> Number,
-) -> Codec(t) {
+/// in the schema. Reversed bounds are a definition mistake.
+pub fn number_between(minimum: Number, maximum: Number) -> Codec(Number) {
   let defect = case number.compare(minimum, maximum) {
     order.Gt -> Some(ReversedNumberBounds(minimum, maximum))
     _ -> None
   }
   operations(fn() {
-    let refine = fn(item: Number) -> Result(t, DecodeError) {
-      case within(item, minimum, maximum) {
-        True -> from(item) |> custom_failure
-        False -> fail(NumberOutsideRange(minimum, maximum))
-      }
-    }
     Ops(
       text_encode: None,
       encode: fn(item) {
         ensure(defect)
-        let written = to(item)
-        case within(written, minimum, maximum) {
-          True -> value.Number(written)
-          False ->
-            unreadable_panic(
-              "number_between("
-                <> number.to_string(minimum)
-                <> ", "
-                <> number.to_string(maximum)
-                <> ")",
-              number.to_string(written),
-              "its encode function returned a value outside the range",
-            )
+        case within(item, minimum, maximum) {
+          True -> Ok(value.Number(item))
+          False -> refuse(NumberOutsideRange(minimum, maximum))
         }
       },
       decode: fn(raw) {
         ensure(defect)
         case raw {
-          value.Number(item) -> refine(item)
+          value.Number(item) ->
+            case within(item, minimum, maximum) {
+              True -> Ok(item)
+              False -> fail(NumberOutsideRange(minimum, maximum))
+            }
           _ -> fail(ExpectedNumber)
         }
       },
       native_decode: fn(raw) {
         ensure(defect)
         use item <- result.try(native_number(raw))
-        refine(item)
+        case within(item, minimum, maximum) {
+          True -> Ok(item)
+          False -> fail(NumberOutsideRange(minimum, maximum))
+        }
       },
       definition: fn() {
         case defect {
           Some(error) -> Error(error)
-          None ->
-            case
-              refused_number_bound(from, to, minimum),
-              refused_number_bound(from, to, maximum)
-            {
-              Some(error), _ | None, Some(error) -> Error(error)
-              None, None -> Ok(Some(tree.NumberRangeSchema(minimum, maximum)))
-            }
+          None -> Ok(Some(tree.NumberRangeSchema(minimum, maximum)))
         }
       },
-      placeholder: fn() {
-        case from(minimum) {
-          Ok(item) -> item
-          Error(_) -> definition_panic(RefusedNumberBound(minimum))
-        }
-      },
+      placeholder: fn() { minimum },
       fields: None,
-      accepts_null: False,
     )
   })
 }
 
-fn refused_number_bound(
-  from: fn(Number) -> Result(t, String),
-  to: fn(t) -> Number,
-  bound: Number,
-) -> Option(DefinitionError) {
-  case from(bound) {
-    Ok(item) ->
-      case number.compare(to(item), bound) {
-        order.Eq -> None
-        _ -> Some(RefusedNumberBound(bound))
-      }
-    Error(_) -> Some(RefusedNumberBound(bound))
-  }
-}
-
-/// A string from a fixed set of labels, each listed with its value, and
-/// `label`, which gives the label of every value:
-///
-/// ```gleam
-/// codec.string_enum([#("admin", Admin), #("member", Member)], fn(role) {
-///   case role {
-///     Admin -> "admin"
-///     Member -> "member"
-///   }
-/// })
-/// ```
-///
-/// The JSON is the bare label. Decoding finds the label in the list;
-/// encoding writes `label(value)`, so Gleam checks its `case` for
-/// exhaustiveness and encoding cannot meet a value without a label.
-///
-/// An empty list, a repeated label, two labels with the same value, and a
-/// listed value whose `label` differs from the label it is listed under are
-/// definition mistakes. A value of the type missing from the list cannot be
-/// seen here, so list every value: encoding it panics, because its label is
-/// not listed or reads back as another value. For labels known only at run
-/// time over a type such as `String`, the type does not limit values to the
-/// list, and encoding a value outside it panics.
-pub fn string_enum(
-  variants: List(#(String, a)),
-  label: fn(a) -> String,
-) -> Codec(a) {
+/// A string from a fixed set of labels, each mapped to a value, such as
+/// `string_enum([#("admin", Admin), #("member", Member)])`. The JSON is the
+/// bare label. An empty list, a repeated label or two labels with the same
+/// value are definition mistakes.
+pub fn string_enum(variants: List(#(String, a))) -> Codec(a) {
   let defect = case variants {
     [] -> Some(EmptyEnum)
     _ ->
@@ -1491,42 +1246,22 @@ pub fn string_enum(
         True -> small_enum_defect(variants, [], [])
         False -> enum_defect(variants, set.new(), set.new())
       }
-      |> option.lazy_or(fn() { mismatched_label(variants, label) })
   }
   operations(fn() {
     Ops(
       text_encode: None,
       encode: fn(item) {
         ensure(defect)
-        let written = label(item)
-        // The label must read back as this very value. The scan is the one
-        // decoding makes; a set kept beside the list would hold every label
-        // twice in a copy (ADR 0018).
-        case list.key_find(variants, written) {
-          Ok(read) if read == item -> value.String(written)
-          Ok(read) ->
-            unreadable_panic(
-              "string_enum",
-              string.inspect(written) <> " for " <> string.inspect(item),
-              "that label reads back as " <> string.inspect(read),
-            )
-          Error(Nil) ->
-            unreadable_panic(
-              "string_enum",
-              string.inspect(written) <> " for " <> string.inspect(item),
-              "it is not one of its labels "
-                <> string.join(
-                list.map(variants, fn(variant) { string.inspect(variant.0) }),
-                ", ",
-              ),
-            )
+        case list.find(variants, fn(variant) { variant.1 == item }) {
+          Ok(#(label, _)) -> Ok(value.String(label))
+          Error(Nil) -> refuse(UnknownEnumValue)
         }
       },
       decode: fn(raw) {
         ensure(defect)
         case raw {
-          value.String(text) ->
-            case list.key_find(variants, text) {
+          value.String(label) ->
+            case list.key_find(variants, label) {
               Ok(item) -> Ok(item)
               Error(Nil) -> fail(UnknownEnumLabel)
             }
@@ -1535,11 +1270,11 @@ pub fn string_enum(
       },
       native_decode: fn(raw) {
         ensure(defect)
-        use text <- result.try(
+        use label <- result.try(
           native.string(raw)
           |> result.replace_error(DecodeError([], ExpectedString)),
         )
-        list.key_find(variants, text)
+        list.key_find(variants, label)
         |> result.replace_error(DecodeError([], UnknownEnumLabel))
       },
       definition: fn() {
@@ -1562,19 +1297,8 @@ pub fn string_enum(
         }
       },
       fields: None,
-      accepts_null: False,
     )
   })
-}
-
-/// The first listed value whose label function disagrees with its label.
-fn mismatched_label(
-  variants: List(#(String, a)),
-  label: fn(a) -> String,
-) -> Option(DefinitionError) {
-  list.find(variants, fn(variant) { label(variant.1) != variant.0 })
-  |> option.from_result
-  |> option.map(fn(variant) { MismatchedEnumLabel(variant.0) })
 }
 
 /// Up to this many labels, scanning the earlier ones is cheaper than sets.
@@ -1653,7 +1377,13 @@ pub fn list(of item: Codec(a)) -> Codec(List(a)) {
     let item_definition = item_ops.definition
     Ops(
       text_encode: None,
-      encode: fn(items) { value.Array(list.map(items, encode_item)) },
+      encode: fn(items) {
+        list.index_map(items, fn(entry, index) { #(index, entry) })
+        |> list.try_map(fn(pair) {
+          encode_item(pair.1) |> at_encode(Index(pair.0))
+        })
+        |> result.map(value.Array)
+      },
       decode: fn(raw) {
         case raw {
           value.Array(items) -> decode_items(decode_item, items, 0, [])
@@ -1670,7 +1400,6 @@ pub fn list(of item: Codec(a)) -> Codec(List(a)) {
       definition: fn() { item_definition() |> map_schema(tree.ListSchema) },
       placeholder: fn() { [] },
       fields: None,
-      accepts_null: False,
     )
   })
 }
@@ -1710,7 +1439,9 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
     Ops(
       text_encode: None,
       encode: fn(items: #(a, b)) {
-        value.Array([encode_left(items.0), encode_right(items.1)])
+        use first <- result.try(encode_left(items.0) |> at_encode(Index(0)))
+        use second <- result.try(encode_right(items.1) |> at_encode(Index(1)))
+        Ok(value.Array([first, second]))
       },
       decode: fn(raw) {
         case raw {
@@ -1750,20 +1481,13 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
       },
       placeholder: fn() { #(left_placeholder(), right_placeholder()) },
       fields: None,
-      accepts_null: False,
     )
   })
 }
 
-/// `null` or the inner codec's JSON, as an `Option`.
-///
-/// The inner codec's JSON must not be `null` itself, or `Some` of it would
-/// decode as `None`: `nullable` of a `nullable`, of `value()`, or of a codec
-/// whose schema accepts `null` is a definition mistake, `NestedNullable`.
-/// Use `optional_field` with `nullable` to tell an absent field from `null`.
-/// A `custom` codec without a schema cannot be checked where it is defined;
-/// if its encoder writes `null` inside `nullable`, encoding panics with the
-/// same mistake.
+/// `null` or the inner codec's JSON, as an `Option`. `Some(x)` whose inner
+/// encoding is itself `null` fails with `NullInsideNullable`, because it
+/// would decode as `None`.
 pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
   operations(fn() {
     let inner_ops = ops(inner)
@@ -1771,46 +1495,33 @@ pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
     let decode_inner = inner_ops.decode
     let decode_native_inner = inner_ops.native_decode
     let inner_definition = inner_ops.definition
-    let defect = case inner_ops.accepts_null {
-      True -> Some(NestedNullable)
-      False -> None
-    }
     Ops(
       text_encode: None,
       encode: fn(item) {
-        ensure(defect)
         case item {
-          None -> value.Null
+          None -> Ok(value.Null)
           Some(item) ->
             case encode_inner(item) {
-              value.Null -> definition_panic(NestedNullable)
+              Ok(value.Null) -> refuse(NullInsideNullable)
               other -> other
             }
         }
       },
       decode: fn(raw) {
-        ensure(defect)
         case raw {
           value.Null -> Ok(None)
           _ -> decode_inner(raw) |> result.map(Some)
         }
       },
       native_decode: fn(raw) {
-        ensure(defect)
         case native.is_null(raw) {
           True -> Ok(None)
           False -> decode_native_inner(raw) |> result.map(Some)
         }
       },
-      definition: fn() {
-        case defect {
-          Some(error) -> Error(error)
-          None -> inner_definition() |> map_schema(tree.NullableSchema)
-        }
-      },
+      definition: fn() { inner_definition() |> map_schema(tree.NullableSchema) },
       placeholder: fn() { None },
       fields: None,
-      accepts_null: True,
     )
   })
 }
@@ -1820,6 +1531,15 @@ fn map_schema(
   wrap: fn(Tree) -> Tree,
 ) -> Result(Option(Tree), DefinitionError) {
   result.map(found, option.map(_, wrap))
+}
+
+fn at_encode(
+  outcome: Result(a, EncodeError),
+  segment: PathSegment,
+) -> Result(a, EncodeError) {
+  result.map_error(outcome, fn(error) {
+    EncodeError([segment, ..error.path], error.reason)
+  })
 }
 
 fn at_decode(
@@ -1865,11 +1585,12 @@ pub fn field(
         encode: fn(record, seen) {
           let seen = visit_name(name, seen)
           let item = get(record)
-          let encoded = encode_item(item)
-          [
-            #(name, encoded),
-            ..record_fields(name, next(item)).encode(record, seen)
-          ]
+          use encoded <- result.try(encode_item(item) |> at_encode(Field(name)))
+          use others <- result.map(record_fields(name, next(item)).encode(
+            record,
+            seen,
+          ))
+          [#(name, encoded), ..others]
         },
         decode: fn(members, seen) {
           let seen = visit_name(name, seen)
@@ -1947,11 +1668,14 @@ pub fn optional_field(
           case get(record) {
             None -> record_fields(name, next(None)).encode(record, seen)
             Some(item) as found -> {
-              let encoded = encode_item(item)
-              [
-                #(name, encoded),
-                ..record_fields(name, next(found)).encode(record, seen)
-              ]
+              use encoded <- result.try(
+                encode_item(item) |> at_encode(Field(name)),
+              )
+              use others <- result.map(record_fields(name, next(found)).encode(
+                record,
+                seen,
+              ))
+              [#(name, encoded), ..others]
             }
           }
         },
@@ -2004,7 +1728,7 @@ pub fn success(value: r) -> Codec(r) {
   Codec(fn() {
     RecordStep(
       Fields(
-        encode: fn(_, _) { [] },
+        encode: fn(_, _) { Ok([]) },
         decode: fn(_, _) { Ok(#(value, 0)) },
         native_decode: fn(_, _) { Ok(#(value, 0)) },
         names: fn() { [] },
@@ -2089,7 +1813,9 @@ fn record(fields: Fields(r), placeholder: fn() -> r) -> Ops(r) {
   ) = fields
   Ops(
     text_encode: None,
-    encode: fn(item) { value.Object(encode_fields(item, no_names)) },
+    encode: fn(item) {
+      encode_fields(item, no_names) |> result.map(value.Object)
+    },
     decode: fn(raw) {
       case raw {
         value.Object(members) -> {
@@ -2134,7 +1860,6 @@ fn record(fields: Fields(r), placeholder: fn() -> r) -> Ops(r) {
     },
     placeholder:,
     fields: Some(fields),
-    accepts_null: False,
   )
 }
 
@@ -2194,7 +1919,7 @@ type Variant(t) {
 type VariantOps(t) {
   VariantOps(
     // The payload of a value this variant tagged; see `encode_union`.
-    encode: fn(Dynamic) -> Value,
+    encode: fn(Dynamic) -> Result(Value, EncodeError),
     decode: fn(Value) -> Result(t, DecodeError),
     native_decode: fn(native.Raw) -> Result(t, DecodeError),
     definition: fn() -> Result(Option(Tree), DefinitionError),
@@ -2284,7 +2009,6 @@ pub fn union(variants: Union(t)) -> Codec(t) {
         }
       },
       fields: None,
-      accepts_null: False,
     )
   })
 }
@@ -2332,7 +2056,7 @@ pub fn unit_variant(
     rest,
     Variant(tag, token, False, fn() {
       VariantOps(
-        encode: fn(_) { value.Null },
+        encode: fn(_) { Ok(value.Null) },
         decode: fn(_) { Ok(item) },
         native_decode: fn(_) { Ok(item) },
         definition: fn() { Ok(None) },
@@ -2366,16 +2090,25 @@ fn find_variant(
   list.find(variants, fn(variant) { variant.tag == tag })
 }
 
-fn encode_union(variants: List(Variant(t)), tagged: Tagged(t)) -> Value {
+fn encode_union(
+  variants: List(Variant(t)),
+  tagged: Tagged(t),
+) -> Result(Value, EncodeError) {
   let Tagged(token, payload) = tagged
   case list.find(variants, fn(variant) { variant.token == token }), payload {
     Ok(Variant(tag:, has_payload: False, ..)), None ->
-      value.Object([#("tag", value.String(tag))])
+      Ok(value.Object([#("tag", value.String(tag))]))
     Ok(Variant(tag:, has_payload: True, ops:, ..)), Some(item) ->
-      value.Object([
-        #("tag", value.String(tag)),
-        #("value", ops().encode(item)),
-      ])
+      case ops().encode(item) {
+        Ok(encoded) ->
+          Ok(
+            value.Object([
+              #("tag", value.String(tag)),
+              #("value", encoded),
+            ]),
+          )
+        Error(error) -> Error(error) |> at_encode(Field("value"))
+      }
     _, _ -> foreign_tag_panic(variants)
   }
 }
@@ -2570,12 +2303,6 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
         }
       },
       fields: None,
-      accepts_null: list.any(formats, fn(found) {
-        case found.ops().definition() {
-          Ok(Some(schema)) -> tree_accepts_null(schema)
-          _ -> False
-        }
-      }),
     )
   })
 }
@@ -2614,7 +2341,10 @@ pub fn format_of(select: fn(t) -> Tagged(t)) -> Formats(t) {
   Formats([], select)
 }
 
-fn encode_format(formats: List(Format(t)), tagged: Tagged(t)) -> Value {
+fn encode_format(
+  formats: List(Format(t)),
+  tagged: Tagged(t),
+) -> Result(Value, EncodeError) {
   let Tagged(token, payload) = tagged
   case list.find(formats, fn(found) { found.token == token }), payload {
     Ok(found), Some(item) -> found.ops().encode(item)
@@ -2689,6 +2419,16 @@ fn first_overlap(schemas: List(Tree), index: Int) -> Option(#(Int, Int)) {
         Error(Nil) -> first_overlap(rest, index + 1)
       }
     }
+  }
+}
+
+/// Whether a schema accepts `null`.
+fn tree_accepts_null(node: Tree) -> Bool {
+  case node {
+    tree.DescribedSchema(_, inner) -> tree_accepts_null(inner)
+    tree.NullableSchema(_) | tree.AnySchema -> True
+    tree.FormatsSchema(formats) -> list.any(formats, tree_accepts_null)
+    _ -> False
   }
 }
 
@@ -2822,17 +2562,13 @@ pub fn map(
       definition: codec_ops.definition,
       placeholder: fn() { from(inner_placeholder()) },
       fields: None,
-      accepts_null: codec_ops.accepts_null,
     )
   })
 }
 
-/// Like `map`, with a decode conversion that may fail with a message, such
-/// as your type's checked constructor: a failure is `Custom(message)` at the
-/// codec's path. Encoding is total: `encode` reads the inner value back from
-/// a value that the type already made valid. `placeholder` is any value of
-/// `b`, used where a value is needed without input, as `decode.failure`
-/// does.
+/// Like `map`, with conversions that may fail with a message. A failure is
+/// `Custom(message)` at the codec's path. `placeholder` is any value of `b`,
+/// used where a value is needed without input, as `decode.failure` does.
 ///
 /// Over a whole record, the path of a failure is the record's own, `[]` at
 /// the root. To report a check across fields at the field it concerns, build
@@ -2848,13 +2584,13 @@ pub fn map(
 ///
 /// where `total_of(items)` is a `try_map` over `codec.int()` that fails when
 /// the total differs from the sum. A failure then has the path
-/// `[Field("total")]`. When the codec describes itself,
+/// `[Field("total")]`, in both directions. When the codec describes itself,
 /// `total_of` receives placeholder values, so its schema must not depend on
 /// them.
 pub fn try_map(
   codec: Codec(a),
   decode from: fn(a) -> Result(b, String),
-  encode to: fn(b) -> a,
+  encode to: fn(b) -> Result(a, String),
   placeholder placeholder: b,
 ) -> Codec(b) {
   operations(fn() {
@@ -2864,19 +2600,25 @@ pub fn try_map(
     let decode_native_inner = codec_ops.native_decode
     Ops(
       text_encode: None,
-      encode: fn(item) { encode_inner(to(item)) },
+      encode: fn(item) {
+        case to(item) {
+          Ok(inner) -> encode_inner(inner)
+          Error(message) -> refuse(Custom(message))
+        }
+      },
       decode: fn(raw) {
         use inner <- result.try(decode_inner(raw))
-        from(inner) |> custom_failure
+        from(inner)
+        |> result.map_error(fn(message) { DecodeError([], Custom(message)) })
       },
       native_decode: fn(raw) {
         use inner <- result.try(decode_native_inner(raw))
-        from(inner) |> custom_failure
+        from(inner)
+        |> result.map_error(fn(message) { DecodeError([], Custom(message)) })
       },
       definition: codec_ops.definition,
       placeholder: fn() { placeholder },
       fields: None,
-      accepts_null: codec_ops.accepts_null,
     )
   })
 }
@@ -2886,12 +2628,11 @@ pub fn try_map(
 /// and so does every codec built from this one. Take the schema from the
 /// codec whose JSON yours matches, such as
 /// `option.from_result(codec.schema(codec.string()))`, or from a contract
-/// with `contract.schema`. `encode` is total and writes JSON that matches the
-/// schema; nothing checks that it does. Build decode errors with
-/// `decode_failure`, or return those of other codecs. `placeholder` is any
+/// with `contract.schema`. Build errors with `decode_failure` and
+/// `encode_failure`, or return those of other codecs. `placeholder` is any
 /// value of `a`.
 pub fn custom(
-  encode encode: fn(a) -> Value,
+  encode encode: fn(a) -> Result(Value, EncodeError),
   decode decode: fn(Value) -> Result(a, DecodeError),
   schema schema: Option(Schema),
   placeholder placeholder: a,
@@ -2914,22 +2655,8 @@ pub fn custom(
       },
       placeholder: fn() { placeholder },
       fields: None,
-      accepts_null: case schema {
-        Some(found) -> tree_accepts_null(found.tree)
-        None -> False
-      },
     )
   })
-}
-
-/// Whether a schema accepts `null`, so `nullable` of its codec is a mistake.
-fn tree_accepts_null(node: Tree) -> Bool {
-  case node {
-    tree.DescribedSchema(_, inner) -> tree_accepts_null(inner)
-    tree.NullableSchema(_) | tree.AnySchema -> True
-    tree.FormatsSchema(formats) -> list.any(formats, tree_accepts_null)
-    _ -> False
-  }
 }
 
 /// The first definition mistake in a schema tree. Every `Schema` that this
@@ -3022,6 +2749,12 @@ pub fn describe_decode_error(error: DecodeError) -> String {
   describe_failure(error.path, error.reason)
 }
 
+/// Render an encode error as text such as
+/// `$["role"]: value is not in the enum`, like `describe_decode_error`.
+pub fn describe_encode_error(error: EncodeError) -> String {
+  describe_failure(error.path, error.reason)
+}
+
 fn describe_failure(path: List(PathSegment), reason: Reason) -> String {
   case reason {
     InvalidJson(error) -> value.describe_parse_error(error)
@@ -3061,6 +2794,11 @@ fn describe_reason(reason: Reason) -> String {
     UnknownTag -> "unknown tag"
     FloatOutOfRange -> "number outside the float range"
     ContractMismatch -> "the codec's schema differs from the contract's"
+    UnknownEnumValue -> "value is not in the enum"
+    UnsafeInteger -> "integer outside the JavaScript safe range"
+    NonFiniteFloat -> "float is not finite"
+    NullInsideNullable -> "the inner value of a nullable encoded as null"
+    UnrepresentableNumber(_) -> "number has no exact gleam/json form"
     IntegerOutsideRange(minimum, maximum) ->
       "integer outside range "
       <> int.to_string(minimum)
@@ -3119,22 +2857,6 @@ pub fn describe_definition_error(error: DefinitionError) -> String {
       "integer bound "
       <> int.to_string(bound)
       <> " is outside the JavaScript safe range"
-    RefusedIntegerBound(bound) ->
-      "integer bound "
-      <> int.to_string(bound)
-      <> " is refused by the decode function or not given back by the "
-      <> "encode function"
-    RefusedNumberBound(bound) ->
-      "number bound "
-      <> number.to_string(bound)
-      <> " is refused by the decode function or not given back by the "
-      <> "encode function"
-    MismatchedEnumLabel(label) ->
-      "the label function gives another label for the value listed under "
-      <> quote(label)
-    NestedNullable ->
-      "nullable wraps a codec whose JSON can already be null, such as "
-      <> "another nullable or value()"
     EmptyFormats -> "formats lists no format"
     OverlappingFormats(first, second) ->
       "formats "
@@ -3276,10 +2998,10 @@ pub fn deferred(build: fn() -> Codec(a)) -> Codec(a) {
 /// directly. The placeholder stays lazy, as it is for ordinary codecs.
 @internal
 pub fn generated(
-  encode encode: fn(a) -> Value,
+  encode encode: fn(a) -> Result(Value, EncodeError),
   decode decode: fn(Value) -> Result(a, DecodeError),
   strict_decode strict_decode: fn(native.Raw) -> Result(a, DecodeError),
-  text_encode text_encode: fn(a) -> String,
+  text_encode text_encode: fn(a) -> Result(String, EncodeError),
   schema schema: Schema,
   placeholder placeholder: fn() -> a,
 ) -> Codec(a) {
@@ -3292,7 +3014,6 @@ pub fn generated(
       definition: fn() { Ok(Some(schema.tree)) },
       placeholder:,
       fields: None,
-      accepts_null: tree_accepts_null(schema.tree),
     )
   })
 }

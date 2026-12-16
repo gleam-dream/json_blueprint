@@ -159,19 +159,3 @@ pub fn normalization_retains_ascii_inside_combining_graphemes_test() {
   string.contains(module.content, "a: String") |> should.be_true
   string.contains(module.content, "codec.field(\"a\u{301}\"") |> should.be_true
 }
-
-pub fn nested_nullable_is_refused_at_its_location_test() {
-  // The codec layer cannot build this shape, so the loaded schema comes from
-  // a document whose outer `anyOf` admits null twice.
-  let input =
-    load(
-      "{\"type\":\"object\",\"properties\":{\"item\":{\"anyOf\":[{\"type\":\"null\"},{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}]}},\"required\":[\"item\"],\"additionalProperties\":false}",
-    )
-  schema.compile("generated/order", "order", input)
-  |> should.equal(
-    Error(schema.UnsupportedShape(
-      [codec.Field("properties"), codec.Field("item")],
-      schema.NestedNullable,
-    )),
-  )
-}

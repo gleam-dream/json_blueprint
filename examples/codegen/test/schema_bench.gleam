@@ -64,19 +64,17 @@ pub fn workloads() -> List(Workload) {
                   _ -> order.order_codec()
                 }
                 let dynamic = contract.value_codec(loaded)
-                let raw = codec.encode(typed, native)
-                let text = codec.encode_json(typed, native)
-                // The dynamic codec encodes a validated value.
-                let assert Ok(validated) = contract.validate(loaded, raw)
+                let assert Ok(raw) = codec.encode(typed, native)
+                let assert Ok(text) = codec.encode_json(typed, native)
                 case implementation, operation {
                   "dynamic", "encode_value" -> fn() {
-                    consume(codec.encode(dynamic, validated))
+                    consume(codec.encode(dynamic, raw))
                   }
                   "dynamic", "decode_value" -> fn() {
                     consume(codec.decode(dynamic, raw))
                   }
                   "dynamic", "encode_text" -> fn() {
-                    consume(codec.encode_json(dynamic, validated))
+                    consume(codec.encode_json(dynamic, raw))
                   }
                   "dynamic", _ -> fn() {
                     consume(codec.decode_json(dynamic, text))

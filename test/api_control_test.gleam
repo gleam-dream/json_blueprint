@@ -2,12 +2,11 @@
 
 import gleam/result
 import gleeunit/should
-import json/blueprint/codec.{DecodeError, Field}
+import json/blueprint/codec.{DecodeError, EncodeError, Field}
 import json/blueprint/contract
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
-import range_support
 
 @external(erlang, "number_test_ffi", "float_from_hex")
 @external(javascript, "./number_test_ffi.mjs", "float_from_hex")
@@ -25,8 +24,8 @@ pub fn fallible_mapping_preserves_schema_and_errors_test() {
       },
       encode: fn(flag) {
         case flag {
-          True -> "yes"
-          False -> "no"
+          True -> Ok("yes")
+          False -> Error("false forbidden")
         }
       },
       placeholder: False,
@@ -39,8 +38,8 @@ pub fn fallible_mapping_preserves_schema_and_errors_test() {
   |> should.equal(Error(DecodeError([], codec.Custom("unknown flag"))))
   codec.decode(mapped, value.Bool(True))
   |> should.equal(Error(DecodeError([], codec.ExpectedString)))
-  // The refinement checks decoding only; encoding writes every value.
-  codec.encode(mapped, False) |> should.equal(value.String("no"))
+  codec.encode(mapped, False)
+  |> should.equal(Error(EncodeError([], codec.Custom("false forbidden"))))
   let nested = {
     use flag <- codec.field("flag", mapped, get: fn(flag) { flag })
     codec.success(flag)
@@ -49,8 +48,10 @@ pub fn fallible_mapping_preserves_schema_and_errors_test() {
   |> should.equal(
     Error(DecodeError([Field("flag")], codec.Custom("unknown flag"))),
   )
-  codec.encode(nested, True)
-  |> should.equal(value.Object([#("flag", value.String("yes"))]))
+  codec.encode(nested, False)
+  |> should.equal(
+    Error(EncodeError([Field("flag")], codec.Custom("false forbidden"))),
+  )
 }
 
 pub fn mapped_json_uses_strict_admission_test() {
@@ -96,8 +97,8 @@ pub fn explicit_limits_and_exact_float_defaults_test() {
 
 pub fn bounded_integer_projection_matches_document_test() {
   let large = 999_999_999_999_999
-  let bounded = range_support.integer_between(-large, large)
-  let raw = codec.encode(bounded, -large)
+  let bounded = codec.integer_between(-large, large)
+  let assert Ok(raw) = codec.encode(bounded, -large)
   codec.decode(bounded, raw) |> should.equal(Ok(-large))
   let assert Ok(runtime_contract) = contract.from_codec(bounded)
   contract.validate(runtime_contract, raw) |> should.be_ok
@@ -110,8 +111,8 @@ pub fn bounded_integer_projection_matches_document_test() {
 @target(erlang)
 pub fn bounded_25_digit_integer_projection_matches_document_test() {
   let large = 1_234_567_890_123_456_789_012_345
-  let bounded = range_support.integer_between(0, large)
-  let raw = codec.encode(bounded, large)
+  let bounded = codec.integer_between(0, large)
+  let assert Ok(raw) = codec.encode(bounded, large)
   codec.decode(bounded, raw) |> should.equal(Ok(large))
   // `int()` stops at 24 digits; the bounds widen the projection.
   codec.decode(codec.int(), raw)

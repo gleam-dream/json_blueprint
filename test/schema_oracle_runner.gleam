@@ -6,7 +6,6 @@ import gleam/list
 import json/blueprint/codec
 import json/blueprint/contract
 import json/blueprint/value
-import range_support
 import schema_oracle_test.{
   any_field_codec, any_field_instances, any_value_instances, decision_codec,
   decorative_codec, empty_object_codec, int_value, priority_codec,
@@ -200,7 +199,7 @@ pub fn main() -> Nil {
   ])
 
   // 12. inclusive-bounds (6 cases)
-  emit_cases("inclusive-bounds", range_support.integer_between(-2, 2), [
+  emit_cases("inclusive-bounds", codec.integer_between(-2, 2), [
     #("rejected-below-minimum", int_value(-3)),
     #("valid-minimum-boundary", int_value(-2)),
     #("valid-middle-value", int_value(0)),

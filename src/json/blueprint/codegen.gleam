@@ -85,19 +85,6 @@ pub opaque type Mapping(a, b) {
   )
 }
 
-/// A checked conversion to a type of yours that owns an invariant, such as
-/// a range, with the names of its two functions: `decode` is the type's
-/// checked constructor and `encode` reads the inner value back. Build one
-/// with `named_refinement`.
-pub opaque type Refinement(a, b) {
-  Refinement(
-    decode: fn(a) -> Result(b, String),
-    encode: fn(b) -> a,
-    decode_reference: String,
-    encode_reference: String,
-  )
-}
-
 pub opaque type EnumVariant(a) {
   EnumVariant(label: String, value: a, reference: String)
 }
@@ -194,26 +181,6 @@ pub fn named_mapping(
   }
 }
 
-/// Pair a checked constructor and its reader with their fully qualified
-/// names, such as `"app/age.new"` and `"app/age.years"`, for
-/// `integer_between`.
-pub fn named_refinement(
-  decode: fn(a) -> Result(b, String),
-  decode_reference: String,
-  encode: fn(b) -> a,
-  encode_reference: String,
-) -> Result(Refinement(a, b), CompileError) {
-  case
-    parse_function_reference(decode_reference),
-    parse_function_reference(encode_reference)
-  {
-    Ok(_), Ok(_) ->
-      Ok(Refinement(decode, encode, decode_reference, encode_reference))
-    Error(error), _ -> Error(error)
-    _, Error(error) -> Error(error)
-  }
-}
-
 pub fn enum_variant(
   label: String,
   value: a,
@@ -236,7 +203,7 @@ pub fn string() -> Definition(String) {
       declarations: [
         "fn "
           <> prefix
-          <> "_encode(item: String) -> value.Value {\n"
+          <> "_encode(item: String) -> Result(value.Value, codec.EncodeError) {\n"
           <> "  generated.encode_string(item)\n}",
         "fn "
           <> prefix
@@ -244,8 +211,8 @@ pub fn string() -> Definition(String) {
           <> "  generated.decode_string(raw)\n}",
         "fn "
           <> prefix
-          <> "_native_encode(item: String) -> json.Json {\n"
-          <> "  json.string(item)\n}",
+          <> "_native_encode(item: String) -> Result(json.Json, codec.EncodeError) {\n"
+          <> "  Ok(json.string(item))\n}",
         emit_decoder(
           prefix,
           "String",
@@ -270,7 +237,7 @@ pub fn int() -> Definition(Int) {
       declarations: [
         "fn "
           <> prefix
-          <> "_encode(item: Int) -> value.Value {\n"
+          <> "_encode(item: Int) -> Result(value.Value, codec.EncodeError) {\n"
           <> "  generated.encode_int(item)\n}",
         "fn "
           <> prefix
@@ -278,7 +245,7 @@ pub fn int() -> Definition(Int) {
           <> "  generated.decode_int(raw)\n}",
         "fn "
           <> prefix
-          <> "_native_encode(item: Int) -> json.Json {\n"
+          <> "_native_encode(item: Int) -> Result(json.Json, codec.EncodeError) {\n"
           <> "  generated.encode_native_int(item)\n}",
         emit_decoder(
           prefix,
@@ -304,7 +271,7 @@ pub fn number() -> Definition(number.Number) {
       declarations: [
         "fn "
           <> prefix
-          <> "_encode(item: number.Number) -> value.Value {\n"
+          <> "_encode(item: number.Number) -> Result(value.Value, codec.EncodeError) {\n"
           <> "  generated.encode_number(item)\n}",
         "fn "
           <> prefix
@@ -328,7 +295,7 @@ pub fn bool() -> Definition(Bool) {
       declarations: [
         "fn "
           <> prefix
-          <> "_encode(item: Bool) -> value.Value {\n"
+          <> "_encode(item: Bool) -> Result(value.Value, codec.EncodeError) {\n"
           <> "  generated.encode_bool(item)\n}",
         "fn "
           <> prefix
@@ -336,8 +303,8 @@ pub fn bool() -> Definition(Bool) {
           <> "  generated.decode_bool(raw)\n}",
         "fn "
           <> prefix
-          <> "_native_encode(item: Bool) -> json.Json {\n"
-          <> "  json.bool(item)\n}",
+          <> "_native_encode(item: Bool) -> Result(json.Json, codec.EncodeError) {\n"
+          <> "  Ok(json.bool(item))\n}",
         emit_decoder(
           prefix,
           "Bool",
@@ -351,110 +318,53 @@ pub fn bool() -> Definition(Bool) {
   })
 }
 
-/// An integer from `min` to `max` inclusive, as `output_type`, a type of
-/// yours that owns the range, like `codec.integer_between`: decoding checks
-/// the range and then calls the refinement's `decode`, and encoding writes
-/// what its `encode` returns, panicking outside the range. Reversed bounds, and a refinement that refuses
-/// a bound or does not give it back, are definition mistakes that `compile`
-/// reports.
-pub fn integer_between(
-  min: Int,
-  max: Int,
-  output_type: String,
-  refinement: Refinement(Int, b),
-) -> Result(Definition(b), CompileError) {
-  use _ <- result.try(parse_type_reference(output_type))
-  let Refinement(from, to, from_reference, to_reference) = refinement
+/// An integer from `min` to `max` inclusive. Reversed bounds are a
+/// definition mistake that `compile` reports.
+pub fn integer_between(min: Int, max: Int) -> Definition(Int) {
   let min_text = schema_materialize.format_int_literal(min)
   let max_text = schema_materialize.format_int_literal(max)
   let bounds = min_text <> ", " <> max_text
-  Ok(
-    Definition(
-      codec.integer_between(min, max, decode: from, encode: to),
-      output_type,
-      fn(prefix) {
-        let from_expr = normalize_reference_unchecked(from_reference)
-        let to_expr = normalize_reference_unchecked(to_reference)
-        let modules = [
-          reference_module_unchecked(from_reference),
-          reference_module_unchecked(to_reference),
-        ]
-        Lowered(
-          encoder: prefix <> "_encode",
-          decoder: prefix <> "_decode",
-          native_encoder: prefix <> "_native_encode",
-          decoder_prefix: prefix,
-          native_supported: True,
-          declarations: [
-            "fn "
-              <> prefix
-              <> "_encode(item: "
-              <> output_type
-              <> ") -> value.Value {\n"
-              <> "  generated.encode_integer_between("
-              <> bounds
-              <> ", "
-              <> to_expr
-              <> "(item))\n}",
-            "fn "
-              <> prefix
-              <> "_range_decode(raw: value.Value) -> Result(Int, codec.DecodeError) {\n"
-              <> "  generated.decode_integer_between("
-              <> bounds
-              <> ", raw)\n}",
-            "fn "
-              <> prefix
-              <> "_decode(raw: value.Value) -> Result("
-              <> output_type
-              <> ", codec.DecodeError) {\n"
-              <> "  generated.decode_refined("
-              <> prefix
-              <> "_range_decode, "
-              <> from_expr
-              <> ", raw)\n}",
-            "fn "
-              <> prefix
-              <> "_native_encode(item: "
-              <> output_type
-              <> ") -> json.Json {\n"
-              <> "  generated.encode_native_integer_between("
-              <> bounds
-              <> ", "
-              <> to_expr
-              <> "(item))\n}",
-            emit_decoder(
-              prefix <> "_range",
-              "Int",
-              False,
-              "  "
-                <> decoder_helper("integer_between")
-                <> "("
-                <> bounds
-                <> ", raw)\n}",
-            ),
-            emit_decoder(
-              prefix,
-              output_type,
-              False,
-              "  "
-                <> decoder_helper("refined")
-                <> "("
-                <> native_decoder_name(prefix <> "_range")
-                <> ", "
-                <> from_expr
-                <> ", raw)\n}",
-            ),
-          ],
-          imports: modules,
-          placeholder: "generated.refined_placeholder("
-            <> from_expr
-            <> ", "
-            <> min_text
-            <> ")",
-        )
-      },
-    ),
-  )
+  Definition(codec.integer_between(min, max), "Int", fn(prefix) {
+    Lowered(
+      encoder: prefix <> "_encode",
+      decoder: prefix <> "_decode",
+      native_encoder: prefix <> "_native_encode",
+      decoder_prefix: prefix,
+      native_supported: True,
+      declarations: [
+        "fn "
+          <> prefix
+          <> "_encode(item: Int) -> Result(value.Value, codec.EncodeError) {\n"
+          <> "  generated.encode_integer_between("
+          <> bounds
+          <> ", item)\n}",
+        "fn "
+          <> prefix
+          <> "_decode(raw: value.Value) -> Result(Int, codec.DecodeError) {\n"
+          <> "  generated.decode_integer_between("
+          <> bounds
+          <> ", raw)\n}",
+        "fn "
+          <> prefix
+          <> "_native_encode(item: Int) -> Result(json.Json, codec.EncodeError) {\n"
+          <> "  generated.encode_native_integer_between("
+          <> bounds
+          <> ", item)\n}",
+        emit_decoder(
+          prefix,
+          "Int",
+          False,
+          "  "
+            <> decoder_helper("integer_between")
+            <> "("
+            <> bounds
+            <> ", raw)\n}",
+        ),
+      ],
+      imports: [],
+      placeholder: min_text,
+    )
+  })
 }
 
 pub fn pair(left: Definition(a), right: Definition(b)) -> Definition(#(a, b)) {
@@ -482,7 +392,7 @@ pub fn pair(left: Definition(a), right: Definition(b)) -> Definition(#(a, b)) {
               <> left_type
               <> ", "
               <> right_type
-              <> ")) -> value.Value {\n"
+              <> ")) -> Result(value.Value, codec.EncodeError) {\n"
               <> "  generated.encode_pair("
               <> left_lowered.encoder
               <> ", "
@@ -505,7 +415,7 @@ pub fn pair(left: Definition(a), right: Definition(b)) -> Definition(#(a, b)) {
               <> left_type
               <> ", "
               <> right_type
-              <> ")) -> json.Json {\n"
+              <> ")) -> Result(json.Json, codec.EncodeError) {\n"
               <> "  generated.encode_native_pair("
               <> left_lowered.native_encoder
               <> ", "
@@ -551,7 +461,7 @@ pub fn list(inner: Definition(a)) -> Definition(List(a)) {
           <> prefix
           <> "_encode(items: List("
           <> inner_type
-          <> ")) -> value.Value {\n"
+          <> ")) -> Result(value.Value, codec.EncodeError) {\n"
           <> "  generated.encode_list("
           <> inner_lowered.encoder
           <> ", items)\n}",
@@ -567,7 +477,7 @@ pub fn list(inner: Definition(a)) -> Definition(List(a)) {
           <> prefix
           <> "_native_encode(items: List("
           <> inner_type
-          <> ")) -> json.Json {\n"
+          <> ")) -> Result(json.Json, codec.EncodeError) {\n"
           <> "  generated.encode_native_list("
           <> inner_lowered.native_encoder
           <> ", items)\n}",
@@ -606,7 +516,7 @@ pub fn nullable(inner: Definition(a)) -> Definition(Option(a)) {
             <> prefix
             <> "_encode(item: option.Option("
             <> inner_type
-            <> ")) -> value.Value {\n"
+            <> ")) -> Result(value.Value, codec.EncodeError) {\n"
             <> "  generated.encode_nullable("
             <> inner_lowered.encoder
             <> ", item)\n}",
@@ -622,7 +532,7 @@ pub fn nullable(inner: Definition(a)) -> Definition(Option(a)) {
             <> prefix
             <> "_native_encode(item: option.Option("
             <> inner_type
-            <> ")) -> json.Json {\n"
+            <> ")) -> Result(json.Json, codec.EncodeError) {\n"
             <> "  generated.encode_native_nullable("
             <> inner_lowered.native_encoder
             <> ", item)\n}",
@@ -656,21 +566,7 @@ pub fn string_enum(
           let EnumVariant(label, item, _) = variant
           #(label, item)
         })
-      let runtime_codec =
-        codec.string_enum(runtime_variants, fn(item) {
-          // The generated encoder matches every constructor, and the
-          // compiler refuses one that a definition misses; the runtime codec
-          // of such a definition finds no label here.
-          case list.find(runtime_variants, fn(variant) { variant.1 == item }) {
-            Ok(#(label, _)) -> label
-            Error(Nil) ->
-              panic as {
-                "json_blueprint: the enum definition of "
-                <> type_name
-                <> " does not list this value; list every constructor"
-              }
-          }
-        })
+      let runtime_codec = codec.string_enum(runtime_variants)
       let placeholder = case variants {
         [EnumVariant(_, _, reference), ..] ->
           normalize_reference_unchecked(reference)
@@ -701,9 +597,9 @@ pub fn string_enum(
                   <> prefix
                   <> "_encode(item: "
                   <> type_name
-                  <> ") -> value.Value {\n  case item {\n"
+                  <> ") -> Result(value.Value, codec.EncodeError) {\n  case item {\n"
                   <> string.join(encoder_arms, "\n")
-                  <> "\n  }\n}",
+                  <> "\n    _ -> generated.unknown_enum_value()\n  }\n}",
                 "fn "
                   <> prefix
                   <> "_decode(raw: value.Value) -> Result("
@@ -717,9 +613,9 @@ pub fn string_enum(
                   <> prefix
                   <> "_native_encode(item: "
                   <> type_name
-                  <> ") -> json.Json {\n  case item {\n"
+                  <> ") -> Result(json.Json, codec.EncodeError) {\n  case item {\n"
                   <> string.join(native_encoder_arms, "\n")
-                  <> "\n  }\n}",
+                  <> "\n    _ -> generated.unknown_enum_value()\n  }\n}",
                 emit_decoder(
                   prefix,
                   "" <> type_name <> "",
@@ -764,7 +660,7 @@ pub fn required(name: String, inner: Definition(a)) -> Properties(r, a) {
             <> prefix
             <> "_encode(item: "
             <> inner_type
-            <> ") -> List(#(String, value.Value)) {\n"
+            <> ") -> Result(List(#(String, value.Value)), codec.EncodeError) {\n"
             <> "  generated.encode_required("
             <> quoted
             <> ", "
@@ -784,7 +680,7 @@ pub fn required(name: String, inner: Definition(a)) -> Properties(r, a) {
             <> prefix
             <> "_native_encode(item: "
             <> inner_type
-            <> ") -> List(#(String, json.Json)) {\n"
+            <> ") -> Result(List(#(String, json.Json)), codec.EncodeError) {\n"
             <> "  generated.encode_native_required("
             <> quoted
             <> ", "
@@ -839,7 +735,7 @@ pub fn optional(
             <> prefix
             <> "_encode(item: "
             <> optional_type
-            <> ") -> List(#(String, value.Value)) {\n"
+            <> ") -> Result(List(#(String, value.Value)), codec.EncodeError) {\n"
             <> "  generated.encode_optional("
             <> quoted
             <> ", "
@@ -859,7 +755,7 @@ pub fn optional(
             <> prefix
             <> "_native_encode(item: "
             <> optional_type
-            <> ") -> List(#(String, json.Json)) {\n"
+            <> ") -> Result(List(#(String, json.Json)), codec.EncodeError) {\n"
             <> "  generated.encode_native_optional("
             <> quoted
             <> ", "
@@ -922,7 +818,7 @@ pub fn combine(
               <> prefix
               <> "_encode(item: "
               <> pair_type
-              <> ") -> List(#(String, value.Value)) {\n"
+              <> ") -> Result(List(#(String, value.Value)), codec.EncodeError) {\n"
               <> "  generated.encode_fields_pair("
               <> left_lowered.encoder
               <> ", "
@@ -941,7 +837,7 @@ pub fn combine(
               <> prefix
               <> "_native_encode(item: "
               <> pair_type
-              <> ") -> List(#(String, json.Json)) {\n"
+              <> ") -> Result(List(#(String, json.Json)), codec.EncodeError) {\n"
               <> "  generated.encode_native_fields_pair("
               <> left_lowered.native_encoder
               <> ", "
@@ -995,7 +891,7 @@ pub fn object(properties: Properties(a, a)) -> Definition(a) {
             <> prefix
             <> "_encode(item: "
             <> object_type
-            <> ") -> value.Value {\n"
+            <> ") -> Result(value.Value, codec.EncodeError) {\n"
             <> "  generated.encode_object("
             <> lowered.encoder
             <> ", item)\n}",
@@ -1013,7 +909,7 @@ pub fn object(properties: Properties(a, a)) -> Definition(a) {
             <> prefix
             <> "_native_encode(item: "
             <> object_type
-            <> ") -> json.Json {\n"
+            <> ") -> Result(json.Json, codec.EncodeError) {\n"
             <> "  generated.encode_native_object("
             <> lowered.native_encoder
             <> ", item)\n}",
@@ -1067,7 +963,7 @@ pub fn imap(
                 <> prefix
                 <> "_encode(item: "
                 <> output_type
-                <> ") -> value.Value {\n"
+                <> ") -> Result(value.Value, codec.EncodeError) {\n"
                 <> "  generated.encode_mapped("
                 <> inner_lowered.encoder
                 <> ", "
@@ -1087,7 +983,7 @@ pub fn imap(
                 <> prefix
                 <> "_native_encode(item: "
                 <> output_type
-                <> ") -> json.Json {\n"
+                <> ") -> Result(json.Json, codec.EncodeError) {\n"
                 <> "  "
                 <> inner_lowered.native_encoder
                 <> "("
@@ -1240,7 +1136,7 @@ fn compile_supported(
             <> encoder_name
             <> "(item: "
             <> type_reference.expression
-            <> ") -> value.Value {\n  "
+            <> ") -> Result(value.Value, codec.EncodeError) {\n  "
             <> lowered.encoder
             <> "(item)\n}\n\n"
             <> "pub fn "
@@ -1254,10 +1150,10 @@ fn compile_supported(
             <> json_encoder_name
             <> "(item: "
             <> type_reference.expression
-            <> ") -> String {\n"
-            <> "  json.to_string("
+            <> ") -> Result(String, codec.EncodeError) {\n"
+            <> "  case "
             <> lowered.native_encoder
-            <> "(item))\n}\n\n"
+            <> "(item) {\n    Error(error) -> Error(error)\n    Ok(encoded) -> Ok(json.to_string(encoded))\n  }\n}\n\n"
             <> "pub fn "
             <> json_decoder_name
             <> "(source: String) -> Result("
@@ -1567,9 +1463,11 @@ fn is_digit(ch: String) -> Bool {
   }
 }
 
-// Encoder arms match constructors, with no catch-all: the compiler checks
-// that the variants name every constructor of the type, so the generated
-// encoder is total, and a definition that misses one fails to compile.
+// Encoder arms compare by equality, as the runtime `codec.string_enum` does,
+// instead of matching constructors. The generator cannot know whether the
+// variants name every constructor, so the closing catch-all must stay; a
+// guarded arm keeps it reachable for the compiler, and an enumeration that
+// names every constructor compiles without an unreachable-pattern warning.
 fn emit_enum_encoder_arms(
   variants: List(EnumVariant(a)),
   acc: List(String),
@@ -1579,11 +1477,11 @@ fn emit_enum_encoder_arms(
     [EnumVariant(label, _, reference), ..rest] -> {
       let expression = normalize_reference_unchecked(reference)
       emit_enum_encoder_arms(rest, [
-        "    "
+        "    _ if item == "
           <> expression
-          <> " -> value.String("
+          <> " -> Ok(value.String("
           <> schema_materialize.escape_string_literal(label)
-          <> ")",
+          <> "))",
         ..acc
       ])
     }
@@ -1619,11 +1517,11 @@ fn emit_native_enum_encoder_arms(
     [EnumVariant(label, _, reference), ..rest] -> {
       let expression = normalize_reference_unchecked(reference)
       emit_native_enum_encoder_arms(rest, [
-        "    "
+        "    _ if item == "
           <> expression
-          <> " -> json.string("
+          <> " -> Ok(json.string("
           <> schema_materialize.escape_string_literal(label)
-          <> ")",
+          <> "))",
         ..acc
       ])
     }

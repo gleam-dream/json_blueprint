@@ -9,7 +9,7 @@ import json/blueprint/value
 pub fn native_admission_sees_overwritten_and_unused_members_test() {
   let never =
     codec.custom(
-      encode: fn(item) { item },
+      encode: Ok,
       decode: fn(_) { panic as "admission must precede callbacks" },
       schema: None,
       placeholder: value.Null,
@@ -57,12 +57,7 @@ pub fn native_numeric_source_survives_rounding_test() {
     codec.decode_json(codec.float(), source) |> should.be_ok
   })
   let custom =
-    codec.custom(
-      encode: fn(item) { item },
-      decode: Ok,
-      schema: None,
-      placeholder: value.Null,
-    )
+    codec.custom(encode: Ok, decode: Ok, schema: None, placeholder: value.Null)
   let assert Ok(expected) = number.from_json_token("0.10000000000000001")
   codec.decode_json(custom, "0.10000000000000001")
   |> should.equal(Ok(value.Number(expected)))

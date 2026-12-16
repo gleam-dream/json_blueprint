@@ -40,8 +40,8 @@ pub fn demonstrate() -> String {
   assert decode("{\"website\":\"https://example.com\"}")
     == Ok(Profile(None, Some(Some("https://example.com"))))
   // Encoding writes each form back the same way.
-  assert codec.encode_json(profile_codec(), Profile(None, None)) == "{}"
+  assert codec.encode_json(profile_codec(), Profile(None, None)) == Ok("{}")
   assert codec.encode_json(profile_codec(), Profile(None, Some(None)))
-    == "{\"website\":null}"
+    == Ok("{\"website\":null}")
   "absent, null and a value decode to None, Some(None) and Some(Some(x))"
 }

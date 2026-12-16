@@ -10,7 +10,6 @@
 //// change it follows. See `codec_probe_expected` for where each expected
 //// line came from.
 
-import enum_support
 import gleam/float
 import gleam/int
 import gleam/json
@@ -22,7 +21,6 @@ import json/blueprint/codec.{type Codec}
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
-import range_support
 
 @external(erlang, "codec_probe_ffi", "log")
 @external(javascript, "./codec_probe_ffi.mjs", "log")
@@ -100,7 +98,7 @@ fn total_of(items: List(Int)) -> Codec(Int) {
     },
     encode: fn(total) {
       log("total.encode")
-      total
+      check(total)
     },
     placeholder: -1,
   )
@@ -112,11 +110,7 @@ fn shape_codec() -> Codec(Shape) {
       log("construct circle")
       Circle(r)
     })
-    use square <- codec.variant(
-      "square",
-      range_support.integer_between(0, 10),
-      Square,
-    )
+    use square <- codec.variant("square", codec.integer_between(0, 10), Square)
     use empty <- codec.unit_variant("empty", Empty)
     codec.match(fn(shape) {
       log("match")
@@ -130,7 +124,7 @@ fn shape_codec() -> Codec(Shape) {
 }
 
 fn kind_codec() -> Codec(Kind) {
-  enum_support.string_enum([#("a", A), #("b", B), #("c", C)])
+  codec.string_enum([#("a", A), #("b", B), #("c", C)])
   |> codec.describe("a kind")
 }
 
@@ -182,10 +176,7 @@ fn order_codec() -> Codec(Order) {
   })
   use at <- codec.field(
     "at",
-    codec.pair(
-      codec.float(),
-      range_support.number_between(exact("-1.5"), exact("1e3")),
-    ),
+    codec.pair(codec.float(), codec.number_between(exact("-1.5"), exact("1e3"))),
     get: fn(o) {
       log("get at")
       o.at
@@ -237,10 +228,11 @@ fn show_order(o: Order) -> String {
   <> ")"
 }
 
-/// Encoding is total since ADR 0022: a line shows the text, or the panic
-/// that `case_line` reports.
-fn encoded(text: String) -> String {
-  "ok " <> text
+fn encoded(outcome: Result(String, codec.EncodeError)) -> String {
+  case outcome {
+    Ok(text) -> "ok " <> text
+    Error(error) -> "error " <> codec.describe_encode_error(error)
+  }
 }
 
 fn decoded(
@@ -342,13 +334,10 @@ pub fn lines() -> List(String) {
       built,
       case_line("encode_json good", fn() { encoded(codec.encode_json(c, good)) }),
       case_line("encode good", fn() {
-        encoded(codec.encode(c, good) |> value.to_string)
+        encoded(codec.encode(c, good) |> result.map(value.to_string))
       }),
       case_line("to_json good", fn() {
-        case codec.to_json(c, good) {
-          Ok(converted) -> encoded(json.to_string(converted))
-          Error(_) -> "error unrepresentable number"
-        }
+        encoded(codec.to_json(c, good) |> result.map(json.to_string))
       }),
       case_line("decode_json good", fn() {
         decoded(codec.decode_json(c, good_text), show_order)
@@ -412,9 +401,8 @@ fn definition_cases() -> List(String) {
     use b <- codec.field("a", codec.int(), get: fn(x: #(Int, Int)) { x.1 })
     codec.success(#(a, b))
   }
-  let repeated_label =
-    enum_support.string_enum([#("x", 1), #("y", 2), #("x", 3)])
-  let repeated_value = enum_support.string_enum([#("x", 1), #("y", 1)])
+  let repeated_label = codec.string_enum([#("x", 1), #("y", 2), #("x", 3)])
+  let repeated_value = codec.string_enum([#("x", 1), #("y", 1)])
   let not_record = {
     use a <- codec.field("a", codec.int(), get: fn(x: Int) { x })
     codec.int() |> codec.map(decode: fn(b) { a + b }, encode: fn(x) { x })
@@ -423,12 +411,12 @@ fn definition_cases() -> List(String) {
     use a <- codec.field("a", codec.int(), get: fn(x: #(Int, Int, Int)) { x.0 })
     use b <- codec.field(
       "b",
-      enum_support.string_enum([#("p", 1), #("p", 2)]),
+      codec.string_enum([#("p", 1), #("p", 2)]),
       get: fn(x: #(Int, Int, Int)) { x.1 },
     )
     use c <- codec.field(
       "a",
-      range_support.integer_between(5, 1),
+      codec.integer_between(5, 1),
       get: fn(x: #(Int, Int, Int)) { x.2 },
     )
     codec.success(#(a, b, c))
@@ -481,14 +469,14 @@ fn definition_cases() -> List(String) {
       encoded(codec.encode_json(repeated_tag, Empty))
     }),
     case_line("check reversed bounds", fn() {
-      defined(codec.check(range_support.integer_between(3, 1)))
+      defined(codec.check(codec.integer_between(3, 1)))
     }),
     case_line("check empty union", fn() {
       defined(codec.check(codec.union(codec.match(fn(_: Int) { panic }))))
     }),
     case_line("check empty enum", fn() {
       defined(codec.check(
-        enum_support.string_enum([]) |> codec.map(fn(x: Int) { x }, fn(x) { x }),
+        codec.string_enum([]) |> codec.map(fn(x: Int) { x }, fn(x) { x }),
       ))
     }),
   ]
@@ -499,7 +487,7 @@ fn mapping_cases(c: Codec(Order), good: Order) -> List(String) {
     codec.custom(
       encode: fn(x: Int) {
         log("custom.encode")
-        value.String(int.to_string(x))
+        Ok(value.String(int.to_string(x)))
       },
       decode: fn(raw) {
         log("custom.decode")
@@ -595,7 +583,7 @@ fn mapping_cases(c: Codec(Order), good: Order) -> List(String) {
     }),
     case_line("unknown schema", fn() {
       codec.list(codec.custom(
-        encode: fn(_: Int) { value.Null },
+        encode: fn(_: Int) { Ok(value.Null) },
         decode: fn(_) { Ok(1) },
         schema: None,
         placeholder: 0,
@@ -623,7 +611,7 @@ fn leaf_cases() -> List(String) {
     }),
     // The reason differs by target (24 digits, or the JavaScript safe range).
     case_line("int too long", fn() {
-      case panic_message(fn() { codec.encode_json(codec.int(), too_long()) }) {
+      case codec.encode_json(codec.int(), too_long()) {
         Ok(_) -> "ok"
         Error(_) -> "refused"
       }
@@ -641,14 +629,7 @@ fn leaf_cases() -> List(String) {
       decoded(codec.decode_json(codec.int(), "1.2e1"), int.to_string)
     }),
     case_line("enum unknown value", fn() {
-      // Since ADR 0022 the label function gives every value a label.
-      let label = fn(x) {
-        case x {
-          1 -> "a"
-          _ -> int.to_string(x)
-        }
-      }
-      encoded(codec.encode_json(codec.string_enum([#("a", 1)], label), 2))
+      encoded(codec.encode_json(codec.string_enum([#("a", 1)]), 2))
     }),
     case_line("decoder failure placeholder", fn() {
       case json.parse("null", codec.decoder(order_codec())) {
@@ -830,13 +811,13 @@ fn composite_cases() -> List(String) {
       <> encoded(codec.encode_json(p, #(Some(good), 2)))
     }),
     case_line("composite check nested list bounds", fn() {
-      defined(codec.check(codec.list(range_support.integer_between(3, 1))))
+      defined(codec.check(codec.list(codec.integer_between(3, 1))))
     }),
     case_line("composite check pair mistakes", fn() {
       defined(
         codec.check(codec.pair(
-          enum_support.string_enum([#("a", 1), #("a", 2)]),
-          range_support.integer_between(3, 1),
+          codec.string_enum([#("a", 1), #("a", 2)]),
+          codec.integer_between(3, 1),
         )),
       )
     }),
@@ -844,11 +825,7 @@ fn composite_cases() -> List(String) {
       defined(
         codec.check(
           codec.union({
-            use a <- codec.variant(
-              "a",
-              range_support.integer_between(3, 1),
-              Circle,
-            )
+            use a <- codec.variant("a", codec.integer_between(3, 1), Circle)
             use b <- codec.variant("a", codec.int(), Square)
             codec.match(fn(s) {
               case s {
@@ -861,13 +838,11 @@ fn composite_cases() -> List(String) {
       )
     }),
     case_line("composite encode nested list bounds", fn() {
-      encoded(
-        codec.encode_json(codec.list(range_support.integer_between(3, 1)), []),
-      )
+      encoded(codec.encode_json(codec.list(codec.integer_between(3, 1)), []))
     }),
     case_line("composite decode nested list bounds", fn() {
       decoded(
-        codec.decode_json(codec.list(range_support.integer_between(3, 1)), "[]"),
+        codec.decode_json(codec.list(codec.integer_between(3, 1)), "[]"),
         fn(_) { "" },
       )
     }),

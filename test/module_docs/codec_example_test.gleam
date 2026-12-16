@@ -14,18 +14,15 @@ pub type User {
 
 pub fn user_codec() -> Codec(User) {
   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
-  use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
+  use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
+    u.age
+  })
   use email <- codec.optional_field("email", codec.string(), get: fn(u) {
     u.email
   })
   use role <- codec.field(
     "role",
-    codec.string_enum([#("admin", Admin), #("member", Member)], fn(role) {
-      case role {
-        Admin -> "admin"
-        Member -> "member"
-      }
-    }),
+    codec.string_enum([#("admin", Admin), #("member", Member)]),
     get: fn(u) { u.role },
   )
   codec.success(User(name:, age:, email:, role:))
@@ -35,7 +32,10 @@ pub fn example() -> Result(String, String) {
   let text = "{\"name\":\"Ada\",\"age\":36,\"role\":\"admin\"}"
   case codec.decode_json(user_codec(), text) {
     Error(error) -> Error(codec.describe_decode_error(error))
-    Ok(user) -> Ok(codec.encode_json(user_codec(), user))
+    Ok(user) -> {
+      let assert Ok(text) = codec.encode_json(user_codec(), user)
+      Ok(text)
+    }
   }
 }
 

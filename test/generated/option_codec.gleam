@@ -8,7 +8,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "8E65DD5DA683C7A46948BDF0141FCDD50D715724"
+  "1400AC56C70DB929731D024E16CCBD8320A1F1B3"
 
 const option_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
@@ -23,7 +23,9 @@ const option_schema_value: schema_tree.Tree =
 
 const option_compiled_property_names: List(String) = ["note"]
 
-fn option_compiled_properties_value_inner_encode(item: String) -> value.Value {
+fn option_compiled_properties_value_inner_encode(
+  item: String,
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_string(item)
 }
 
@@ -35,8 +37,8 @@ fn option_compiled_properties_value_inner_decode(
 
 fn option_compiled_properties_value_inner_native_encode(
   item: String,
-) -> json.Json {
-  json.string(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.string(item))
 }
 
 fn option_compiled_properties_value_inner_strict_decode(
@@ -47,7 +49,7 @@ fn option_compiled_properties_value_inner_strict_decode(
 
 fn option_compiled_properties_value_encode(
   item: option.Option(String),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_nullable(option_compiled_properties_value_inner_encode, item)
 }
 
@@ -59,7 +61,7 @@ fn option_compiled_properties_value_decode(
 
 fn option_compiled_properties_value_native_encode(
   item: option.Option(String),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_nullable(
     option_compiled_properties_value_inner_native_encode,
     item,
@@ -77,7 +79,7 @@ fn option_compiled_properties_value_strict_decode(
 
 fn option_compiled_properties_encode(
   item: option.Option(option.Option(String)),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_optional(
     "note",
     option_compiled_properties_value_encode,
@@ -97,7 +99,7 @@ fn option_compiled_properties_decode(
 
 fn option_compiled_properties_native_encode(
   item: option.Option(option.Option(String)),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_optional(
     "note",
     option_compiled_properties_value_native_encode,
@@ -117,7 +119,7 @@ fn option_compiled_properties_strict_decode(
 
 fn option_compiled_encode(
   item: option.Option(option.Option(String)),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_object(option_compiled_properties_encode, item)
 }
 
@@ -133,7 +135,7 @@ fn option_compiled_decode(
 
 fn option_compiled_native_encode(
   item: option.Option(option.Option(String)),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_object(option_compiled_properties_native_encode, item)
 }
 
@@ -149,7 +151,7 @@ fn option_compiled_strict_decode(
 
 pub fn encode_option(
   item: option.Option(option.Option(String)),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   option_compiled_encode(item)
 }
 
@@ -161,8 +163,11 @@ pub fn decode_option(
 
 pub fn encode_option_json(
   item: option.Option(option.Option(String)),
-) -> String {
-  json.to_string(option_compiled_native_encode(item))
+) -> Result(String, codec.EncodeError) {
+  case option_compiled_native_encode(item) {
+    Error(error) -> Error(error)
+    Ok(encoded) -> Ok(json.to_string(encoded))
+  }
 }
 
 pub fn decode_option_json(

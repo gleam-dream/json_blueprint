@@ -14,7 +14,6 @@ import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures
-import range_support
 import vanilla_order
 
 @external(erlang, "bench_ffi", "monotonic_nanos")
@@ -134,11 +133,9 @@ pub fn run_all_benchmarks() -> List(BenchResult) {
   // 3. Runtime contract validation benchmark
   let user_codec = {
     use name <- codec.field("name", codec.string(), get: fn(u) { u.0 })
-    use age <- codec.field(
-      "age",
-      range_support.integer_between(0, 120),
-      get: fn(u) { u.1 },
-    )
+    use age <- codec.field("age", codec.integer_between(0, 120), get: fn(u) {
+      u.1
+    })
     use tags <- codec.field("tags", codec.list(codec.string()), get: fn(u) {
       u.2
     })
@@ -177,7 +174,7 @@ pub fn run_all_benchmarks() -> List(BenchResult) {
   let user_instance = BenchUser("Ada Lovelace", 36, ["computing", "math"])
   let bench_codec =
     run_benchmark("codec_encode_decode_roundtrip", 200, 5, 200, fn() {
-      let encoded = codec.encode(user_codec, user_instance)
+      let assert Ok(encoded) = codec.encode(user_codec, user_instance)
       let assert Ok(_decoded) = codec.decode(user_codec, encoded)
       Nil
     })
@@ -229,10 +226,10 @@ pub fn native_complete_text_backends_match_for_order_variants_test() {
   list.each(notes, fn(note) {
     list.each(statuses, fn(status) {
       let order = order_for_text_parity(note, status)
-      let wire = codec.encode_json(runtime, order)
-      should.equal(codec.encode_json(generated, order), wire)
-      should.equal(order_codec.encode_order_json(order), wire)
-      let vanilla_value = vanilla_order.encode(order)
+      let assert Ok(wire) = codec.encode_json(runtime, order)
+      should.equal(codec.encode_json(generated, order), Ok(wire))
+      should.equal(order_codec.encode_order_json(order), Ok(wire))
+      let assert Ok(vanilla_value) = vanilla_order.encode(order)
       should.equal(json.to_string(vanilla_value), wire)
 
       codec.decode_json(runtime, wire)
@@ -290,9 +287,9 @@ pub fn vanilla_order_baseline_matches_blueprint_wire_shape_test() {
   ]
 
   list.each(candidates, fn(order) {
-    let blueprint_value = codec.encode(runtime, order)
-    let generated_value = codec.encode(generated, order)
-    let vanilla_json = vanilla_order.encode(order)
+    let assert Ok(blueprint_value) = codec.encode(runtime, order)
+    let assert Ok(generated_value) = codec.encode(generated, order)
+    let assert Ok(vanilla_json) = vanilla_order.encode(order)
     let wire = value.to_string(blueprint_value)
     should.equal(generated_value, blueprint_value)
     should.equal(json.to_string(vanilla_json), wire)
@@ -308,8 +305,21 @@ pub fn vanilla_order_baseline_matches_blueprint_wire_shape_test() {
     )
   })
 
+  let outside_range =
+    materialize_fixtures.Order(
+      1_000_000,
+      [#("widget", 2)],
+      None,
+      True,
+      materialize_fixtures.Pending,
+    )
+  let assert Error(vanilla_encode_error) = vanilla_order.encode(outside_range)
+  let assert Error(blueprint_encode_error) =
+    codec.encode(runtime, outside_range)
+  should.equal(vanilla_encode_error, blueprint_encode_error)
+
   let assert [valid_order, ..] = candidates
-  let valid_value = codec.encode(runtime, valid_order)
+  let assert Ok(valid_value) = codec.encode(runtime, valid_order)
   let valid_wire = value.to_string(valid_value)
   let out_of_range_wire =
     string.replace(
@@ -336,10 +346,10 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
   let runtime_codec = codegen.runtime(materialize_fixtures.order_definition())
   let generated_codec = order_codec.order_codec()
   let vanilla_decoder = vanilla_order.decoder()
-  let runtime_json = codec.encode_json(runtime_codec, order)
-  let generated_json = order_codec.encode_order_json(order)
-  let wrapped_json = codec.encode_json(generated_codec, order)
-  let vanilla_json = vanilla_order.encode(order)
+  let assert Ok(runtime_json) = codec.encode_json(runtime_codec, order)
+  let assert Ok(generated_json) = order_codec.encode_order_json(order)
+  let assert Ok(wrapped_json) = codec.encode_json(generated_codec, order)
+  let assert Ok(vanilla_json) = vanilla_order.encode(order)
   let vanilla_wire = json.to_string(vanilla_json)
   let assert Ok(parsed_dynamic) =
     json.parse(from: vanilla_wire, using: decode.dynamic)
@@ -357,7 +367,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
   json.parse(from: wire_json, using: vanilla_decoder)
   |> should.equal(Ok(order))
 
-  let runtime_value = codec.encode(runtime_codec, order)
+  let assert Ok(runtime_value) = codec.encode(runtime_codec, order)
   let legacy_wire = value.to_string(runtime_value)
   should.equal(legacy_wire, wire_json)
   let assert Ok(blueprint_input) =
@@ -393,7 +403,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
 
   let legacy_value_benchmarks = [
     run_benchmark("legacy_value_runtime_inline_encode", 200, 5, 200, fn() {
-      let _ =
+      let assert Ok(_) =
         codec.encode(
           codegen.runtime(materialize_fixtures.order_definition()),
           order,
@@ -401,7 +411,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
       Nil
     }),
     run_benchmark("legacy_value_runtime_reused_encode", 200, 5, 200, fn() {
-      let _ = codec.encode(runtime_codec, order)
+      let assert Ok(_) = codec.encode(runtime_codec, order)
       Nil
     }),
     run_benchmark("legacy_value_runtime_inline_decode", 200, 5, 200, fn() {
@@ -425,7 +435,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
       5,
       200,
       fn() {
-        let _ =
+        let assert Ok(_) =
           codec.encode_json(
             codegen.runtime(materialize_fixtures.order_definition()),
             order,
@@ -453,7 +463,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
       5,
       200,
       fn() {
-        let _ = codec.encode_json(runtime_codec, order)
+        let assert Ok(_) = codec.encode_json(runtime_codec, order)
         Nil
       },
     ),
@@ -473,7 +483,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
       5,
       200,
       fn() {
-        let _ = order_codec.encode_order_json(order)
+        let assert Ok(_) = order_codec.encode_order_json(order)
         Nil
       },
     ),
@@ -493,7 +503,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
       5,
       200,
       fn() {
-        let _ = codec.encode_json(generated_codec, order)
+        let assert Ok(_) = codec.encode_json(generated_codec, order)
         Nil
       },
     ),
@@ -508,7 +518,7 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
       },
     ),
     run_benchmark("order_vanilla_complete_text_encode", 200, 5, 200, fn() {
-      let encoded = vanilla_order.encode(order)
+      let assert Ok(encoded) = vanilla_order.encode(order)
       let _ = json.to_string(encoded)
       Nil
     }),
@@ -560,8 +570,8 @@ fn run_order_codec_benchmarks() -> List(BenchResult) {
 fn run_record_codec_benchmarks() -> List(BenchResult) {
   let input = copy_cost_fixtures.agent_input(10)
   let input_codec = copy_cost_fixtures.agent_input_codec()
-  let input_value = codec.encode(input_codec, input)
-  let input_json = codec.encode_json(input_codec, input)
+  let assert Ok(input_value) = codec.encode(input_codec, input)
+  let assert Ok(input_json) = codec.encode_json(input_codec, input)
   should.equal(codec.decode(input_codec, input_value), Ok(input))
   should.equal(codec.decode_json(input_codec, input_json), Ok(input))
   let assert Ok(_) = codec.schema(input_codec)
@@ -574,7 +584,7 @@ fn run_record_codec_benchmarks() -> List(BenchResult) {
       codec.schema(input_codec)
     }),
     run_benchmark("record_input_reused_encode", 500, 5, 1000, fn() {
-      let _ = codec.encode(input_codec, input)
+      let assert Ok(_) = codec.encode(input_codec, input)
       Nil
     }),
     run_benchmark("record_input_reused_decode", 500, 5, 1000, fn() {
@@ -587,7 +597,7 @@ fn run_record_codec_benchmarks() -> List(BenchResult) {
       5,
       1000,
       fn() {
-        let _ = codec.encode_json(input_codec, input)
+        let assert Ok(_) = codec.encode_json(input_codec, input)
         Nil
       },
     ),

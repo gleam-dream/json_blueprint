@@ -22,9 +22,9 @@ pub fn serde_binary64_regressions_test() {
   list.each(cases, fn(pair) {
     let #(source, expected) = pair
     codec.decode_json(float_codec, source) |> should.equal(Ok(expected))
-    let encoded = codec.encode_json(float_codec, expected)
+    let assert Ok(encoded) = codec.encode_json(float_codec, expected)
     codec.decode_json(float_codec, encoded) |> should.equal(Ok(expected))
-    let value = codec.encode(float_codec, expected)
+    let assert Ok(value) = codec.encode(float_codec, expected)
     codec.decode(float_codec, value) |> should.equal(Ok(expected))
   })
 }

@@ -12,7 +12,6 @@ import json/blueprint/codegen
 import json/blueprint/contract
 import json/blueprint/value
 import materialize_fixtures
-import range_support
 
 @external(erlang, "bench_ffi", "monotonic_nanos")
 @external(javascript, "./bench_ffi.mjs", "monotonic_nanos")
@@ -42,7 +41,7 @@ fn from_typed(
   iterations: Int,
 ) -> Fixture {
   let assert Ok(schema) = contract.from_codec(typed)
-  let raw = codec.encode(typed, item)
+  let assert Ok(raw) = codec.encode(typed, item)
   Fixture(name, schema, raw, iterations)
 }
 
@@ -110,11 +109,9 @@ fn record_codec() -> codec.Codec(#(String, String, String, String, String, Int))
   use c <- codec.field("c", codec.string(), get: fn(item) { item.2 })
   use d <- codec.field("d", codec.string(), get: fn(item) { item.3 })
   use e <- codec.field("e", codec.string(), get: fn(item) { item.4 })
-  use count <- codec.field(
-    "count",
-    range_support.integer_between(1, 10),
-    get: fn(item) { item.5 },
-  )
+  use count <- codec.field("count", codec.integer_between(1, 10), get: fn(item) {
+    item.5
+  })
   codec.success(#(a, b, c, d, e, count))
 }
 
@@ -149,7 +146,7 @@ fn fixtures() -> List(Fixture) {
         ),
         from_typed(
           "bounded_array_" <> int.to_string(size),
-          codec.list(range_support.integer_between(1, 10)),
+          codec.list(codec.integer_between(1, 10)),
           items,
           iterations,
         ),
@@ -159,12 +156,7 @@ fn fixtures() -> List(Fixture) {
     [
       from_typed("int", codec.int(), 3, 100_000),
       from_typed("string", codec.string(), "hello", 100_000),
-      from_typed(
-        "bounded_int",
-        range_support.integer_between(1, 10),
-        3,
-        100_000,
-      ),
+      from_typed("bounded_int", codec.integer_between(1, 10), 3, 100_000),
       from_typed("record_6_fields", record_codec(), record(), 5000),
       nested_object(8),
       wide_object(10),
@@ -198,10 +190,10 @@ pub fn fixtures_are_valid_and_preserved_test() {
     let assert Ok(validated) = contract.validate(fixture.schema, fixture.item)
     contract.value(validated) |> should.equal(fixture.item)
     let adapted = contract.value_codec(fixture.schema)
-    codec.decode(adapted, fixture.item) |> should.equal(Ok(validated))
-    codec.encode(adapted, validated) |> should.equal(fixture.item)
-    codec.encode_json(adapted, validated)
-    |> should.equal(value.to_string(fixture.item))
+    codec.decode(adapted, fixture.item) |> should.equal(Ok(fixture.item))
+    codec.encode(adapted, fixture.item) |> should.equal(Ok(fixture.item))
+    codec.encode_json(adapted, fixture.item)
+    |> should.equal(Ok(value.to_string(fixture.item)))
   })
 }
 
@@ -219,9 +211,9 @@ pub fn native_and_generated_controls_agree_test() {
 
 fn invalid_fixture(late: Bool) -> Fixture {
   let assert Ok(schema) =
-    contract.from_codec(codec.list(range_support.integer_between(1, 10)))
-  let valid = codec.encode(codec.int(), 3)
-  let invalid = codec.encode(codec.int(), 99)
+    contract.from_codec(codec.list(codec.integer_between(1, 10)))
+  let assert Ok(valid) = codec.encode(codec.int(), 3)
+  let assert Ok(invalid) = codec.encode(codec.int(), 99)
   let tail = list.repeat(valid, 999)
   let #(name, items) = case late {
     True -> #("invalid_bound_last_1000", list.append(tail, [invalid]))
@@ -285,22 +277,16 @@ fn observe(
 
 fn dynamic(fixture: Fixture) {
   let adapted = contract.value_codec(fixture.schema)
-  // Encoding takes a validated value; an invalid fixture is measured where
-  // its check now runs, in validation.
-  case contract.validate(fixture.schema, fixture.item) {
-    Ok(validated) -> {
-      observe(fixture.name, "encode", fixture.iterations, "ok", fn() {
-        consume(codec.encode(adapted, validated))
-      })
-      observe(fixture.name, "encode_json", fixture.iterations, "ok", fn() {
-        consume(codec.encode_json(adapted, validated))
-      })
-    }
-    Error(_) ->
-      observe(fixture.name, "validate", fixture.iterations, "error", fn() {
-        consume(contract.validate(fixture.schema, fixture.item))
-      })
+  let outcome = case codec.encode(adapted, fixture.item) {
+    Ok(_) -> "ok"
+    Error(_) -> "error"
   }
+  observe(fixture.name, "encode", fixture.iterations, outcome, fn() {
+    consume(codec.encode(adapted, fixture.item))
+  })
+  observe(fixture.name, "encode_json", fixture.iterations, outcome, fn() {
+    consume(codec.encode_json(adapted, fixture.item))
+  })
 }
 
 fn controls() {
@@ -328,7 +314,7 @@ fn controls() {
   let adapted = contract.value_codec(fixture.schema)
   observe(fixture.name, "validate_then_encode_json", 100, "ok", fn() {
     let assert Ok(validated) = contract.validate(fixture.schema, fixture.item)
-    consume(codec.encode_json(adapted, validated))
+    consume(codec.encode_json(adapted, contract.value(validated)))
   })
   observe(fixture.name, "validate_then_render", 100, "ok", fn() {
     let assert Ok(validated) = contract.validate(fixture.schema, fixture.item)

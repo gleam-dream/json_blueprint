@@ -21,14 +21,14 @@ pub fn generated_names_and_types_test() {
   let assert Ok(raw) = dynamic_codec.decode_dynamic_json("42")
   decode.run(raw, decode.int) |> should.equal(Ok(42))
   codec.encode_json(dynamic_codec.dynamic_codec(), dynamic.int(42))
-  |> should.equal("42")
+  |> should.equal(Ok("42"))
   let generated = plain_optional_codec.plain_optional_codec()
   let runtime =
     codegen.runtime(generated_emitter_fixtures.optional_definition())
   codec.schema(generated) |> should.equal(codec.schema(runtime))
   codec.decode_json(generated, "{}") |> should.equal(Ok(None))
-  let wire = codec.encode_json(runtime, Some("test"))
-  codec.encode_json(generated, Some("test")) |> should.equal(wire)
+  let assert Ok(wire) = codec.encode_json(runtime, Some("test"))
+  codec.encode_json(generated, Some("test")) |> should.equal(Ok(wire))
   codec.decode_json(generated, wire) |> should.equal(Ok(Some("test")))
 }
 

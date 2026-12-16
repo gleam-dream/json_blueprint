@@ -8,7 +8,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "B94FF133BC64EF3CA4FBC660CCD753704FFBD89E"
+  "A47C98D763707B96CAD3F6C4AB491F72D3DE496E"
 
 const plain_optional_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
@@ -27,7 +27,7 @@ const plain_optional_compiled_property_names: List(String) = [
 
 fn plain_optional_compiled_properties_value_encode(
   item: String,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_string(item)
 }
 
@@ -39,8 +39,8 @@ fn plain_optional_compiled_properties_value_decode(
 
 fn plain_optional_compiled_properties_value_native_encode(
   item: String,
-) -> json.Json {
-  json.string(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.string(item))
 }
 
 fn plain_optional_compiled_properties_value_strict_decode(
@@ -51,7 +51,7 @@ fn plain_optional_compiled_properties_value_strict_decode(
 
 fn plain_optional_compiled_properties_encode(
   item: option.Option(String),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_optional(
     "x_native_decode(\"\\",
     plain_optional_compiled_properties_value_encode,
@@ -71,7 +71,7 @@ fn plain_optional_compiled_properties_decode(
 
 fn plain_optional_compiled_properties_native_encode(
   item: option.Option(String),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_optional(
     "x_native_decode(\"\\",
     plain_optional_compiled_properties_value_native_encode,
@@ -89,7 +89,9 @@ fn plain_optional_compiled_properties_strict_decode(
   )
 }
 
-fn plain_optional_compiled_encode(item: option.Option(String)) -> value.Value {
+fn plain_optional_compiled_encode(
+  item: option.Option(String),
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_object(plain_optional_compiled_properties_encode, item)
 }
 
@@ -105,7 +107,7 @@ fn plain_optional_compiled_decode(
 
 fn plain_optional_compiled_native_encode(
   item: option.Option(String),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_object(
     plain_optional_compiled_properties_native_encode,
     item,
@@ -122,7 +124,9 @@ fn plain_optional_compiled_strict_decode(
   )
 }
 
-pub fn encode_plain_optional(item: option.Option(String)) -> value.Value {
+pub fn encode_plain_optional(
+  item: option.Option(String),
+) -> Result(value.Value, codec.EncodeError) {
   plain_optional_compiled_encode(item)
 }
 
@@ -132,8 +136,13 @@ pub fn decode_plain_optional(
   plain_optional_compiled_decode(raw)
 }
 
-pub fn encode_plain_optional_json(item: option.Option(String)) -> String {
-  json.to_string(plain_optional_compiled_native_encode(item))
+pub fn encode_plain_optional_json(
+  item: option.Option(String),
+) -> Result(String, codec.EncodeError) {
+  case plain_optional_compiled_native_encode(item) {
+    Error(error) -> Error(error)
+    Ok(encoded) -> Ok(json.to_string(encoded))
+  }
 }
 
 pub fn decode_plain_optional_json(

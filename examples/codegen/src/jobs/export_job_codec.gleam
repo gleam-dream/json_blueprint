@@ -9,7 +9,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "A5F5D736E122F37D80257FEE1966E92CFF451190"
+  "9D3732F11A909C7C903DD605651D5E19008DF249"
 
 const export_job_schema_value: schema_tree.Tree =
   schema_tree.DescribedSchema(
@@ -47,7 +47,7 @@ const export_job_compiled_inner_property_names: List(String) = [
 
 fn export_job_compiled_inner_properties_left_left_left_left_value_encode(
   item: String,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_string(item)
 }
 
@@ -59,8 +59,8 @@ fn export_job_compiled_inner_properties_left_left_left_left_value_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_left_value_native_encode(
   item: String,
-) -> json.Json {
-  json.string(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.string(item))
 }
 
 fn export_job_compiled_inner_properties_left_left_left_left_value_strict_decode(
@@ -71,7 +71,7 @@ fn export_job_compiled_inner_properties_left_left_left_left_value_strict_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_left_encode(
   item: String,
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "customerId",
     export_job_compiled_inner_properties_left_left_left_left_value_encode,
@@ -91,7 +91,7 @@ fn export_job_compiled_inner_properties_left_left_left_left_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_left_native_encode(
   item: String,
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "customerId",
     export_job_compiled_inner_properties_left_left_left_left_value_native_encode,
@@ -111,11 +111,12 @@ fn export_job_compiled_inner_properties_left_left_left_left_strict_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_right_value_encode(
   item: export_job.Format,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   case item {
-    export_job.Csv -> value.String("csv")
-    export_job.Json -> value.String("json")
-    export_job.Pdf -> value.String("pdf")
+    _ if item == export_job.Csv -> Ok(value.String("csv"))
+    _ if item == export_job.Json -> Ok(value.String("json"))
+    _ if item == export_job.Pdf -> Ok(value.String("pdf"))
+    _ -> generated.unknown_enum_value()
   }
 }
 
@@ -136,11 +137,12 @@ fn export_job_compiled_inner_properties_left_left_left_right_value_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_right_value_native_encode(
   item: export_job.Format,
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   case item {
-    export_job.Csv -> json.string("csv")
-    export_job.Json -> json.string("json")
-    export_job.Pdf -> json.string("pdf")
+    _ if item == export_job.Csv -> Ok(json.string("csv"))
+    _ if item == export_job.Json -> Ok(json.string("json"))
+    _ if item == export_job.Pdf -> Ok(json.string("pdf"))
+    _ -> generated.unknown_enum_value()
   }
 }
 
@@ -161,7 +163,7 @@ fn export_job_compiled_inner_properties_left_left_left_right_value_strict_decode
 
 fn export_job_compiled_inner_properties_left_left_left_right_encode(
   item: export_job.Format,
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "format",
     export_job_compiled_inner_properties_left_left_left_right_value_encode,
@@ -181,7 +183,7 @@ fn export_job_compiled_inner_properties_left_left_left_right_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_right_native_encode(
   item: export_job.Format,
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "format",
     export_job_compiled_inner_properties_left_left_left_right_value_native_encode,
@@ -201,7 +203,7 @@ fn export_job_compiled_inner_properties_left_left_left_right_strict_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_encode(
   item: #(String, export_job.Format),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     export_job_compiled_inner_properties_left_left_left_left_encode,
     export_job_compiled_inner_properties_left_left_left_right_encode,
@@ -221,7 +223,7 @@ fn export_job_compiled_inner_properties_left_left_left_decode(
 
 fn export_job_compiled_inner_properties_left_left_left_native_encode(
   item: #(String, export_job.Format),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     export_job_compiled_inner_properties_left_left_left_left_native_encode,
     export_job_compiled_inner_properties_left_left_left_right_native_encode,
@@ -240,52 +242,32 @@ fn export_job_compiled_inner_properties_left_left_left_strict_decode(
 }
 
 fn export_job_compiled_inner_properties_left_left_right_value_encode(
-  item: export_job.Attempt,
-) -> value.Value {
-  generated.encode_integer_between(1, 10, export_job.attempt_count(item))
+  item: Int,
+) -> Result(value.Value, codec.EncodeError) {
+  generated.encode_integer_between(1, 10, item)
 }
 
-fn export_job_compiled_inner_properties_left_left_right_value_range_decode(
+fn export_job_compiled_inner_properties_left_left_right_value_decode(
   raw: value.Value,
 ) -> Result(Int, codec.DecodeError) {
   generated.decode_integer_between(1, 10, raw)
 }
 
-fn export_job_compiled_inner_properties_left_left_right_value_decode(
-  raw: value.Value,
-) -> Result(export_job.Attempt, codec.DecodeError) {
-  generated.decode_refined(
-    export_job_compiled_inner_properties_left_left_right_value_range_decode,
-    export_job.new_attempt,
-    raw,
-  )
-}
-
 fn export_job_compiled_inner_properties_left_left_right_value_native_encode(
-  item: export_job.Attempt,
-) -> json.Json {
-  generated.encode_native_integer_between(1, 10, export_job.attempt_count(item))
+  item: Int,
+) -> Result(json.Json, codec.EncodeError) {
+  generated.encode_native_integer_between(1, 10, item)
 }
 
-fn export_job_compiled_inner_properties_left_left_right_value_range_strict_decode(
+fn export_job_compiled_inner_properties_left_left_right_value_strict_decode(
   raw: native.Raw,
 ) -> Result(Int, codec.DecodeError) {
   generated.decode_strict_integer_between(1, 10, raw)
 }
 
-fn export_job_compiled_inner_properties_left_left_right_value_strict_decode(
-  raw: native.Raw,
-) -> Result(export_job.Attempt, codec.DecodeError) {
-  generated.decode_strict_refined(
-    export_job_compiled_inner_properties_left_left_right_value_range_strict_decode,
-    export_job.new_attempt,
-    raw,
-  )
-}
-
 fn export_job_compiled_inner_properties_left_left_right_encode(
-  item: export_job.Attempt,
-) -> List(#(String, value.Value)) {
+  item: Int,
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "attempt",
     export_job_compiled_inner_properties_left_left_right_value_encode,
@@ -295,7 +277,7 @@ fn export_job_compiled_inner_properties_left_left_right_encode(
 
 fn export_job_compiled_inner_properties_left_left_right_decode(
   fields: List(#(String, value.Value)),
-) -> Result(export_job.Attempt, codec.DecodeError) {
+) -> Result(Int, codec.DecodeError) {
   generated.decode_required(
     "attempt",
     fields,
@@ -304,8 +286,8 @@ fn export_job_compiled_inner_properties_left_left_right_decode(
 }
 
 fn export_job_compiled_inner_properties_left_left_right_native_encode(
-  item: export_job.Attempt,
-) -> List(#(String, json.Json)) {
+  item: Int,
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "attempt",
     export_job_compiled_inner_properties_left_left_right_value_native_encode,
@@ -315,7 +297,7 @@ fn export_job_compiled_inner_properties_left_left_right_native_encode(
 
 fn export_job_compiled_inner_properties_left_left_right_strict_decode(
   fields: native.Raw,
-) -> Result(export_job.Attempt, codec.DecodeError) {
+) -> Result(Int, codec.DecodeError) {
   generated.decode_strict_required(
     "attempt",
     fields,
@@ -324,8 +306,8 @@ fn export_job_compiled_inner_properties_left_left_right_strict_decode(
 }
 
 fn export_job_compiled_inner_properties_left_left_encode(
-  item: #(#(String, export_job.Format), export_job.Attempt),
-) -> List(#(String, value.Value)) {
+  item: #(#(String, export_job.Format), Int),
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     export_job_compiled_inner_properties_left_left_left_encode,
     export_job_compiled_inner_properties_left_left_right_encode,
@@ -335,10 +317,7 @@ fn export_job_compiled_inner_properties_left_left_encode(
 
 fn export_job_compiled_inner_properties_left_left_decode(
   fields: List(#(String, value.Value)),
-) -> Result(
-  #(#(String, export_job.Format), export_job.Attempt),
-  codec.DecodeError,
-) {
+) -> Result(#(#(String, export_job.Format), Int), codec.DecodeError) {
   generated.decode_fields_pair(
     export_job_compiled_inner_properties_left_left_left_decode,
     export_job_compiled_inner_properties_left_left_right_decode,
@@ -347,8 +326,8 @@ fn export_job_compiled_inner_properties_left_left_decode(
 }
 
 fn export_job_compiled_inner_properties_left_left_native_encode(
-  item: #(#(String, export_job.Format), export_job.Attempt),
-) -> List(#(String, json.Json)) {
+  item: #(#(String, export_job.Format), Int),
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     export_job_compiled_inner_properties_left_left_left_native_encode,
     export_job_compiled_inner_properties_left_left_right_native_encode,
@@ -358,10 +337,7 @@ fn export_job_compiled_inner_properties_left_left_native_encode(
 
 fn export_job_compiled_inner_properties_left_left_strict_decode(
   fields: native.Raw,
-) -> Result(
-  #(#(String, export_job.Format), export_job.Attempt),
-  codec.DecodeError,
-) {
+) -> Result(#(#(String, export_job.Format), Int), codec.DecodeError) {
   generated.decode_strict_fields_pair(
     export_job_compiled_inner_properties_left_left_left_strict_decode,
     export_job_compiled_inner_properties_left_left_right_strict_decode,
@@ -371,7 +347,7 @@ fn export_job_compiled_inner_properties_left_left_strict_decode(
 
 fn export_job_compiled_inner_properties_left_right_value_item_encode(
   item: String,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_string(item)
 }
 
@@ -383,8 +359,8 @@ fn export_job_compiled_inner_properties_left_right_value_item_decode(
 
 fn export_job_compiled_inner_properties_left_right_value_item_native_encode(
   item: String,
-) -> json.Json {
-  json.string(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.string(item))
 }
 
 fn export_job_compiled_inner_properties_left_right_value_item_strict_decode(
@@ -395,7 +371,7 @@ fn export_job_compiled_inner_properties_left_right_value_item_strict_decode(
 
 fn export_job_compiled_inner_properties_left_right_value_encode(
   items: List(String),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_list(
     export_job_compiled_inner_properties_left_right_value_item_encode,
     items,
@@ -413,7 +389,7 @@ fn export_job_compiled_inner_properties_left_right_value_decode(
 
 fn export_job_compiled_inner_properties_left_right_value_native_encode(
   items: List(String),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_list(
     export_job_compiled_inner_properties_left_right_value_item_native_encode,
     items,
@@ -431,7 +407,7 @@ fn export_job_compiled_inner_properties_left_right_value_strict_decode(
 
 fn export_job_compiled_inner_properties_left_right_encode(
   item: List(String),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "recipients",
     export_job_compiled_inner_properties_left_right_value_encode,
@@ -451,7 +427,7 @@ fn export_job_compiled_inner_properties_left_right_decode(
 
 fn export_job_compiled_inner_properties_left_right_native_encode(
   item: List(String),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "recipients",
     export_job_compiled_inner_properties_left_right_value_native_encode,
@@ -470,8 +446,8 @@ fn export_job_compiled_inner_properties_left_right_strict_decode(
 }
 
 fn export_job_compiled_inner_properties_left_encode(
-  item: #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
-) -> List(#(String, value.Value)) {
+  item: #(#(#(String, export_job.Format), Int), List(String)),
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     export_job_compiled_inner_properties_left_left_encode,
     export_job_compiled_inner_properties_left_right_encode,
@@ -482,7 +458,7 @@ fn export_job_compiled_inner_properties_left_encode(
 fn export_job_compiled_inner_properties_left_decode(
   fields: List(#(String, value.Value)),
 ) -> Result(
-  #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+  #(#(#(String, export_job.Format), Int), List(String)),
   codec.DecodeError,
 ) {
   generated.decode_fields_pair(
@@ -493,8 +469,8 @@ fn export_job_compiled_inner_properties_left_decode(
 }
 
 fn export_job_compiled_inner_properties_left_native_encode(
-  item: #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
-) -> List(#(String, json.Json)) {
+  item: #(#(#(String, export_job.Format), Int), List(String)),
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     export_job_compiled_inner_properties_left_left_native_encode,
     export_job_compiled_inner_properties_left_right_native_encode,
@@ -505,7 +481,7 @@ fn export_job_compiled_inner_properties_left_native_encode(
 fn export_job_compiled_inner_properties_left_strict_decode(
   fields: native.Raw,
 ) -> Result(
-  #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+  #(#(#(String, export_job.Format), Int), List(String)),
   codec.DecodeError,
 ) {
   generated.decode_strict_fields_pair(
@@ -517,7 +493,7 @@ fn export_job_compiled_inner_properties_left_strict_decode(
 
 fn export_job_compiled_inner_properties_right_value_encode(
   item: String,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_string(item)
 }
 
@@ -529,8 +505,8 @@ fn export_job_compiled_inner_properties_right_value_decode(
 
 fn export_job_compiled_inner_properties_right_value_native_encode(
   item: String,
-) -> json.Json {
-  json.string(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.string(item))
 }
 
 fn export_job_compiled_inner_properties_right_value_strict_decode(
@@ -541,7 +517,7 @@ fn export_job_compiled_inner_properties_right_value_strict_decode(
 
 fn export_job_compiled_inner_properties_right_encode(
   item: option.Option(String),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_optional(
     "note",
     export_job_compiled_inner_properties_right_value_encode,
@@ -561,7 +537,7 @@ fn export_job_compiled_inner_properties_right_decode(
 
 fn export_job_compiled_inner_properties_right_native_encode(
   item: option.Option(String),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_optional(
     "note",
     export_job_compiled_inner_properties_right_value_native_encode,
@@ -581,10 +557,10 @@ fn export_job_compiled_inner_properties_right_strict_decode(
 
 fn export_job_compiled_inner_properties_encode(
   item: #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     export_job_compiled_inner_properties_left_encode,
     export_job_compiled_inner_properties_right_encode,
@@ -596,7 +572,7 @@ fn export_job_compiled_inner_properties_decode(
   fields: List(#(String, value.Value)),
 ) -> Result(
   #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
   codec.DecodeError,
@@ -610,10 +586,10 @@ fn export_job_compiled_inner_properties_decode(
 
 fn export_job_compiled_inner_properties_native_encode(
   item: #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     export_job_compiled_inner_properties_left_native_encode,
     export_job_compiled_inner_properties_right_native_encode,
@@ -625,7 +601,7 @@ fn export_job_compiled_inner_properties_strict_decode(
   fields: native.Raw,
 ) -> Result(
   #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
   codec.DecodeError,
@@ -639,10 +615,10 @@ fn export_job_compiled_inner_properties_strict_decode(
 
 fn export_job_compiled_inner_encode(
   item: #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_object(export_job_compiled_inner_properties_encode, item)
 }
 
@@ -650,7 +626,7 @@ fn export_job_compiled_inner_decode(
   raw: value.Value,
 ) -> Result(
   #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
   codec.DecodeError,
@@ -664,10 +640,10 @@ fn export_job_compiled_inner_decode(
 
 fn export_job_compiled_inner_native_encode(
   item: #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_object(
     export_job_compiled_inner_properties_native_encode,
     item,
@@ -678,7 +654,7 @@ fn export_job_compiled_inner_strict_decode(
   raw: native.Raw,
 ) -> Result(
   #(
-    #(#(#(String, export_job.Format), export_job.Attempt), List(String)),
+    #(#(#(String, export_job.Format), Int), List(String)),
     option.Option(String),
   ),
   codec.DecodeError,
@@ -690,7 +666,9 @@ fn export_job_compiled_inner_strict_decode(
   )
 }
 
-fn export_job_compiled_encode(item: export_job.ExportJob) -> value.Value {
+fn export_job_compiled_encode(
+  item: export_job.ExportJob,
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_mapped(
     export_job_compiled_inner_encode,
     export_job.to_fields,
@@ -708,7 +686,9 @@ fn export_job_compiled_decode(
   )
 }
 
-fn export_job_compiled_native_encode(item: export_job.ExportJob) -> json.Json {
+fn export_job_compiled_native_encode(
+  item: export_job.ExportJob,
+) -> Result(json.Json, codec.EncodeError) {
   export_job_compiled_inner_native_encode(export_job.to_fields(item))
 }
 
@@ -721,7 +701,9 @@ fn export_job_compiled_strict_decode(
   }
 }
 
-pub fn encode_export_job(item: export_job.ExportJob) -> value.Value {
+pub fn encode_export_job(
+  item: export_job.ExportJob,
+) -> Result(value.Value, codec.EncodeError) {
   export_job_compiled_encode(item)
 }
 
@@ -731,8 +713,13 @@ pub fn decode_export_job(
   export_job_compiled_decode(raw)
 }
 
-pub fn encode_export_job_json(item: export_job.ExportJob) -> String {
-  json.to_string(export_job_compiled_native_encode(item))
+pub fn encode_export_job_json(
+  item: export_job.ExportJob,
+) -> Result(String, codec.EncodeError) {
+  case export_job_compiled_native_encode(item) {
+    Error(error) -> Error(error)
+    Ok(encoded) -> Ok(json.to_string(encoded))
+  }
 }
 
 pub fn decode_export_job_json(
@@ -753,16 +740,7 @@ pub fn export_job_codec() -> codec.Codec(export_job.ExportJob) {
     text_encode: encode_export_job_json,
     schema: export_job_schema(),
     placeholder: fn() {
-      export_job.from_fields(#(
-        #(
-          #(
-            #("", export_job.Csv),
-            generated.refined_placeholder(export_job.new_attempt, 1),
-          ),
-          [],
-        ),
-        option.None,
-      ))
+      export_job.from_fields(#(#(#(#("", export_job.Csv), 1), []), option.None))
     },
   )
 }

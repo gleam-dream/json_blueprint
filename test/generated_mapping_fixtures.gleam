@@ -33,14 +33,6 @@ pub fn outer_to(value: Int) -> Int {
   value
 }
 
-pub fn bounded_from(value: Int) -> Result(Int, String) {
-  Ok(value)
-}
-
-pub fn bounded_to(value: Int) -> Int {
-  value
-}
-
 pub fn definition() -> codegen.Definition(Int) {
   let assert Ok(inner) =
     codegen.named_mapping(
@@ -56,15 +48,8 @@ pub fn definition() -> codegen.Definition(Int) {
       outer_to,
       "generated_mapping_fixtures.outer_to",
     )
-  let assert Ok(bounded) =
-    codegen.named_refinement(
-      bounded_from,
-      "generated_mapping_fixtures.bounded_from",
-      bounded_to,
-      "generated_mapping_fixtures.bounded_to",
-    )
-  let assert Ok(range) = codegen.integer_between(1, 10, "Int", bounded)
-  let assert Ok(first) = codegen.imap(range, "Int", inner)
+  let assert Ok(first) =
+    codegen.imap(codegen.integer_between(1, 10), "Int", inner)
   let assert Ok(second) = codegen.imap(first, "Int", outer)
   second
 }

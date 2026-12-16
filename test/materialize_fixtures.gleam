@@ -9,6 +9,7 @@ pub type OrderStatus {
   Processing
   ShippedQuoted
   DeliveredUnicode
+  Unmapped
 }
 
 /// `note` is absent (`None`), `null` (`Some(None)`) or a string
@@ -73,14 +74,7 @@ pub fn order_definition() -> codegen.Definition(Order) {
       delivered,
     ])
 
-  let assert Ok(order_id) =
-    codegen.named_refinement(
-      order_id_from,
-      "materialize_fixtures.order_id_from",
-      order_id_to,
-      "materialize_fixtures.order_id_to",
-    )
-  let assert Ok(id) = codegen.integer_between(1, 999_999, "Int", order_id)
+  let id = codegen.integer_between(1, 999_999)
   let items = codegen.list(codegen.pair(codegen.string(), codegen.int()))
   let note = codegen.nullable(codegen.string())
 
@@ -109,16 +103,6 @@ pub fn order_definition() -> codegen.Definition(Order) {
   definition
 }
 
-/// An order id stays a plain `Int`, which owns no range: the bounds hold for
-/// decoding, and encoding one outside them panics.
-pub fn order_id_from(id: Int) -> Result(Int, String) {
-  Ok(id)
-}
-
-pub fn order_id_to(id: Int) -> Int {
-  id
-}
-
 pub fn build_order_codec() -> codec.Codec(Order) {
   codegen.runtime(order_definition())
 }
@@ -141,7 +125,7 @@ pub fn build_decision_codec() -> codec.Codec(Decision) {
   let approve = {
     use quantity <- codec.field(
       "quantity",
-      codec.integer_between(1, 100, decode: Ok, encode: fn(n) { n }),
+      codec.integer_between(1, 100),
       get: fn(a) { a.quantity },
     )
     use ratio <- codec.field("ratio", codec.number(), get: fn(a) { a.ratio })
@@ -171,7 +155,7 @@ pub fn build_custom_unknown_codec() -> codec.Codec(Int) {
   codec.custom(
     encode: fn(i: Int) {
       let assert Ok(num) = number.from_int(i)
-      value.Number(num)
+      Ok(value.Number(num))
     },
     decode: fn(_) { Ok(1) },
     schema: None,
@@ -182,5 +166,5 @@ pub fn build_custom_unknown_codec() -> codec.Codec(Int) {
 pub fn build_number_range_codec() -> codec.Codec(number.Number) {
   let assert Ok(min_num) = number.from_int(0)
   let assert Ok(max_num) = number.from_int(100)
-  codec.number_between(min_num, max_num, decode: Ok, encode: fn(n) { n })
+  codec.number_between(min_num, max_num)
 }

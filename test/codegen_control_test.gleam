@@ -50,10 +50,10 @@ pub fn option_property_keeps_missing_null_and_value_test() {
   codec.decode(c, value.Object([#("note", value.String("hi"))]))
   |> should.equal(Ok(Some(Some("hi"))))
   codec.encode(c, Some(None))
-  |> should.equal(value.Object([#("note", value.Null)]))
+  |> should.equal(Ok(value.Object([#("note", value.Null)])))
   codec.encode(c, Some(Some("hi")))
-  |> should.equal(value.Object([#("note", value.String("hi"))]))
-  codec.encode(c, None) |> should.equal(value.Object([]))
+  |> should.equal(Ok(value.Object([#("note", value.String("hi"))])))
+  codec.encode(c, None) |> should.equal(Ok(value.Object([])))
 
   // The codegen definition is the same codec.
   let runtime = codegen.runtime(option_fixtures.definition())
@@ -90,8 +90,8 @@ pub fn generated_option_property_matches_runtime_test() {
   list.all(cases, fn(pair) {
     codec.decode(runtime, pair.0) == Ok(pair.1)
     && codec.decode(generated, pair.0) == Ok(pair.1)
-    && codec.encode(generated, pair.1) == pair.0
-    && codec.encode(runtime, pair.1) == pair.0
+    && codec.encode(generated, pair.1) == Ok(pair.0)
+    && codec.encode(runtime, pair.1) == Ok(pair.0)
   })
   |> should.be_true
   codec.schema(generated) |> should.equal(codec.schema(runtime))
@@ -125,10 +125,10 @@ pub fn generated_combining_marks_preserve_literal_data_test() {
   let raw =
     value.Object([#(unicode_codegen_fixtures.wire_name, value.String("ok"))])
   codec.schema(generated) |> should.equal(codec.schema(runtime))
-  codec.encode(generated, "ok") |> should.equal(raw)
+  codec.encode(generated, "ok") |> should.equal(Ok(raw))
   codec.decode(generated, raw) |> should.equal(Ok("ok"))
-  let text = codec.encode_json(runtime, "ok")
-  codec.encode_json(generated, "ok") |> should.equal(text)
+  let assert Ok(text) = codec.encode_json(runtime, "ok")
+  codec.encode_json(generated, "ok") |> should.equal(Ok(text))
   codec.decode_json(generated, text) |> should.equal(Ok("ok"))
   let assert Ok(compiled) =
     codegen.compile(

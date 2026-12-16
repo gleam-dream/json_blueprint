@@ -73,7 +73,6 @@ import gleeunit/should
 import generated/schema_catalog
 import json/blueprint/codec
 import json/blueprint/number
-import range_support
 
 pub fn main() {
   gleeunit.main()
@@ -98,7 +97,7 @@ pub type Order {
 
 fn build_order_codec() -> codec.Codec(Order) {
   let status_c =
-    enum_support.string_enum([
+    codec.string_enum([
       #(\"pending\", Pending),
       #(\"processing\", Processing),
       #(\"shipped\\n\\r\\f\\t\\\"quoted\\\"\", ShippedQuoted),
@@ -107,7 +106,7 @@ fn build_order_codec() -> codec.Codec(Order) {
   let items_c = codec.list(codec.pair(codec.string(), codec.int()))
   use order_id <- codec.field(
     \"order_id\",
-    range_support.integer_between(1, 999_999),
+    codec.integer_between(1, 999_999),
     get: fn(o) { o.order_id },
   )
   use items <- codec.field(\"items_\\\"list\\\"\", items_c, get: fn(o) { o.items })
@@ -139,7 +138,7 @@ fn build_decision_codec() -> codec.Codec(Decision) {
   let approve = {
     use quantity <- codec.field(
       \"quantity\",
-      range_support.integer_between(1, 100),
+      codec.integer_between(1, 100),
       get: fn(a) { a.quantity },
     )
     use ratio <- codec.field(\"ratio\", codec.number(), get: fn(a) {

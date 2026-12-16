@@ -126,16 +126,16 @@ pub fn demonstrate() -> String {
       city: option.None,
     )
   let answer = Answer("Found the owner", contact, option.None)
-  let text = codec.encode_json(answer_codec(), answer)
+  let assert Ok(text) = codec.encode_json(answer_codec(), answer)
   // The two codecs agree on every conversion and on the schema.
-  assert codec.encode_json(captured_answer_codec(), answer) == text
+  assert codec.encode_json(captured_answer_codec(), answer) == Ok(text)
   assert codec.decode_json(answer_codec(), text) == Ok(answer)
   assert codec.decode_json(captured_answer_codec(), text) == Ok(answer)
   assert codec.schema_json(answer_codec())
     == codec.schema_json(captured_answer_codec())
   // Both reply codecs decode the same JSON, whatever the member order.
   let reply = Reply("r-1", contact)
-  let reply_text =
+  let assert Ok(reply_text) =
     codec.encode_json(captured_reply_codec(contact_codec()), reply)
   assert codec.decode_json(reply_codec(contact_codec()), reply_text)
     == Ok(reply)

@@ -11,11 +11,6 @@
 //// chain instead: it is copied once, and the form here rebuilds and re-checks
 //// it on every conversion.
 ////
-//// Here a value is its own label, so the label function is the identity.
-//// The type is a plain `String` and owns no membership: decoding refuses an
-//// id outside the offered set, and encoding one panics, because the codec
-//// writes only what it reads back.
-////
 //// Labels from data can repeat, so check the codec once where the data
 //// arrives; `codec.check` returns the problem instead of panicking later.
 
@@ -37,7 +32,7 @@ pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
   use source_ids <- codec.field(
     "source_ids",
     // The enum codec is built here, where the field uses it.
-    codec.list(codec.string_enum(labels, fn(id) { id })),
+    codec.list(codec.string_enum(labels)),
     get: fn(c) { c.source_ids },
   )
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })

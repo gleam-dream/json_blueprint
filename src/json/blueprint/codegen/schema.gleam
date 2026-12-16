@@ -7,11 +7,7 @@
 //// Supported children are strings, booleans, integers, exact numbers, inclusive
 //// ranges, objects, lists, pairs and nullable values. Optional nullable fields
 //// use `Option(Option(a))` to distinguish missing, null and a supplied value.
-//// An inclusive range becomes a public opaque type that owns it, named after
-//// its location like a record, with a checked constructor `new_<location>`
-//// and a reader `<location>_value`, so an encoded value is always in range.
-//// Enums, unions, unconstrained values and a nullable directly inside a
-//// nullable return located errors. Native `Int`
+//// Enums, unions and unconstrained values return located errors. Native `Int`
 //// projection retains the runtime codec's limits. BEAM-only integer bounds
 //// produce source that must be checked for the intended target; JavaScript
 //// cannot safely use those bounds. Exact `Number` does not use
@@ -64,9 +60,6 @@ pub type UnsupportedKind {
   TaggedUnion
   AnyValue
   UnknownShape
-  /// A nullable schema directly inside another, which no codec can encode
-  /// without losing which `null` it wrote.
-  NestedNullable
 }
 
 /// Generation refuses unsupported shapes or source names before returning source.
@@ -102,8 +95,6 @@ type State {
   State(
     names: List(#(String, NameOrigin)),
     records: List(Record),
-    // Declarations of the types that own inclusive ranges, newest first.
-    ranges: List(String),
     imports: List(String),
   )
 }
@@ -150,7 +141,7 @@ pub fn compile(
     "UtfCodepoint",
   ]
   let state =
-    State(list.map(reserved, fn(name) { #(name, ReservedName) }), [], [], [])
+    State(list.map(reserved, fn(name) { #(name, ReservedName) }), [], [])
   use lowered <- result.try(lower(schema, name, [], state))
   use _ <- result.try(check_import_names(
     lowered.state.imports,
@@ -168,12 +159,9 @@ pub fn compile(
     )
     <> "\n"
     <> string.join(
-      list.append(
-        list.map(list.reverse(lowered.state.records), fn(record) {
-          emit_record(record, name)
-        }),
-        list.reverse(lowered.state.ranges),
-      ),
+      list.map(list.reverse(lowered.state.records), fn(record) {
+        emit_record(record, name)
+      }),
       "\n",
     )
   let fingerprint =
@@ -215,25 +203,15 @@ fn lower(
     codec.BoolSchema -> Ok(Lowered("Bool", "codec.bool()", state))
     codec.IntSchema -> Ok(Lowered("Int", "codec.int()", state))
     codec.IntegerRangeSchema(min, max) ->
-      lower_range(
-        stem,
-        path,
-        state,
+      Ok(Lowered(
         "Int",
-        "integer_between",
-        integer_literal(min),
-        integer_literal(max),
-        fn(item) {
-          item
-          <> " >= "
+        "codec.integer_between("
           <> integer_literal(min)
-          <> " && "
-          <> item
-          <> " <= "
+          <> ", "
           <> integer_literal(max)
-        },
-        "an integer from " <> int.to_string(min) <> " to " <> int.to_string(max),
-      )
+          <> ")",
+        state,
+      ))
     codec.NumberSchema ->
       Ok(Lowered(
         "Number",
@@ -241,33 +219,17 @@ fn lower(
         add_import(state, "json/blueprint/number.{type Number}"),
       ))
     codec.NumberRangeSchema(min, max) ->
-      lower_range(
-        stem,
-        path,
-        state
-          |> add_import("json/blueprint/number.{type Number}")
-          |> add_import("gleam/result")
-          |> add_import("gleam/order"),
+      Ok(Lowered(
         "Number",
-        "number_between",
-        exact_bound(min),
-        exact_bound(max),
-        fn(item) {
-          "number.compare("
-          <> item
-          <> ", "
+        "codec.number_between("
           <> exact_bound(min)
-          <> ") != order.Lt\n    && number.compare("
-          <> item
           <> ", "
           <> exact_bound(max)
-          <> ") != order.Gt"
-        },
-        "a number from "
-          <> number.to_string(min)
-          <> " to "
-          <> number.to_string(max),
-      )
+          <> ")",
+        state
+          |> add_import("json/blueprint/number.{type Number}")
+          |> add_import("gleam/result"),
+      ))
     codec.ListSchema(child) -> {
       use inner <- result.try(lower(
         child,
@@ -301,10 +263,6 @@ fn lower(
       ))
     }
     codec.NullableSchema(child) -> {
-      use Nil <- result.try(case codec.view(child) {
-        codec.NullableSchema(_) -> Error(UnsupportedShape(path, NestedNullable))
-        _ -> Ok(Nil)
-      })
       use inner <- result.try(lower(
         child,
         stem,
@@ -333,97 +291,6 @@ fn lower(
           expression: describe(lowered.expression, codec.description(schema)),
         ),
       )
-  }
-}
-
-/// A public opaque type that owns an inclusive range, so the generated
-/// record cannot hold a value outside it and encoding stays total.
-fn lower_range(
-  stem: String,
-  path: List(codec.PathSegment),
-  state: State,
-  inner: String,
-  constructor: String,
-  minimum: String,
-  maximum: String,
-  within: fn(String) -> String,
-  meaning: String,
-) -> Result(Lowered, CompileError) {
-  let name = pascal_case(stem)
-  use names <- result.try(register(name, SchemaLocation(path), state.names))
-  // A record may be named `Ok`, `Error`, `True` or `False`, so the prelude
-  // constructors are qualified.
-  let declaration =
-    "/// "
-    <> capitalise(meaning)
-    <> ". Build one with `new_"
-    <> stem
-    <> "`.\npub opaque type "
-    <> name
-    <> " {\n  "
-    <> name
-    <> "(value: "
-    <> inner
-    <> ")\n}\n\n/// `value` as "
-    <> article(name)
-    <> " `"
-    <> name
-    <> "`, or why it is not "
-    <> meaning
-    <> ".\npub fn new_"
-    <> stem
-    <> "(value: "
-    <> inner
-    <> ") -> Result("
-    <> name
-    <> ", String) {\n  case "
-    <> within("value")
-    <> " {\n    gleam.True -> gleam.Ok("
-    <> name
-    <> "(value))\n    gleam.False -> gleam.Error("
-    <> quote("expected " <> meaning)
-    <> ")\n  }\n}\n\n/// The value of "
-    <> article(name)
-    <> " `"
-    <> name
-    <> "`.\npub fn "
-    <> stem
-    <> "_value(item: "
-    <> name
-    <> ") -> "
-    <> inner
-    <> " {\n  item.value\n}\n"
-  Ok(Lowered(
-    name,
-    "codec."
-      <> constructor
-      <> "(\n    "
-      <> minimum
-      <> ",\n    "
-      <> maximum
-      <> ",\n    decode: new_"
-      <> stem
-      <> ",\n    encode: "
-      <> stem
-      <> "_value,\n  )",
-    State(..state, names:, ranges: [declaration, ..state.ranges], imports: [
-      "gleam",
-      ..state.imports
-    ]),
-  ))
-}
-
-fn capitalise(text: String) -> String {
-  case string.pop_grapheme(text) {
-    Ok(#(first, rest)) -> string.uppercase(first) <> rest
-    Error(Nil) -> text
-  }
-}
-
-fn article(name: String) -> String {
-  case string.first(name) {
-    Ok("A") | Ok("E") | Ok("I") | Ok("O") | Ok("U") -> "an"
-    _ -> "a"
   }
 }
 

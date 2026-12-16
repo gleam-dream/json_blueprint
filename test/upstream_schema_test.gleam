@@ -22,12 +22,11 @@ fn check(schema_text: String, cases: List(#(String, Bool))) -> Nil {
     contract.validate(reloaded, raw) |> result.is_ok |> should.equal(expected)
     codec.decode(dynamic, raw) |> result.is_ok |> should.equal(expected)
     codec.decode_json(dynamic, text) |> result.is_ok |> should.equal(expected)
-    // Only a validated value can be encoded, and it is written unchanged.
-    case contract.validate(loaded, raw) {
-      Ok(validated) -> {
-        codec.encode(dynamic, validated) |> should.equal(raw)
-        let encoded = codec.encode_json(dynamic, validated)
-        codec.decode_json(dynamic, encoded) |> should.equal(Ok(validated))
+    codec.encode(dynamic, raw) |> result.is_ok |> should.equal(expected)
+    case codec.encode_json(dynamic, raw) {
+      Ok(encoded) -> {
+        expected |> should.be_true
+        codec.decode_json(dynamic, encoded) |> should.equal(Ok(raw))
       }
       Error(_) -> expected |> should.be_false
     }

@@ -4,7 +4,6 @@ import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/internal/generated
 import json/blueprint/value
-import range_support
 
 fn compare(
   minimum: Int,
@@ -15,7 +14,7 @@ fn compare(
   let actual = generated.decode_strict_integer_between(minimum, maximum, raw)
   actual
   |> should.equal(codec.decode_json(
-    range_support.integer_between(minimum, maximum),
+    codec.integer_between(minimum, maximum),
     text,
   ))
   actual

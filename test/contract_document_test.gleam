@@ -1,7 +1,6 @@
 //// Contracts loaded from Draft 2020-12 schema documents: `contract.load`,
 //// `contract.parse`, document errors and their descriptions.
 
-import enum_support
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -11,7 +10,6 @@ import json/blueprint/contract
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value.{type Value}
-import range_support
 
 fn schema_of(c: Codec(a)) -> codec.Schema {
   let assert Ok(schema) = codec.schema(c)
@@ -379,11 +377,7 @@ pub type Shape {
 fn shape_codec() -> Codec(Shape) {
   codec.union({
     use circle <- codec.variant("circle", codec.int(), Circle)
-    use square <- codec.variant(
-      "square",
-      range_support.integer_between(1, 10),
-      Square,
-    )
+    use square <- codec.variant("square", codec.integer_between(1, 10), Square)
     use label <- codec.variant("label", codec.nullable(codec.string()), Label)
     use empty <- codec.unit_variant("empty", Empty)
     use unknown <- codec.unit_variant("unknown", Unknown)
@@ -426,8 +420,7 @@ pub fn document_load_roundtrips_test() {
   |> should.equal(True)
 
   // Integer range
-  let assert Ok(range_schema) =
-    codec.schema(range_support.integer_between(-10, 10))
+  let assert Ok(range_schema) = codec.schema(codec.integer_between(-10, 10))
   let int_range_doc = codec.schema_document(range_schema)
   let assert Ok(int_range_contract) = contract.load(int_range_doc)
   let expected_range_contract = contract.from_schema(range_schema)
@@ -443,8 +436,8 @@ pub fn document_load_roundtrips_test() {
   // Every other shape of the profile
   assert_round_trip(codec.pair(codec.bool(), codec.number()))
   assert_round_trip(codec.list(codec.nullable(codec.float())))
-  assert_round_trip(range_support.number_between(int_num(-1), int_num(1)))
-  assert_round_trip(enum_support.string_enum([#("b", 2), #("a", 1)]))
+  assert_round_trip(codec.number_between(int_num(-1), int_num(1)))
+  assert_round_trip(codec.string_enum([#("b", 2), #("a", 1)]))
   assert_round_trip(codec.success(Nil))
   assert_round_trip(codec.describe(codec.list(shape_codec()), "Shapes"))
 }
@@ -505,11 +498,9 @@ pub fn document_load_unit_variants_test() {
   // A codec with the same variants decodes the validated values
   let switch =
     codec.union({
-      use level <- codec.variant(
-        "level",
-        range_support.integer_between(0, 9),
-        fn(n) { Some(n) },
-      )
+      use level <- codec.variant("level", codec.integer_between(0, 9), fn(n) {
+        Some(n)
+      })
       use on <- codec.unit_variant("on", Some(-1))
       use off <- codec.unit_variant("off", None)
       codec.match(fn(state) {

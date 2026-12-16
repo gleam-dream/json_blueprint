@@ -79,7 +79,7 @@ fn getter_trick_codec() -> Codec(GetterTrick) {
 pub fn the_getter_trick_drops_the_note_test() {
   let assert Ok(read) = codec.decode_json(getter_trick_codec(), v2_document)
   assert read == GetterTrick("a", Some("n"))
-  assert codec.encode_json(getter_trick_codec(), read) == v1_document
+  assert codec.encode_json(getter_trick_codec(), read) == Ok(v1_document)
 }
 
 /// A release-2 service reads a release-3 document and writes it back: the
@@ -87,7 +87,7 @@ pub fn the_getter_trick_drops_the_note_test() {
 pub fn release_2_writes_back_what_it_read_test() {
   let assert Ok(read) = codec.decode_json(record_codec(), v2_document)
   assert read == RecordV2(V2("a", "n"))
-  assert codec.encode_json(record_codec(), read) == v2_document
+  assert codec.encode_json(record_codec(), read) == Ok(v2_document)
 }
 
 // --- each format --------------------------------------------------------------
@@ -95,23 +95,22 @@ pub fn release_2_writes_back_what_it_read_test() {
 pub fn each_format_round_trips_test() {
   let assert Ok(RecordV1(V1("a")) as old) =
     codec.decode_json(record_codec(), v1_document)
-  assert codec.encode_json(record_codec(), old) == v1_document
+  assert codec.encode_json(record_codec(), old) == Ok(v1_document)
   assert codec.encode(record_codec(), old)
-    == value.Object([#("id", value.String("a"))])
+    == Ok(value.Object([#("id", value.String("a"))]))
+  let assert Ok(written) = codec.encode(record_codec(), RecordV2(V2("a", "n")))
   let assert Ok(RecordV2(V2("a", "n")) as new) =
-    codec.decode(
-      record_codec(),
-      codec.encode(record_codec(), RecordV2(V2("a", "n"))),
-    )
-  assert codec.encode_json(record_codec(), new) == v2_document
+    codec.decode(record_codec(), written)
+  assert codec.encode_json(record_codec(), new) == Ok(v2_document)
 }
 
 /// Release 2 builds new values in v1, so release 1 still reads what it
 /// writes; release 3 builds them in v2.
 pub fn a_new_value_is_written_in_the_format_it_was_built_in_test() {
-  let release_2_writes = codec.encode_json(record_codec(), RecordV1(V1("b")))
+  let assert Ok(release_2_writes) =
+    codec.encode_json(record_codec(), RecordV1(V1("b")))
   let assert Ok(V1("b")) = codec.decode_json(v1_codec(), release_2_writes)
-  let release_3_writes =
+  let assert Ok(release_3_writes) =
     codec.encode_json(record_codec(), RecordV2(V2("b", "m")))
   let assert Ok(RecordV2(V2("b", "m"))) =
     codec.decode_json(record_codec(), release_3_writes)
@@ -169,7 +168,7 @@ pub fn a_contract_of_the_published_schema_accepts_both_formats_test() {
     let assert Ok(parsed) = value.parse(document, value.default_limits())
     let assert Ok(validated) = contract.validate(published, parsed)
     let assert Ok(read) = contract.decode(record_codec(), validated)
-    assert codec.encode_json(record_codec(), read) == document
+    assert codec.encode_json(record_codec(), read) == Ok(document)
   })
   let assert Ok(neither) =
     value.parse("{\"id\":\"a\",\"tag\":\"x\"}", value.default_limits())
@@ -324,14 +323,8 @@ pub fn disjoint_shapes_are_accepted_test() {
   let assert Ok(_) =
     codec.check(
       codec.formats({
-        use a <- codec.format(
-          codec.string_enum([#("a", 1)], fn(_) { "a" }),
-          Count,
-        )
-        use b <- codec.format(
-          codec.string_enum([#("b", 2)], fn(_) { "b" }),
-          Count,
-        )
+        use a <- codec.format(codec.string_enum([#("a", 1)]), Count)
+        use b <- codec.format(codec.string_enum([#("b", 2)]), Count)
         codec.format_of(fn(item) {
           case item {
             Count(1) -> a(1)
@@ -440,27 +433,7 @@ pub fn a_value_tagged_by_another_set_panics_test() {
 
 pub fn a_format_set_nests_in_nullable_and_records_test() {
   let maybe = codec.nullable(record_codec())
-  assert codec.encode_json(maybe, None) == "null"
+  assert codec.encode_json(maybe, None) == Ok("null")
   let assert Ok(Some(RecordV2(V2("a", "n")))) =
     codec.decode_json(maybe, v2_document)
-  let assert Error(codec.NestedNullable) =
-    codec.check(
-      codec.nullable(
-        codec.formats({
-          use v1 <- codec.format(codec.nullable(v1_codec()), RecordV1Maybe)
-          use count <- codec.format(codec.int(), CountOnly)
-          codec.format_of(fn(item) {
-            case item {
-              RecordV1Maybe(item) -> v1(item)
-              CountOnly(item) -> count(item)
-            }
-          })
-        }),
-      ),
-    )
-}
-
-pub type MaybeOrCount {
-  RecordV1Maybe(Option(V1))
-  CountOnly(Int)
 }

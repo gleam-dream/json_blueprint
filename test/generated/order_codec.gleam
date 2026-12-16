@@ -9,7 +9,7 @@ import json/blueprint/value
 import materialize_fixtures
 
 pub const generated_fingerprint: String =
-  "510D645C7C12183405186EE45315D11EA3E85073"
+  "62637488964056E21A59281CFE086A043DA2013C"
 
 const order_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
@@ -60,59 +60,31 @@ const order_compiled_inner_property_names: List(String) = [
 
 fn order_compiled_inner_properties_left_left_left_left_value_encode(
   item: Int,
-) -> value.Value {
-  generated.encode_integer_between(
-    1,
-    999_999,
-    materialize_fixtures.order_id_to(item),
-  )
-}
-
-fn order_compiled_inner_properties_left_left_left_left_value_range_decode(
-  raw: value.Value,
-) -> Result(Int, codec.DecodeError) {
-  generated.decode_integer_between(1, 999_999, raw)
+) -> Result(value.Value, codec.EncodeError) {
+  generated.encode_integer_between(1, 999_999, item)
 }
 
 fn order_compiled_inner_properties_left_left_left_left_value_decode(
   raw: value.Value,
 ) -> Result(Int, codec.DecodeError) {
-  generated.decode_refined(
-    order_compiled_inner_properties_left_left_left_left_value_range_decode,
-    materialize_fixtures.order_id_from,
-    raw,
-  )
+  generated.decode_integer_between(1, 999_999, raw)
 }
 
 fn order_compiled_inner_properties_left_left_left_left_value_native_encode(
   item: Int,
-) -> json.Json {
-  generated.encode_native_integer_between(
-    1,
-    999_999,
-    materialize_fixtures.order_id_to(item),
-  )
-}
-
-fn order_compiled_inner_properties_left_left_left_left_value_range_strict_decode(
-  raw: native.Raw,
-) -> Result(Int, codec.DecodeError) {
-  generated.decode_strict_integer_between(1, 999_999, raw)
+) -> Result(json.Json, codec.EncodeError) {
+  generated.encode_native_integer_between(1, 999_999, item)
 }
 
 fn order_compiled_inner_properties_left_left_left_left_value_strict_decode(
   raw: native.Raw,
 ) -> Result(Int, codec.DecodeError) {
-  generated.decode_strict_refined(
-    order_compiled_inner_properties_left_left_left_left_value_range_strict_decode,
-    materialize_fixtures.order_id_from,
-    raw,
-  )
+  generated.decode_strict_integer_between(1, 999_999, raw)
 }
 
 fn order_compiled_inner_properties_left_left_left_left_encode(
   item: Int,
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "order_id",
     order_compiled_inner_properties_left_left_left_left_value_encode,
@@ -132,7 +104,7 @@ fn order_compiled_inner_properties_left_left_left_left_decode(
 
 fn order_compiled_inner_properties_left_left_left_left_native_encode(
   item: Int,
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "order_id",
     order_compiled_inner_properties_left_left_left_left_value_native_encode,
@@ -152,7 +124,7 @@ fn order_compiled_inner_properties_left_left_left_left_strict_decode(
 
 fn order_compiled_inner_properties_left_left_left_right_value_item_left_encode(
   item: String,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_string(item)
 }
 
@@ -164,8 +136,8 @@ fn order_compiled_inner_properties_left_left_left_right_value_item_left_decode(
 
 fn order_compiled_inner_properties_left_left_left_right_value_item_left_native_encode(
   item: String,
-) -> json.Json {
-  json.string(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.string(item))
 }
 
 fn order_compiled_inner_properties_left_left_left_right_value_item_left_strict_decode(
@@ -176,7 +148,7 @@ fn order_compiled_inner_properties_left_left_left_right_value_item_left_strict_d
 
 fn order_compiled_inner_properties_left_left_left_right_value_item_right_encode(
   item: Int,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_int(item)
 }
 
@@ -188,7 +160,7 @@ fn order_compiled_inner_properties_left_left_left_right_value_item_right_decode(
 
 fn order_compiled_inner_properties_left_left_left_right_value_item_right_native_encode(
   item: Int,
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_int(item)
 }
 
@@ -200,7 +172,7 @@ fn order_compiled_inner_properties_left_left_left_right_value_item_right_strict_
 
 fn order_compiled_inner_properties_left_left_left_right_value_item_encode(
   item: #(String, Int),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_pair(
     order_compiled_inner_properties_left_left_left_right_value_item_left_encode,
     order_compiled_inner_properties_left_left_left_right_value_item_right_encode,
@@ -220,7 +192,7 @@ fn order_compiled_inner_properties_left_left_left_right_value_item_decode(
 
 fn order_compiled_inner_properties_left_left_left_right_value_item_native_encode(
   item: #(String, Int),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_pair(
     order_compiled_inner_properties_left_left_left_right_value_item_left_native_encode,
     order_compiled_inner_properties_left_left_left_right_value_item_right_native_encode,
@@ -240,7 +212,7 @@ fn order_compiled_inner_properties_left_left_left_right_value_item_strict_decode
 
 fn order_compiled_inner_properties_left_left_left_right_value_encode(
   items: List(#(String, Int)),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_list(
     order_compiled_inner_properties_left_left_left_right_value_item_encode,
     items,
@@ -258,7 +230,7 @@ fn order_compiled_inner_properties_left_left_left_right_value_decode(
 
 fn order_compiled_inner_properties_left_left_left_right_value_native_encode(
   items: List(#(String, Int)),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_list(
     order_compiled_inner_properties_left_left_left_right_value_item_native_encode,
     items,
@@ -276,7 +248,7 @@ fn order_compiled_inner_properties_left_left_left_right_value_strict_decode(
 
 fn order_compiled_inner_properties_left_left_left_right_encode(
   item: List(#(String, Int)),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "items_\"list\"",
     order_compiled_inner_properties_left_left_left_right_value_encode,
@@ -296,7 +268,7 @@ fn order_compiled_inner_properties_left_left_left_right_decode(
 
 fn order_compiled_inner_properties_left_left_left_right_native_encode(
   item: List(#(String, Int)),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "items_\"list\"",
     order_compiled_inner_properties_left_left_left_right_value_native_encode,
@@ -316,7 +288,7 @@ fn order_compiled_inner_properties_left_left_left_right_strict_decode(
 
 fn order_compiled_inner_properties_left_left_left_encode(
   item: #(Int, List(#(String, Int))),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     order_compiled_inner_properties_left_left_left_left_encode,
     order_compiled_inner_properties_left_left_left_right_encode,
@@ -336,7 +308,7 @@ fn order_compiled_inner_properties_left_left_left_decode(
 
 fn order_compiled_inner_properties_left_left_left_native_encode(
   item: #(Int, List(#(String, Int))),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     order_compiled_inner_properties_left_left_left_left_native_encode,
     order_compiled_inner_properties_left_left_left_right_native_encode,
@@ -356,7 +328,7 @@ fn order_compiled_inner_properties_left_left_left_strict_decode(
 
 fn order_compiled_inner_properties_left_left_right_value_inner_encode(
   item: String,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_string(item)
 }
 
@@ -368,8 +340,8 @@ fn order_compiled_inner_properties_left_left_right_value_inner_decode(
 
 fn order_compiled_inner_properties_left_left_right_value_inner_native_encode(
   item: String,
-) -> json.Json {
-  json.string(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.string(item))
 }
 
 fn order_compiled_inner_properties_left_left_right_value_inner_strict_decode(
@@ -380,7 +352,7 @@ fn order_compiled_inner_properties_left_left_right_value_inner_strict_decode(
 
 fn order_compiled_inner_properties_left_left_right_value_encode(
   item: option.Option(String),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_nullable(
     order_compiled_inner_properties_left_left_right_value_inner_encode,
     item,
@@ -398,7 +370,7 @@ fn order_compiled_inner_properties_left_left_right_value_decode(
 
 fn order_compiled_inner_properties_left_left_right_value_native_encode(
   item: option.Option(String),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_nullable(
     order_compiled_inner_properties_left_left_right_value_inner_native_encode,
     item,
@@ -416,7 +388,7 @@ fn order_compiled_inner_properties_left_left_right_value_strict_decode(
 
 fn order_compiled_inner_properties_left_left_right_encode(
   item: option.Option(option.Option(String)),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_optional(
     "customer\n\r\f\t\\note",
     order_compiled_inner_properties_left_left_right_value_encode,
@@ -436,7 +408,7 @@ fn order_compiled_inner_properties_left_left_right_decode(
 
 fn order_compiled_inner_properties_left_left_right_native_encode(
   item: option.Option(option.Option(String)),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_optional(
     "customer\n\r\f\t\\note",
     order_compiled_inner_properties_left_left_right_value_native_encode,
@@ -456,7 +428,7 @@ fn order_compiled_inner_properties_left_left_right_strict_decode(
 
 fn order_compiled_inner_properties_left_left_encode(
   item: #(#(Int, List(#(String, Int))), option.Option(option.Option(String))),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     order_compiled_inner_properties_left_left_left_encode,
     order_compiled_inner_properties_left_left_right_encode,
@@ -479,7 +451,7 @@ fn order_compiled_inner_properties_left_left_decode(
 
 fn order_compiled_inner_properties_left_left_native_encode(
   item: #(#(Int, List(#(String, Int))), option.Option(option.Option(String))),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     order_compiled_inner_properties_left_left_left_native_encode,
     order_compiled_inner_properties_left_left_right_native_encode,
@@ -502,7 +474,7 @@ fn order_compiled_inner_properties_left_left_strict_decode(
 
 fn order_compiled_inner_properties_left_right_value_encode(
   item: Bool,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_bool(item)
 }
 
@@ -514,8 +486,8 @@ fn order_compiled_inner_properties_left_right_value_decode(
 
 fn order_compiled_inner_properties_left_right_value_native_encode(
   item: Bool,
-) -> json.Json {
-  json.bool(item)
+) -> Result(json.Json, codec.EncodeError) {
+  Ok(json.bool(item))
 }
 
 fn order_compiled_inner_properties_left_right_value_strict_decode(
@@ -526,7 +498,7 @@ fn order_compiled_inner_properties_left_right_value_strict_decode(
 
 fn order_compiled_inner_properties_left_right_encode(
   item: Bool,
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "type",
     order_compiled_inner_properties_left_right_value_encode,
@@ -546,7 +518,7 @@ fn order_compiled_inner_properties_left_right_decode(
 
 fn order_compiled_inner_properties_left_right_native_encode(
   item: Bool,
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "type",
     order_compiled_inner_properties_left_right_value_native_encode,
@@ -569,7 +541,7 @@ fn order_compiled_inner_properties_left_encode(
     #(#(Int, List(#(String, Int))), option.Option(option.Option(String))),
     Bool,
   ),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     order_compiled_inner_properties_left_left_encode,
     order_compiled_inner_properties_left_right_encode,
@@ -595,7 +567,7 @@ fn order_compiled_inner_properties_left_native_encode(
     #(#(Int, List(#(String, Int))), option.Option(option.Option(String))),
     Bool,
   ),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     order_compiled_inner_properties_left_left_native_encode,
     order_compiled_inner_properties_left_right_native_encode,
@@ -618,13 +590,16 @@ fn order_compiled_inner_properties_left_strict_decode(
 
 fn order_compiled_inner_properties_right_value_encode(
   item: materialize_fixtures.OrderStatus,
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   case item {
-    materialize_fixtures.Pending -> value.String("pending")
-    materialize_fixtures.Processing -> value.String("processing")
-    materialize_fixtures.ShippedQuoted ->
-      value.String("shipped\n\r\f\t\"quoted\"")
-    materialize_fixtures.DeliveredUnicode -> value.String("delivered 🚀 fn")
+    _ if item == materialize_fixtures.Pending -> Ok(value.String("pending"))
+    _ if item == materialize_fixtures.Processing ->
+      Ok(value.String("processing"))
+    _ if item == materialize_fixtures.ShippedQuoted ->
+      Ok(value.String("shipped\n\r\f\t\"quoted\""))
+    _ if item == materialize_fixtures.DeliveredUnicode ->
+      Ok(value.String("delivered 🚀 fn"))
+    _ -> generated.unknown_enum_value()
   }
 }
 
@@ -646,13 +621,15 @@ fn order_compiled_inner_properties_right_value_decode(
 
 fn order_compiled_inner_properties_right_value_native_encode(
   item: materialize_fixtures.OrderStatus,
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   case item {
-    materialize_fixtures.Pending -> json.string("pending")
-    materialize_fixtures.Processing -> json.string("processing")
-    materialize_fixtures.ShippedQuoted ->
-      json.string("shipped\n\r\f\t\"quoted\"")
-    materialize_fixtures.DeliveredUnicode -> json.string("delivered 🚀 fn")
+    _ if item == materialize_fixtures.Pending -> Ok(json.string("pending"))
+    _ if item == materialize_fixtures.Processing -> Ok(json.string("processing"))
+    _ if item == materialize_fixtures.ShippedQuoted ->
+      Ok(json.string("shipped\n\r\f\t\"quoted\""))
+    _ if item == materialize_fixtures.DeliveredUnicode ->
+      Ok(json.string("delivered 🚀 fn"))
+    _ -> generated.unknown_enum_value()
   }
 }
 
@@ -674,7 +651,7 @@ fn order_compiled_inner_properties_right_value_strict_decode(
 
 fn order_compiled_inner_properties_right_encode(
   item: materialize_fixtures.OrderStatus,
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_required(
     "status",
     order_compiled_inner_properties_right_value_encode,
@@ -694,7 +671,7 @@ fn order_compiled_inner_properties_right_decode(
 
 fn order_compiled_inner_properties_right_native_encode(
   item: materialize_fixtures.OrderStatus,
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_required(
     "status",
     order_compiled_inner_properties_right_value_native_encode,
@@ -720,7 +697,7 @@ fn order_compiled_inner_properties_encode(
     ),
     materialize_fixtures.OrderStatus,
   ),
-) -> List(#(String, value.Value)) {
+) -> Result(List(#(String, value.Value)), codec.EncodeError) {
   generated.encode_fields_pair(
     order_compiled_inner_properties_left_encode,
     order_compiled_inner_properties_right_encode,
@@ -755,7 +732,7 @@ fn order_compiled_inner_properties_native_encode(
     ),
     materialize_fixtures.OrderStatus,
   ),
-) -> List(#(String, json.Json)) {
+) -> Result(List(#(String, json.Json)), codec.EncodeError) {
   generated.encode_native_fields_pair(
     order_compiled_inner_properties_left_native_encode,
     order_compiled_inner_properties_right_native_encode,
@@ -790,7 +767,7 @@ fn order_compiled_inner_encode(
     ),
     materialize_fixtures.OrderStatus,
   ),
-) -> value.Value {
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_object(order_compiled_inner_properties_encode, item)
 }
 
@@ -821,7 +798,7 @@ fn order_compiled_inner_native_encode(
     ),
     materialize_fixtures.OrderStatus,
   ),
-) -> json.Json {
+) -> Result(json.Json, codec.EncodeError) {
   generated.encode_native_object(
     order_compiled_inner_properties_native_encode,
     item,
@@ -847,7 +824,9 @@ fn order_compiled_inner_strict_decode(
   )
 }
 
-fn order_compiled_encode(item: materialize_fixtures.Order) -> value.Value {
+fn order_compiled_encode(
+  item: materialize_fixtures.Order,
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_mapped(
     order_compiled_inner_encode,
     materialize_fixtures.order_to_fields,
@@ -865,7 +844,9 @@ fn order_compiled_decode(
   )
 }
 
-fn order_compiled_native_encode(item: materialize_fixtures.Order) -> json.Json {
+fn order_compiled_native_encode(
+  item: materialize_fixtures.Order,
+) -> Result(json.Json, codec.EncodeError) {
   order_compiled_inner_native_encode(materialize_fixtures.order_to_fields(item))
 }
 
@@ -878,7 +859,9 @@ fn order_compiled_strict_decode(
   }
 }
 
-pub fn encode_order(item: materialize_fixtures.Order) -> value.Value {
+pub fn encode_order(
+  item: materialize_fixtures.Order,
+) -> Result(value.Value, codec.EncodeError) {
   order_compiled_encode(item)
 }
 
@@ -888,8 +871,13 @@ pub fn decode_order(
   order_compiled_decode(raw)
 }
 
-pub fn encode_order_json(item: materialize_fixtures.Order) -> String {
-  json.to_string(order_compiled_native_encode(item))
+pub fn encode_order_json(
+  item: materialize_fixtures.Order,
+) -> Result(String, codec.EncodeError) {
+  case order_compiled_native_encode(item) {
+    Error(error) -> Error(error)
+    Ok(encoded) -> Ok(json.to_string(encoded))
+  }
 }
 
 pub fn decode_order_json(
@@ -911,19 +899,7 @@ pub fn order_codec() -> codec.Codec(materialize_fixtures.Order) {
     schema: order_schema(),
     placeholder: fn() {
       materialize_fixtures.order_from_fields(#(
-        #(
-          #(
-            #(
-              generated.refined_placeholder(
-                materialize_fixtures.order_id_from,
-                1,
-              ),
-              [],
-            ),
-            option.None,
-          ),
-          False,
-        ),
+        #(#(#(1, []), option.None), False),
         materialize_fixtures.Pending,
       ))
     },

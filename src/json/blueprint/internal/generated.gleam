@@ -19,7 +19,9 @@ import gleam/option.{type Option, None, Some}
 import gleam/order
 import gleam/result
 import gleam/string
-import json/blueprint/codec.{type DecodeError, DecodeError, Field, Index}
+import json/blueprint/codec.{
+  type DecodeError, type EncodeError, DecodeError, EncodeError, Field, Index,
+}
 import json/blueprint/internal/native
 import json/blueprint/internal/schema_tree.{type Tree}
 import json/blueprint/number.{type Number}
@@ -40,6 +42,19 @@ fn fail(reason: codec.Reason) -> Result(a, DecodeError) {
   Error(DecodeError([], reason))
 }
 
+fn refuse(reason: codec.Reason) -> Result(a, EncodeError) {
+  Error(EncodeError([], reason))
+}
+
+fn at_encode(
+  outcome: Result(a, EncodeError),
+  segment,
+) -> Result(a, EncodeError) {
+  result.map_error(outcome, fn(error) {
+    EncodeError([segment, ..error.path], error.reason)
+  })
+}
+
 fn at_decode(
   outcome: Result(a, DecodeError),
   segment,
@@ -50,6 +65,10 @@ fn at_decode(
 }
 
 // --- errors for generated enum arms -------------------------------------------
+
+pub fn unknown_enum_value() -> Result(a, EncodeError) {
+  refuse(codec.UnknownEnumValue)
+}
 
 pub fn unknown_enum_label() -> Result(a, DecodeError) {
   fail(codec.UnknownEnumLabel)
@@ -65,23 +84,10 @@ pub fn zero_number() -> Number {
   zero
 }
 
-/// The placeholder of a refined definition: its `decode` applied to the
-/// lower bound, which the definition check has already accepted.
-pub fn refined_placeholder(decode: fn(a) -> Result(b, String), bound: a) -> b {
-  case decode(bound) {
-    Ok(item) -> item
-    Error(message) ->
-      panic as {
-        "json_blueprint: a generated refinement refuses its own bound: "
-        <> message
-      }
-  }
-}
-
 // --- Value ---------------------------------------------------------------------
 
-pub fn encode_string(item: String) -> Value {
-  value.String(item)
+pub fn encode_string(item: String) -> Result(Value, EncodeError) {
+  Ok(value.String(item))
 }
 
 pub fn decode_string(raw: Value) -> Result(String, DecodeError) {
@@ -91,23 +97,28 @@ pub fn decode_string(raw: Value) -> Result(String, DecodeError) {
   }
 }
 
-/// An `Int` encodes exactly, as `codec.int()` encodes it, and panics where
-/// `codec.int()` would refuse to read it back.
-pub fn encode_int(item: Int) -> Value {
-  value.Number(codec.int_number(item))
+pub fn encode_int(item: Int) -> Result(Value, EncodeError) {
+  use encoded <- result.try(encode_safe_int(item))
+  use Nil <- result.map(check_int_digits(item))
+  encoded
 }
 
-/// A range's reader result, written as `codec.integer_between` writes it:
-/// a value outside the range panics, because the codec refuses to read it.
-pub fn encode_integer_between(minimum: Int, maximum: Int, item: Int) -> Value {
-  case item >= minimum && item <= maximum {
-    True -> value.Number(codec.range_int_number(item))
-    False -> codec.integer_outside_panic(minimum, maximum, item)
+fn check_int_digits(item: Int) -> Result(Nil, EncodeError) {
+  case digit_count(item) <= 24 {
+    True -> Ok(Nil)
+    False -> refuse(codec.ExpectedInt)
   }
 }
 
 fn digit_count(item: Int) -> Int {
   string.length(int.to_string(int.absolute_value(item)))
+}
+
+fn encode_safe_int(item: Int) -> Result(Value, EncodeError) {
+  case number.from_int(item) {
+    Ok(parsed) -> Ok(value.Number(parsed))
+    Error(_) -> refuse(codec.UnsafeInteger)
+  }
 }
 
 /// The same 24-digit projection as `codec.int()`.
@@ -120,8 +131,8 @@ pub fn decode_int(raw: Value) -> Result(Int, DecodeError) {
   }
 }
 
-pub fn encode_number(item: Number) -> Value {
-  value.Number(item)
+pub fn encode_number(item: Number) -> Result(Value, EncodeError) {
+  Ok(value.Number(item))
 }
 
 pub fn decode_number(raw: Value) -> Result(Number, DecodeError) {
@@ -131,14 +142,25 @@ pub fn decode_number(raw: Value) -> Result(Number, DecodeError) {
   }
 }
 
-pub fn encode_bool(item: Bool) -> Value {
-  value.Bool(item)
+pub fn encode_bool(item: Bool) -> Result(Value, EncodeError) {
+  Ok(value.Bool(item))
 }
 
 pub fn decode_bool(raw: Value) -> Result(Bool, DecodeError) {
   case raw {
     value.Bool(item) -> Ok(item)
     _ -> fail(codec.ExpectedBool)
+  }
+}
+
+pub fn encode_integer_between(
+  minimum: Int,
+  maximum: Int,
+  item: Int,
+) -> Result(Value, EncodeError) {
+  case item >= minimum && item <= maximum {
+    True -> encode_safe_int(item)
+    False -> refuse(codec.IntegerOutsideRange(minimum, maximum))
   }
 }
 
@@ -181,24 +203,14 @@ fn decode_bounded_integer(
   }
 }
 
-/// A refinement's decode step: the inner value, then the caller's checked
-/// constructor, whose message becomes `Custom`.
-pub fn decode_refined(
-  decode_inner: fn(Value) -> Result(a, DecodeError),
-  refine: fn(a) -> Result(b, String),
-  raw: Value,
-) -> Result(b, DecodeError) {
-  use inner <- result.try(decode_inner(raw))
-  refine(inner)
-  |> result.map_error(fn(message) { DecodeError([], codec.Custom(message)) })
-}
-
 pub fn encode_pair(
-  encode_left: fn(a) -> Value,
-  encode_right: fn(b) -> Value,
+  encode_left: fn(a) -> Result(Value, EncodeError),
+  encode_right: fn(b) -> Result(Value, EncodeError),
   item: #(a, b),
-) -> Value {
-  value.Array([encode_left(item.0), encode_right(item.1)])
+) -> Result(Value, EncodeError) {
+  use left <- result.try(encode_left(item.0) |> at_encode(Index(0)))
+  use right <- result.map(encode_right(item.1) |> at_encode(Index(1)))
+  value.Array([left, right])
 }
 
 pub fn decode_pair(
@@ -217,8 +229,13 @@ pub fn decode_pair(
   }
 }
 
-pub fn encode_list(encode_item: fn(a) -> Value, items: List(a)) -> Value {
-  value.Array(list.map(items, encode_item))
+pub fn encode_list(
+  encode_item: fn(a) -> Result(Value, EncodeError),
+  items: List(a),
+) -> Result(Value, EncodeError) {
+  list.index_map(items, fn(item, index) { #(index, item) })
+  |> list.try_map(fn(pair) { encode_item(pair.1) |> at_encode(Index(pair.0)) })
+  |> result.map(value.Array)
 }
 
 pub fn decode_list(
@@ -235,12 +252,17 @@ pub fn decode_list(
   }
 }
 
-/// The definition check refuses an inner definition whose JSON can be
-/// `null`, so `Some` never writes `null` here.
-pub fn encode_nullable(encode_inner: fn(a) -> Value, item: Option(a)) -> Value {
+pub fn encode_nullable(
+  encode_inner: fn(a) -> Result(Value, EncodeError),
+  item: Option(a),
+) -> Result(Value, EncodeError) {
   case item {
-    None -> value.Null
-    Some(item) -> encode_inner(item)
+    None -> Ok(value.Null)
+    Some(item) ->
+      case encode_inner(item) {
+        Ok(value.Null) -> refuse(codec.NullInsideNullable)
+        other -> other
+      }
   }
 }
 
@@ -256,19 +278,20 @@ pub fn decode_nullable(
 
 pub fn encode_required(
   name: String,
-  encode_item: fn(a) -> Value,
+  encode_item: fn(a) -> Result(Value, EncodeError),
   item: a,
-) -> Members {
-  [#(name, encode_item(item))]
+) -> Result(Members, EncodeError) {
+  use encoded <- result.map(encode_item(item) |> at_encode(Field(name)))
+  [#(name, encoded)]
 }
 
 pub fn encode_optional(
   name: String,
-  encode_item: fn(a) -> Value,
+  encode_item: fn(a) -> Result(Value, EncodeError),
   item: Option(a),
-) -> Members {
+) -> Result(Members, EncodeError) {
   case item {
-    None -> []
+    None -> Ok([])
     Some(item) -> encode_required(name, encode_item, item)
   }
 }
@@ -296,11 +319,13 @@ pub fn decode_optional(
 }
 
 pub fn encode_fields_pair(
-  encode_left: fn(a) -> Members,
-  encode_right: fn(b) -> Members,
+  encode_left: fn(a) -> Result(Members, EncodeError),
+  encode_right: fn(b) -> Result(Members, EncodeError),
   item: #(a, b),
-) -> Members {
-  list.append(encode_left(item.0), encode_right(item.1))
+) -> Result(Members, EncodeError) {
+  use left <- result.try(encode_left(item.0))
+  use right <- result.map(encode_right(item.1))
+  list.append(left, right)
 }
 
 pub fn decode_fields_pair(
@@ -313,8 +338,11 @@ pub fn decode_fields_pair(
   #(left, right)
 }
 
-pub fn encode_object(encode_fields: fn(a) -> Members, item: a) -> Value {
-  value.Object(encode_fields(item))
+pub fn encode_object(
+  encode_fields: fn(a) -> Result(Members, EncodeError),
+  item: a,
+) -> Result(Value, EncodeError) {
+  encode_fields(item) |> result.map(value.Object)
 }
 
 /// Decode fields before rejecting unknown or repeated keys, matching runtime
@@ -351,10 +379,10 @@ fn check_members(
 }
 
 pub fn encode_mapped(
-  encode_inner: fn(a) -> Value,
+  encode_inner: fn(a) -> Result(Value, EncodeError),
   to_inner: fn(b) -> a,
   item: b,
-) -> Value {
+) -> Result(Value, EncodeError) {
   encode_inner(to_inner(item))
 }
 
@@ -368,82 +396,100 @@ pub fn decode_mapped(
 
 // --- gleam/json ----------------------------------------------------------------
 
-/// An `Int` encodes as `codec.int()` encodes it, and panics where
-/// `codec.int()` would refuse to read it back.
-pub fn encode_native_int(item: Int) -> json.Json {
-  let _ = codec.int_number(item)
-  json.int(item)
+pub fn encode_native_int(item: Int) -> Result(json.Json, EncodeError) {
+  use encoded <- result.try(encode_native_safe_int(item))
+  use Nil <- result.map(check_int_digits(item))
+  encoded
 }
 
-/// As `encode_integer_between`, for the `gleam/json` encoder.
+fn encode_native_safe_int(item: Int) -> Result(json.Json, EncodeError) {
+  case number.from_int(item) {
+    Ok(_) -> Ok(json.int(item))
+    Error(_) -> refuse(codec.UnsafeInteger)
+  }
+}
+
 pub fn encode_native_integer_between(
   minimum: Int,
   maximum: Int,
   item: Int,
-) -> json.Json {
+) -> Result(json.Json, EncodeError) {
   case item >= minimum && item <= maximum {
-    True -> json.int(item)
-    False -> codec.integer_outside_panic(minimum, maximum, item)
+    True -> encode_native_safe_int(item)
+    False -> refuse(codec.IntegerOutsideRange(minimum, maximum))
   }
 }
 
 pub fn encode_native_pair(
-  encode_left: fn(a) -> json.Json,
-  encode_right: fn(b) -> json.Json,
+  encode_left: fn(a) -> Result(json.Json, EncodeError),
+  encode_right: fn(b) -> Result(json.Json, EncodeError),
   item: #(a, b),
-) -> json.Json {
-  json.preprocessed_array([encode_left(item.0), encode_right(item.1)])
+) -> Result(json.Json, EncodeError) {
+  use left <- result.try(encode_left(item.0) |> at_encode(Index(0)))
+  use right <- result.map(encode_right(item.1) |> at_encode(Index(1)))
+  json.preprocessed_array([left, right])
 }
 
 pub fn encode_native_list(
-  encode_item: fn(a) -> json.Json,
+  encode_item: fn(a) -> Result(json.Json, EncodeError),
   items: List(a),
-) -> json.Json {
-  json.preprocessed_array(list.map(items, encode_item))
+) -> Result(json.Json, EncodeError) {
+  list.index_map(items, fn(item, index) { #(index, item) })
+  |> list.try_map(fn(pair) { encode_item(pair.1) |> at_encode(Index(pair.0)) })
+  |> result.map(json.preprocessed_array)
 }
 
 pub fn encode_native_nullable(
-  encode_inner: fn(a) -> json.Json,
+  encode_inner: fn(a) -> Result(json.Json, EncodeError),
   item: Option(a),
-) -> json.Json {
+) -> Result(json.Json, EncodeError) {
   case item {
-    None -> json.null()
-    Some(item) -> encode_inner(item)
+    None -> Ok(json.null())
+    Some(item) -> {
+      use encoded <- result.try(encode_inner(item))
+      case encoded == json.null() {
+        True -> refuse(codec.NullInsideNullable)
+        False -> Ok(encoded)
+      }
+    }
   }
 }
 
 pub fn encode_native_required(
   name: String,
-  encode_item: fn(a) -> json.Json,
+  encode_item: fn(a) -> Result(json.Json, EncodeError),
   item: a,
-) -> NativeMembers {
-  [#(name, encode_item(item))]
+) -> Result(NativeMembers, EncodeError) {
+  use encoded <- result.map(encode_item(item) |> at_encode(Field(name)))
+  [#(name, encoded)]
 }
 
 pub fn encode_native_optional(
   name: String,
-  encode_item: fn(a) -> json.Json,
+  encode_item: fn(a) -> Result(json.Json, EncodeError),
   item: Option(a),
-) -> NativeMembers {
+) -> Result(NativeMembers, EncodeError) {
   case item {
-    None -> []
+    None -> Ok([])
     Some(item) -> encode_native_required(name, encode_item, item)
   }
 }
 
 pub fn encode_native_fields_pair(
-  encode_left: fn(a) -> NativeMembers,
-  encode_right: fn(b) -> NativeMembers,
+  encode_left: fn(a) -> Result(NativeMembers, EncodeError),
+  encode_right: fn(b) -> Result(NativeMembers, EncodeError),
   item: #(a, b),
-) -> NativeMembers {
-  list.append(encode_left(item.0), encode_right(item.1))
+) -> Result(NativeMembers, EncodeError) {
+  use left <- result.try(encode_left(item.0))
+  use right <- result.map(encode_right(item.1))
+  list.append(left, right)
 }
 
 pub fn encode_native_object(
-  encode_fields: fn(a) -> NativeMembers,
+  encode_fields: fn(a) -> Result(NativeMembers, EncodeError),
   item: a,
-) -> json.Json {
-  json.object(encode_fields(item))
+) -> Result(json.Json, EncodeError) {
+  encode_fields(item) |> result.map(json.object)
 }
 
 // Strict decoder helpers consume evidence admitted by the shared parser.
@@ -501,17 +547,6 @@ pub fn decode_strict_integer_between(
       decode_bounded_integer(minimum, maximum, item)
     }
   }
-}
-
-/// `decode_refined` over the strict parser's evidence.
-pub fn decode_strict_refined(
-  decode_inner: fn(native.Raw) -> Result(a, DecodeError),
-  refine: fn(a) -> Result(b, String),
-  raw: native.Raw,
-) -> Result(b, DecodeError) {
-  use inner <- result.try(decode_inner(raw))
-  refine(inner)
-  |> result.map_error(fn(message) { DecodeError([], codec.Custom(message)) })
 }
 
 pub fn decode_strict_bool(raw: native.Raw) -> Result(Bool, DecodeError) {

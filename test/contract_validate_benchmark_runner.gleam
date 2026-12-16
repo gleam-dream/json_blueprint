@@ -4,7 +4,6 @@
 //// `gleam run -m contract_validate_benchmark_runner --target erlang|javascript`.
 //// Each row prints the median and range of five timed runs.
 
-import enum_support
 import gleam/int
 import gleam/io
 import gleam/list
@@ -140,7 +139,7 @@ pub fn main() -> Nil {
   observe("20,000 two-field records", 5, validating(people, crowd))
   let assert Ok(small) =
     contract.from_codec(
-      codec.list(enum_support.string_enum([#("a", 1), #("b", 2), #("c", 3)])),
+      codec.list(codec.string_enum([#("a", 1), #("b", 2), #("c", 3)])),
     )
   observe(
     "20,000 strings against an enum of 3 labels",

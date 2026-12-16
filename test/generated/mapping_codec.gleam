@@ -8,60 +8,38 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "FA28827DE516AA784E01CC505B89D40CB9B11FAA"
+  "4561BAF3049392CF3A8BD09D1A79A94647CC2CE4"
 
 const mapping_schema_value: schema_tree.Tree =
   schema_tree.IntegerRangeSchema(1, 10)
 
-fn mapping_compiled_inner_inner_encode(item: Int) -> value.Value {
-  generated.encode_integer_between(
-    1,
-    10,
-    generated_mapping_fixtures.bounded_to(item),
-  )
-}
-
-fn mapping_compiled_inner_inner_range_decode(
-  raw: value.Value,
-) -> Result(Int, codec.DecodeError) {
-  generated.decode_integer_between(1, 10, raw)
+fn mapping_compiled_inner_inner_encode(
+  item: Int,
+) -> Result(value.Value, codec.EncodeError) {
+  generated.encode_integer_between(1, 10, item)
 }
 
 fn mapping_compiled_inner_inner_decode(
   raw: value.Value,
 ) -> Result(Int, codec.DecodeError) {
-  generated.decode_refined(
-    mapping_compiled_inner_inner_range_decode,
-    generated_mapping_fixtures.bounded_from,
-    raw,
-  )
+  generated.decode_integer_between(1, 10, raw)
 }
 
-fn mapping_compiled_inner_inner_native_encode(item: Int) -> json.Json {
-  generated.encode_native_integer_between(
-    1,
-    10,
-    generated_mapping_fixtures.bounded_to(item),
-  )
-}
-
-fn mapping_compiled_inner_inner_range_strict_decode(
-  raw: native.Raw,
-) -> Result(Int, codec.DecodeError) {
-  generated.decode_strict_integer_between(1, 10, raw)
+fn mapping_compiled_inner_inner_native_encode(
+  item: Int,
+) -> Result(json.Json, codec.EncodeError) {
+  generated.encode_native_integer_between(1, 10, item)
 }
 
 fn mapping_compiled_inner_inner_strict_decode(
   raw: native.Raw,
 ) -> Result(Int, codec.DecodeError) {
-  generated.decode_strict_refined(
-    mapping_compiled_inner_inner_range_strict_decode,
-    generated_mapping_fixtures.bounded_from,
-    raw,
-  )
+  generated.decode_strict_integer_between(1, 10, raw)
 }
 
-fn mapping_compiled_inner_encode(item: Int) -> value.Value {
+fn mapping_compiled_inner_encode(
+  item: Int,
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_mapped(
     mapping_compiled_inner_inner_encode,
     generated_mapping_fixtures.inner_to,
@@ -79,7 +57,9 @@ fn mapping_compiled_inner_decode(
   )
 }
 
-fn mapping_compiled_inner_native_encode(item: Int) -> json.Json {
+fn mapping_compiled_inner_native_encode(
+  item: Int,
+) -> Result(json.Json, codec.EncodeError) {
   mapping_compiled_inner_inner_native_encode(
     generated_mapping_fixtures.inner_to(item),
   )
@@ -94,7 +74,9 @@ fn mapping_compiled_inner_strict_decode(
   }
 }
 
-fn mapping_compiled_encode(item: Int) -> value.Value {
+fn mapping_compiled_encode(
+  item: Int,
+) -> Result(value.Value, codec.EncodeError) {
   generated.encode_mapped(
     mapping_compiled_inner_encode,
     generated_mapping_fixtures.outer_to,
@@ -110,7 +92,9 @@ fn mapping_compiled_decode(raw: value.Value) -> Result(Int, codec.DecodeError) {
   )
 }
 
-fn mapping_compiled_native_encode(item: Int) -> json.Json {
+fn mapping_compiled_native_encode(
+  item: Int,
+) -> Result(json.Json, codec.EncodeError) {
   mapping_compiled_inner_native_encode(generated_mapping_fixtures.outer_to(item))
 }
 
@@ -123,7 +107,7 @@ fn mapping_compiled_strict_decode(
   }
 }
 
-pub fn encode_mapping(item: Int) -> value.Value {
+pub fn encode_mapping(item: Int) -> Result(value.Value, codec.EncodeError) {
   mapping_compiled_encode(item)
 }
 
@@ -131,8 +115,11 @@ pub fn decode_mapping(raw: value.Value) -> Result(Int, codec.DecodeError) {
   mapping_compiled_decode(raw)
 }
 
-pub fn encode_mapping_json(item: Int) -> String {
-  json.to_string(mapping_compiled_native_encode(item))
+pub fn encode_mapping_json(item: Int) -> Result(String, codec.EncodeError) {
+  case mapping_compiled_native_encode(item) {
+    Error(error) -> Error(error)
+    Ok(encoded) -> Ok(json.to_string(encoded))
+  }
 }
 
 pub fn decode_mapping_json(source: String) -> Result(Int, codec.DecodeError) {
@@ -152,10 +139,7 @@ pub fn mapping_codec() -> codec.Codec(Int) {
     schema: mapping_schema(),
     placeholder: fn() {
       generated_mapping_fixtures.outer_from(
-        generated_mapping_fixtures.inner_from(generated.refined_placeholder(
-          generated_mapping_fixtures.bounded_from,
-          1,
-        )),
+        generated_mapping_fixtures.inner_from(1),
       )
     },
   )

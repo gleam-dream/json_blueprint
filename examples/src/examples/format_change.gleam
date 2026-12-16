@@ -70,10 +70,11 @@ pub fn demonstrate() -> String {
   // Release 2 reads a release-3 document and writes it back unchanged.
   let assert Ok(read) = codec.decode_json(record_codec(), release_3_document)
   assert read == RecordV2(V2("a", "n"))
-  let written_back = codec.encode_json(record_codec(), read)
+  let assert Ok(written_back) = codec.encode_json(record_codec(), read)
   assert written_back == release_3_document
   // A new value is written in the format release 1 reads.
-  let written_new = codec.encode_json(record_codec(), new_record("b"))
+  let assert Ok(written_new) =
+    codec.encode_json(record_codec(), new_record("b"))
   let assert Ok(V1("b")) = codec.decode_json(v1_codec(), written_new)
   // The published schema accepts both formats.
   let assert Ok(schema) = codec.schema_json(record_codec())
