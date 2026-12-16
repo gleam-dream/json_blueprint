@@ -623,8 +623,10 @@ fn leaf_cases() -> List(String) {
     }),
     // The reason differs by target (24 digits, or the JavaScript safe range).
     case_line("int too long", fn() {
-      let _ = codec.encode_json(codec.int(), too_long())
-      "ok"
+      case panic_message(fn() { codec.encode_json(codec.int(), too_long()) }) {
+        Ok(_) -> "ok"
+        Error(_) -> "refused"
+      }
     }),
     case_line("float out of range", fn() {
       decoded(codec.decode_json(codec.float(), "1e400"), float.to_string)

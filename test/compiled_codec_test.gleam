@@ -21,6 +21,10 @@ import vanilla_order
 
 const max_safe_integer = 9_007_199_254_740_991
 
+@external(erlang, "codec_test_ffi", "panic_message")
+@external(javascript, "./codec_test_ffi.mjs", "panic_message")
+fn panic_message(run: fn() -> a) -> Result(String, Nil)
+
 const one_mebibyte = 1_048_576
 
 // --- custom codecs ------------------------------------------------------------
@@ -67,8 +71,12 @@ pub fn generated_integer_digit_boundary_matches_runtime_test() {
     codec.encode_json(runtime, order) |> should.equal(text)
     order_codec.decode_order_json(text) |> should.equal(Ok(order))
   })
-  // Past the decoding bound both encoders still write the integer exactly,
-  // and both decoders refuse it.
+  // Past the decoding bound both decoders refuse the integer, so both
+  // encoders refuse to write it.
+  let written =
+    order_codec.encode_order_json(
+      materialize_fixtures.Order(..sample_order(), items: [#("item", largest)]),
+    )
   list.each(
     [
       #(largest + 1, "1000000000000000000000000"),
@@ -78,12 +86,13 @@ pub fn generated_integer_digit_boundary_matches_runtime_test() {
       let #(count, digits) = case_
       let order =
         materialize_fixtures.Order(..sample_order(), items: [#("item", count)])
-      let encoded = codec.encode(runtime, order)
-      order_codec.encode_order(order) |> should.equal(encoded)
-      codec.encode(order_codec.order_codec(), order) |> should.equal(encoded)
-      let text = order_codec.encode_order_json(order)
-      codec.encode_json(runtime, order) |> should.equal(text)
-      string.contains(text, "," <> digits <> "]") |> should.be_true
+      let assert Ok(_) = panic_message(fn() { codec.encode(runtime, order) })
+      let assert Ok(_) = panic_message(fn() { order_codec.encode_order(order) })
+      let assert Ok(_) =
+        panic_message(fn() { order_codec.encode_order_json(order) })
+      let assert Ok(_) =
+        panic_message(fn() { codec.encode_json(runtime, order) })
+      let text = string.replace(written, "999999999999999999999999", digits)
       let expected =
         DecodeError(
           [Field("items_\"list\""), Index(0), Index(1)],
@@ -188,21 +197,31 @@ pub fn generated_nested_codec_matches_runtime_errors_test() {
   |> should.equal(codec.decode(runtime, invalid_enum))
 
   // The fixture's identifier is a plain `Int` whose refinement is the
-  // identity, so it owns no range: encoding writes it, decoding refuses it.
+  // identity, so it owns no range. Decoding refuses a value outside it, so
+  // every encoder refuses to write one, naming the range.
   let outside_range = materialize_fixtures.Order(..order, order_id: 1_000_000)
-  codec.decode(runtime, codec.encode(runtime, outside_range))
-  |> should.equal(
-    Error(DecodeError(
-      [Field("order_id")],
-      codec.IntegerOutsideRange(1, 999_999),
-    )),
+  list.each(
+    [
+      fn() { codec.encode(runtime, outside_range) },
+      fn() { codec.encode(generated, outside_range) },
+      fn() { order_codec.encode_order(outside_range) },
+    ],
+    fn(run) {
+      let assert Ok(message) = panic_message(run)
+      string.contains(message, "integer_between(1, 999999)")
+      |> should.be_true
+    },
   )
-  order_codec.encode_order(outside_range)
-  |> should.equal(codec.encode(runtime, outside_range))
-  codec.encode(generated, outside_range)
-  |> should.equal(codec.encode(runtime, outside_range))
-  order_codec.encode_order_json(outside_range)
-  |> should.equal(codec.encode_json(runtime, outside_range))
+  list.each(
+    [
+      fn() { codec.encode_json(runtime, outside_range) },
+      fn() { order_codec.encode_order_json(outside_range) },
+    ],
+    fn(run) {
+      let assert Ok(message) = panic_message(run)
+      string.contains(message, "cannot write 1000000") |> should.be_true
+    },
+  )
 }
 
 pub fn generated_codec_reports_every_decode_reason_like_runtime_test() {
@@ -461,14 +480,26 @@ pub fn generated_int_accepts_exact_json_integer_forms_test() {
 /// and `Value` encoders write it the same way, on both targets.
 pub fn native_integer_encoding_matches_the_value_encoder_test() {
   let unsafe = max_safe_integer + 1
-  json.to_string(generated.encode_native_int(unsafe))
-  |> should.equal(codec.encode_json(codec.int(), unsafe))
-  json.to_string(
-    generated.encode_native_list(generated.encode_native_int, [
-      unsafe,
-    ]),
-  )
-  |> should.equal(codec.encode_json(codec.list(codec.int()), [unsafe]))
+  case number.from_int(unsafe) {
+    Ok(_) -> {
+      json.to_string(generated.encode_native_int(unsafe))
+      |> should.equal(codec.encode_json(codec.int(), unsafe))
+      json.to_string(
+        generated.encode_native_list(generated.encode_native_int, [
+          unsafe,
+        ]),
+      )
+      |> should.equal(codec.encode_json(codec.list(codec.int()), [unsafe]))
+    }
+    // JavaScript: both refuse to write what int() refuses to read.
+    Error(_) -> {
+      let assert Ok(_) =
+        panic_message(fn() { generated.encode_native_int(unsafe) })
+      let assert Ok(_) =
+        panic_message(fn() { codec.encode_json(codec.int(), unsafe) })
+      Nil
+    }
+  }
 }
 
 pub fn generated_int_decoder_rejects_integers_outside_its_range_test() {
@@ -493,9 +524,25 @@ pub fn generated_native_nested_integer_encoding_matches_runtime_test() {
       True,
       materialize_fixtures.Pending,
     )
-  order_codec.encode_order_json(item)
-  |> should.equal(codec.encode_json(runtime, item))
-  order_codec.encode_order(item) |> should.equal(codec.encode(runtime, item))
+  case number.from_int(unsafe) {
+    // Erlang: an ordinary integer, written the same by both.
+    Ok(_) -> {
+      order_codec.encode_order_json(item)
+      |> should.equal(codec.encode_json(runtime, item))
+      order_codec.encode_order(item)
+      |> should.equal(codec.encode(runtime, item))
+    }
+    // JavaScript: unsafe, which int() refuses to read, so both panic.
+    Error(_) -> {
+      let assert Ok(_) =
+        panic_message(fn() { order_codec.encode_order_json(item) })
+      let assert Ok(_) =
+        panic_message(fn() { codec.encode_json(runtime, item) })
+      let assert Ok(_) = panic_message(fn() { order_codec.encode_order(item) })
+      let assert Ok(_) = panic_message(fn() { codec.encode(runtime, item) })
+      Nil
+    }
+  }
 }
 
 @target(erlang)
@@ -505,7 +552,8 @@ pub fn generated_integer_range_projection_follows_wide_bounds_test() {
   let c = range_support.integer_between(-maximum, maximum)
   list.each([-maximum, maximum], fn(item) {
     let raw = codec.encode(c, item)
-    generated.encode_int(item) |> should.equal(raw)
+    generated.encode_integer_between(-maximum, maximum, item)
+    |> should.equal(raw)
     generated.decode_integer_between(-maximum, maximum, raw)
     |> should.equal(Ok(item))
   })
@@ -525,9 +573,10 @@ pub fn native_integer_between_projects_integers_of_its_bounds_test() {
   generated.decode_integer_between(0, maximum, raw)
   |> should.equal(Ok(large))
 
-  generated.encode_int(large)
+  generated.encode_integer_between(0, maximum, large)
   |> should.equal(codec.encode(range_support.integer_between(0, maximum), large))
-  json.to_string(generated.encode_native_int(large)) |> should.equal(text)
+  json.to_string(generated.encode_native_integer_between(0, maximum, large))
+  |> should.equal(text)
 
   // Beyond the bounds, both report the range rather than the digit count.
   let beyond = "10000000000000000000000000000000000000000"
@@ -631,7 +680,7 @@ pub fn codec_generation_is_deterministic_test() {
   contains("import materialize_fixtures") |> should.be_true
   contains("import json/blueprint/internal/generated") |> should.be_true
   contains(
-    "generated.encode_native_int(materialize_fixtures.order_id_to(item))",
+    "generated.encode_native_integer_between(1, 999_999, materialize_fixtures.order_id_to(item))",
   )
   |> should.be_true
   contains("generated.decode_integer_between(1, 999_999, raw)")

@@ -110,20 +110,13 @@ pub fn int_codec_digit_boundary_is_symmetric_test() {
     let text = codec.encode_json(c, item)
     codec.decode_json(c, text) |> should.equal(Ok(item))
   })
-  // The 24-digit bound belongs to decoding: a longer integer encodes.
-  list.each(
-    [
-      #(largest + 1, "1000000000000000000000000"),
-      #(-largest - 1, "-1000000000000000000000000"),
-    ],
-    fn(case_) {
-      let #(item, digits) = case_
-      codec.encode(c, item) |> should.equal(value.Number(int_num(item)))
-      codec.encode_json(c, item) |> should.equal(digits)
-      codec.decode(c, value.Number(int_num(item)))
-      |> should.equal(fail([], codec.ExpectedInt))
-    },
-  )
+  // Past 24 digits int() refuses to read, so it refuses to write: a panic.
+  list.each([largest + 1, -largest - 1], fn(item) {
+    let assert Ok(_) = panic_message(fn() { codec.encode(c, item) })
+    let assert Ok(_) = panic_message(fn() { codec.encode_json(c, item) })
+    codec.decode(c, value.Number(int_num(item)))
+    |> should.equal(fail([], codec.ExpectedInt))
+  })
 }
 
 @target(javascript)
@@ -136,19 +129,11 @@ pub fn int_codec_safe_integer_boundary_is_symmetric_test() {
     let text = codec.encode_json(c, item)
     codec.decode_json(c, text) |> should.equal(Ok(item))
   })
-  // Past the safe range an Int is a double: it encodes as that double, and
-  // decoding refuses it as an integer.
-  list.each(
-    [
-      #(largest + 1, 9_007_199_254_740_992.0),
-      #(-largest - 1, -9_007_199_254_740_992.0),
-    ],
-    fn(case_) {
-      let text = codec.encode_json(c, case_.0)
-      codec.decode_json(codec.float(), text) |> should.equal(Ok(case_.1))
-      codec.decode_json(c, text) |> should.equal(fail([], codec.ExpectedInt))
-    },
-  )
+  // Past the safe range int() refuses to read, so it refuses to write.
+  list.each([largest + 1, -largest - 1], fn(item) {
+    let assert Ok(_) = panic_message(fn() { codec.encode(c, item) })
+    let assert Ok(_) = panic_message(fn() { codec.encode_json(c, item) })
+  })
   list.each(["9007199254740992", "-9007199254740992"], fn(text) {
     codec.decode_json(c, text) |> should.equal(fail([], codec.ExpectedInt))
   })

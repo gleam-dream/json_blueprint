@@ -12,8 +12,9 @@
 //// it on every conversion.
 ////
 //// Here a value is its own label, so the label function is the identity.
-//// The type is a plain `String` and owns no membership: encoding writes any
-//// id it is given, and only decoding refuses one outside the offered set.
+//// The type is a plain `String` and owns no membership: decoding refuses an
+//// id outside the offered set, and encoding one panics, because the codec
+//// writes only what it reads back.
 ////
 //// Labels from data can repeat, so check the codec once where the data
 //// arrives; `codec.check` returns the problem instead of panicking later.

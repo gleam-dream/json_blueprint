@@ -9,7 +9,7 @@ import json/blueprint/value
 import materialize_fixtures
 
 pub const generated_fingerprint: String =
-  "AEF4A335BBBA0136DA04287C6FFA26E1E9FB3013"
+  "510D645C7C12183405186EE45315D11EA3E85073"
 
 const order_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
@@ -61,7 +61,11 @@ const order_compiled_inner_property_names: List(String) = [
 fn order_compiled_inner_properties_left_left_left_left_value_encode(
   item: Int,
 ) -> value.Value {
-  generated.encode_int(materialize_fixtures.order_id_to(item))
+  generated.encode_integer_between(
+    1,
+    999_999,
+    materialize_fixtures.order_id_to(item),
+  )
 }
 
 fn order_compiled_inner_properties_left_left_left_left_value_range_decode(
@@ -83,7 +87,11 @@ fn order_compiled_inner_properties_left_left_left_left_value_decode(
 fn order_compiled_inner_properties_left_left_left_left_value_native_encode(
   item: Int,
 ) -> json.Json {
-  generated.encode_native_int(materialize_fixtures.order_id_to(item))
+  generated.encode_native_integer_between(
+    1,
+    999_999,
+    materialize_fixtures.order_id_to(item),
+  )
 }
 
 fn order_compiled_inner_properties_left_left_left_left_value_range_strict_decode(

@@ -69,7 +69,8 @@ pub fn mapping_decode_callback_parity_test() {
 }
 
 pub fn mapping_encode_callback_parity_test() {
-  list.each([5, 11], fn(item) {
+  // Values in the definition's range; one outside it panics on every path.
+  list.each([5, 10], fn(item) {
     let expected_text = observe(fn() { codec.encode_json(runtime(), item) })
     observe(fn() { codec.encode_json(mapping_codec.mapping_codec(), item) })
     |> should.equal(expected_text)

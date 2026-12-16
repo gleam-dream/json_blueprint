@@ -95,6 +95,11 @@
 //// Only `to_json` can fail, with `UnrepresentableNumber`, for a number that
 //// `gleam/json` cannot write exactly.
 ////
+//// A codec writes only what it reads back. A value outside a codec's own
+//// invariant, such as an `encode` result outside `integer_between`'s range
+//// or a label `string_enum` does not list, is a defect in the program, and
+//// encoding it panics with a message naming the codec and the value.
+////
 //// `DecodeError` is a `{path, reason}` record, rendered by
 //// `describe_decode_error`: the library owns the path, and a `Custom` reason
 //// renders the caller's message. `Reason` may gain variants in minor
@@ -806,15 +811,10 @@ fn string_placeholder() -> String {
 /// Decoding accepts any exact integer spelling, such as `12`, `12.0` or
 /// `1.2e1`, of at most 24 digits. A longer integer, a fraction, or on
 /// JavaScript an integer outside ±9,007,199,254,740,991 fails with
-/// `ExpectedInt`; use `number()` for larger values. These bounds belong to
-/// decoding only: encoding writes every `Int` exactly, so an `Int` longer
-/// than 24 digits encodes to JSON that `int()` will not decode.
-///
-/// On JavaScript an `Int` is a double. One outside the safe range is written
-/// as JavaScript writes that double, the shortest decimal that reads back as
-/// it, such as `1.1805916207174113e21` for `2` to the power `70`.
-/// Arithmetic that overflows a double gives `Infinity` or `NaN` there, where
-/// Erlang raises; JSON has no such number, so encoding one panics.
+/// `ExpectedInt`; use `number()` for larger values. Encoding writes an `Int`
+/// exactly, and only one `int()` reads back: encoding an `Int` longer than 24
+/// digits, or on JavaScript one outside the safe range, panics, because the
+/// program holds a value this codec cannot carry.
 pub fn int() -> Codec(Int) {
   leaf(int_ops)
 }
@@ -854,16 +854,77 @@ fn encode_int(item: Int) -> Value {
   value.Number(int_number(item))
 }
 
-/// The number an `Int` encodes as: exact, except on JavaScript outside the
-/// safe range, where it is the shortest decimal of the double. Generated
-/// codecs share it.
+/// The number an `Int` encodes as, exactly. `int()` reads at most 24 digits
+/// and, on JavaScript, only safe integers, so an `Int` outside that domain
+/// would be written as text `int()` cannot read: a defect that panics.
+/// Generated codecs share it.
 @internal
 pub fn int_number(item: Int) -> Number {
   case number.from_int(item) {
-    Ok(parsed) -> parsed
-    // Only on JavaScript, where an Int is a double: write it as a double.
-    Error(_) -> float_number(int.to_float(item))
+    Ok(parsed) ->
+      // Below 10^15 the digit count needs no rendering.
+      case item > -small_int && item < small_int || digit_count(item) <= 24 {
+        True -> parsed
+        False ->
+          unreadable_panic(
+            "int()",
+            int.to_string(item),
+            "it is longer than 24 digits, the most int() reads; use number() "
+              <> "for larger integers",
+          )
+      }
+    Error(_) ->
+      unreadable_panic(
+        "int()",
+        int.to_string(item),
+        "on JavaScript it is outside the safe integer range, which int() "
+          <> "refuses to read because it cannot hold the value exactly",
+      )
   }
+}
+
+const small_int = 1_000_000_000_000_000
+
+/// A value outside the codec's own invariant: writing it would make JSON
+/// the same codec refuses to read, so the program has a defect.
+@internal
+pub fn unreadable_panic(codec_name: String, written: String, why: String) -> a {
+  panic as {
+    "json_blueprint: "
+    <> codec_name
+    <> " cannot write "
+    <> written
+    <> ": "
+    <> why
+    <> ". A codec writes only what it reads back"
+  }
+}
+
+/// An `Int` inside a range whose bounds are safe integers: exact on every
+/// target, and as many digits as the range reads.
+@internal
+pub fn range_int_number(item: Int) -> Number {
+  let assert Ok(exact) = number.from_int(item)
+    as "json_blueprint: an integer inside safe bounds is safe"
+  exact
+}
+
+@internal
+pub fn integer_range_name(minimum: Int, maximum: Int) -> String {
+  "integer_between("
+  <> int.to_string(minimum)
+  <> ", "
+  <> int.to_string(maximum)
+  <> ")"
+}
+
+@internal
+pub fn integer_outside_panic(minimum: Int, maximum: Int, written: Int) -> a {
+  unreadable_panic(
+    integer_range_name(minimum, maximum),
+    int.to_string(written),
+    "its encode function returned a value outside the range",
+  )
 }
 
 /// The shortest decimal that reads back as the float. Only JavaScript can
@@ -1159,7 +1220,8 @@ fn value_placeholder() -> Value {
 ///
 /// Decoding checks the range, failing with `IntegerOutsideRange`, then calls
 /// `decode`, your type's checked constructor; its `Error(message)` fails
-/// with `Custom(message)`. Encoding writes what `encode` returns.
+/// with `Custom(message)`. Encoding writes what `encode` returns, and panics
+/// if that is outside the range, which this codec would refuse to read.
 ///
 /// Reversed bounds and, on JavaScript, a bound outside the safe range are
 /// definition mistakes. So is a `decode` that refuses a bound or an `encode`
@@ -1167,8 +1229,8 @@ fn value_placeholder() -> Value {
 /// placeholder is `decode(minimum)`.
 ///
 /// `decode: Ok` with `encode: fn(n) { n }` keeps a plain `Int`, which owns no
-/// range: encoding then writes any `Int` it is given, in range or not, and
-/// the bounds hold only for decoding.
+/// range: the type then lets the program hold a value outside it, and
+/// encoding that value panics. A type that owns the range rules it out.
 pub fn integer_between(
   minimum: Int,
   maximum: Int,
@@ -1206,7 +1268,11 @@ pub fn integer_between(
       text_encode: None,
       encode: fn(item) {
         ensure(defect)
-        encode_int(to(item))
+        let written = to(item)
+        case written >= minimum && written <= maximum {
+          True -> value.Number(range_int_number(written))
+          False -> integer_outside_panic(minimum, maximum, written)
+        }
       },
       decode: fn(raw) {
         ensure(defect)
@@ -1285,7 +1351,7 @@ fn within(item: Number, lower: Number, upper: Number) -> Bool {
 /// in the schema, as a type of yours that owns the range, as for
 /// `integer_between`. Decoding checks the range, failing with
 /// `NumberOutsideRange`, then calls `decode`; encoding writes what `encode`
-/// returns. Reversed bounds, a `decode` that refuses a bound and an `encode`
+/// returns, and panics if that is outside the range. Reversed bounds, a `decode` that refuses a bound and an `encode`
 /// that does not give that bound back are definition mistakes. The
 /// placeholder is `decode(minimum)`.
 pub fn number_between(
@@ -1309,7 +1375,20 @@ pub fn number_between(
       text_encode: None,
       encode: fn(item) {
         ensure(defect)
-        value.Number(to(item))
+        let written = to(item)
+        case within(written, minimum, maximum) {
+          True -> value.Number(written)
+          False ->
+            unreadable_panic(
+              "number_between("
+                <> number.to_string(minimum)
+                <> ", "
+                <> number.to_string(maximum)
+                <> ")",
+              number.to_string(written),
+              "its encode function returned a value outside the range",
+            )
+        }
       },
       decode: fn(raw) {
         ensure(defect)
@@ -1382,10 +1461,10 @@ fn refused_number_bound(
 /// An empty list, a repeated label, two labels with the same value, and a
 /// listed value whose `label` differs from the label it is listed under are
 /// definition mistakes. A value of the type missing from the list cannot be
-/// seen here: `label` still writes its label, which the codec will not
-/// decode, so list every value. For labels known only at run time over a
-/// type such as `String`, the type does not limit values to the list, and
-/// encoding writes the label of whatever value it is given.
+/// seen here, so list every value: encoding it panics, because its label is
+/// not listed or reads back as another value. For labels known only at run
+/// time over a type such as `String`, the type does not limit values to the
+/// list, and encoding a value outside it panics.
 pub fn string_enum(
   variants: List(#(String, a)),
   label: fn(a) -> String,
@@ -1404,7 +1483,29 @@ pub fn string_enum(
       text_encode: None,
       encode: fn(item) {
         ensure(defect)
-        value.String(label(item))
+        let written = label(item)
+        // The label must read back as this very value. The scan is the one
+        // decoding makes; a set kept beside the list would hold every label
+        // twice in a copy (ADR 0018).
+        case list.key_find(variants, written) {
+          Ok(read) if read == item -> value.String(written)
+          Ok(read) ->
+            unreadable_panic(
+              "string_enum",
+              string.inspect(written) <> " for " <> string.inspect(item),
+              "that label reads back as " <> string.inspect(read),
+            )
+          Error(Nil) ->
+            unreadable_panic(
+              "string_enum",
+              string.inspect(written) <> " for " <> string.inspect(item),
+              "it is not one of its labels "
+                <> string.join(
+                list.map(variants, fn(variant) { string.inspect(variant.0) }),
+                ", ",
+              ),
+            )
+        }
       },
       decode: fn(raw) {
         ensure(defect)

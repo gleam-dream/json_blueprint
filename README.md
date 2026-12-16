@@ -6,7 +6,8 @@
 >
 > - Encoding is total: `codec.encode` returns a `Value` and
 >   `codec.encode_json` a `String`, and `EncodeError` is removed. Only
->   `codec.to_json` can fail, with `UnrepresentableNumber`.
+>   `codec.to_json` can fail, with `UnrepresentableNumber`. A codec writes
+>   only what it reads back: a value outside its own range or labels panics.
 > - `integer_between` and `number_between` map to a type of yours that owns
 >   the range, and `string_enum` takes a label function.
 > - `try_map` and `custom` take total encode functions.
@@ -264,11 +265,10 @@ and numbers, string enums, tagged unions, and any JSON value. It refuses other
 schema forms instead of silently dropping constraints; this is not general
 JSON Schema validation. See the [oracle and its limits](https://github.com/gleam-dream/json_blueprint/blob/main/docs/ORACLE.md).
 
-`codec.int()` decodes at most 24 digits and, on JavaScript, only integers
-within the safe range; it encodes any `Int` exactly. On JavaScript an `Int`
-is a double: one past the safe range is written as that double, and an
-`Infinity` or `NaN` from overflowing arithmetic panics when encoded. Use
-`codec.number()` for larger exact values. `codec.to_json` is the one encoding
+`codec.int()` reads and writes integers of at most 24 digits and, on
+JavaScript, only integers within the safe range; encoding an `Int` outside
+that domain panics, as does an `Infinity` or `NaN` from overflowing
+JavaScript arithmetic. Use `codec.number()` for larger exact values. `codec.to_json` is the one encoding
 operation that can fail: a number with no exact `gleam/json` form returns
 `UnrepresentableNumber` with its path.
 `codec.decoder` inherits the parser's precision, duplicate-key, and resource

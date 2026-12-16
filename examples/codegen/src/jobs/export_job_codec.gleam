@@ -9,7 +9,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "8F09CBC6E86326E1D69BBB5B7C9E9CFDD3AE2519"
+  "A5F5D736E122F37D80257FEE1966E92CFF451190"
 
 const export_job_schema_value: schema_tree.Tree =
   schema_tree.DescribedSchema(
@@ -242,7 +242,7 @@ fn export_job_compiled_inner_properties_left_left_left_strict_decode(
 fn export_job_compiled_inner_properties_left_left_right_value_encode(
   item: export_job.Attempt,
 ) -> value.Value {
-  generated.encode_int(export_job.attempt_count(item))
+  generated.encode_integer_between(1, 10, export_job.attempt_count(item))
 }
 
 fn export_job_compiled_inner_properties_left_left_right_value_range_decode(
@@ -264,7 +264,7 @@ fn export_job_compiled_inner_properties_left_left_right_value_decode(
 fn export_job_compiled_inner_properties_left_left_right_value_native_encode(
   item: export_job.Attempt,
 ) -> json.Json {
-  generated.encode_native_int(export_job.attempt_count(item))
+  generated.encode_native_integer_between(1, 10, export_job.attempt_count(item))
 }
 
 fn export_job_compiled_inner_properties_left_left_right_value_range_strict_decode(

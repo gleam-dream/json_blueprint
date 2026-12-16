@@ -354,7 +354,7 @@ pub fn bool() -> Definition(Bool) {
 /// An integer from `min` to `max` inclusive, as `output_type`, a type of
 /// yours that owns the range, like `codec.integer_between`: decoding checks
 /// the range and then calls the refinement's `decode`, and encoding writes
-/// what its `encode` returns. Reversed bounds, and a refinement that refuses
+/// what its `encode` returns, panicking outside the range. Reversed bounds, and a refinement that refuses
 /// a bound or does not give it back, are definition mistakes that `compile`
 /// reports.
 pub fn integer_between(
@@ -391,7 +391,9 @@ pub fn integer_between(
               <> "_encode(item: "
               <> output_type
               <> ") -> value.Value {\n"
-              <> "  generated.encode_int("
+              <> "  generated.encode_integer_between("
+              <> bounds
+              <> ", "
               <> to_expr
               <> "(item))\n}",
             "fn "
@@ -415,7 +417,9 @@ pub fn integer_between(
               <> "_native_encode(item: "
               <> output_type
               <> ") -> json.Json {\n"
-              <> "  generated.encode_native_int("
+              <> "  generated.encode_native_integer_between("
+              <> bounds
+              <> ", "
               <> to_expr
               <> "(item))\n}",
             emit_decoder(

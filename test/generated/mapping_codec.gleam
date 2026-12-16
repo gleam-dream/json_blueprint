@@ -8,13 +8,17 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "5B21A68048F4278F9BEC4E2A3FAE5B9D153FACE9"
+  "FA28827DE516AA784E01CC505B89D40CB9B11FAA"
 
 const mapping_schema_value: schema_tree.Tree =
   schema_tree.IntegerRangeSchema(1, 10)
 
 fn mapping_compiled_inner_inner_encode(item: Int) -> value.Value {
-  generated.encode_int(generated_mapping_fixtures.bounded_to(item))
+  generated.encode_integer_between(
+    1,
+    10,
+    generated_mapping_fixtures.bounded_to(item),
+  )
 }
 
 fn mapping_compiled_inner_inner_range_decode(
@@ -34,7 +38,11 @@ fn mapping_compiled_inner_inner_decode(
 }
 
 fn mapping_compiled_inner_inner_native_encode(item: Int) -> json.Json {
-  generated.encode_native_int(generated_mapping_fixtures.bounded_to(item))
+  generated.encode_native_integer_between(
+    1,
+    10,
+    generated_mapping_fixtures.bounded_to(item),
+  )
 }
 
 fn mapping_compiled_inner_inner_range_strict_decode(

@@ -91,9 +91,19 @@ pub fn decode_string(raw: Value) -> Result(String, DecodeError) {
   }
 }
 
-/// Every `Int` encodes exactly, as `codec.int()` encodes it.
+/// An `Int` encodes exactly, as `codec.int()` encodes it, and panics where
+/// `codec.int()` would refuse to read it back.
 pub fn encode_int(item: Int) -> Value {
   value.Number(codec.int_number(item))
+}
+
+/// A range's reader result, written as `codec.integer_between` writes it:
+/// a value outside the range panics, because the codec refuses to read it.
+pub fn encode_integer_between(minimum: Int, maximum: Int, item: Int) -> Value {
+  case item >= minimum && item <= maximum {
+    True -> value.Number(codec.range_int_number(item))
+    False -> codec.integer_outside_panic(minimum, maximum, item)
+  }
 }
 
 fn digit_count(item: Int) -> Int {
@@ -358,19 +368,22 @@ pub fn decode_mapped(
 
 // --- gleam/json ----------------------------------------------------------------
 
-/// Every `Int` encodes as `codec.int()` encodes it: on JavaScript, one
-/// outside the safe range is written as the double it is.
+/// An `Int` encodes as `codec.int()` encodes it, and panics where
+/// `codec.int()` would refuse to read it back.
 pub fn encode_native_int(item: Int) -> json.Json {
-  case number.from_int(item) {
-    Ok(_) -> json.int(item)
-    Error(_) -> encode_native_float(int.to_float(item))
-  }
+  let _ = codec.int_number(item)
+  json.int(item)
 }
 
-fn encode_native_float(item: Float) -> json.Json {
-  case number.from_float(item) {
-    Ok(_) -> json.float(item)
-    Error(_) -> codec.non_finite_panic()
+/// As `encode_integer_between`, for the `gleam/json` encoder.
+pub fn encode_native_integer_between(
+  minimum: Int,
+  maximum: Int,
+  item: Int,
+) -> json.Json {
+  case item >= minimum && item <= maximum {
+    True -> json.int(item)
+    False -> codec.integer_outside_panic(minimum, maximum, item)
   }
 }
 

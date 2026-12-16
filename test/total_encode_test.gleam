@@ -11,8 +11,10 @@ import gleam/string
 import json/blueprint/codec
 import json/blueprint/codegen
 import json/blueprint/contract
+import json/blueprint/internal/generated
 import json/blueprint/number
 import json/blueprint/value
+import range_support
 
 @external(erlang, "codec_test_ffi", "panic_message")
 @external(javascript, "./codec_test_ffi.mjs", "panic_message")
@@ -30,39 +32,60 @@ fn exact(text: String) -> number.Number {
   found
 }
 
-// --- int(): the digit and safe-range limits bound decoding only -------------
+// --- int(): it writes exactly the integers it reads ----------------------------
 
-pub fn int_writes_an_integer_longer_than_24_digits_test() {
-  // 3.x: Error(EncodeError([], ExpectedInt)).
+pub fn int_writes_and_reads_24_digits_test() {
+  let largest = codec.decode_json(codec.int(), "999999999999999999999999")
+  case largest {
+    // Erlang: 24 digits round-trip.
+    Ok(item) -> {
+      assert codec.encode_json(codec.int(), item) == "999999999999999999999999"
+    }
+    // JavaScript: the same text is past the safe range, refused on read.
+    Error(_) -> Nil
+  }
+  let safe = 9_007_199_254_740_991
+  assert codec.encode_json(codec.int(), safe) == "9007199254740991"
+  assert codec.decode_json(codec.int(), "9007199254740991") == Ok(safe)
+}
+
+pub fn int_refuses_to_write_an_integer_longer_than_24_digits_test() {
+  // 3.x: Error(EncodeError([], ExpectedInt)). int() reads at most 24 digits,
+  // so writing more would make text it cannot read: a defect that panics.
   let big = power(10, 30) + 7
   case number.from_int(big) {
-    // Erlang: written exactly; decoding keeps its 24-digit bound.
     Ok(_) -> {
-      let encoded = codec.encode(codec.int(), big)
-      assert encoded == value.Number(exact(int.to_string(big)))
-      let assert Error(codec.DecodeError([], codec.ExpectedInt)) =
-        codec.decode(codec.int(), encoded)
+      let assert Ok(message) =
+        panic_message(fn() { codec.encode(codec.int(), big) })
+      assert string.contains(message, "int()")
+      assert string.contains(message, int.to_string(big))
+      assert string.contains(message, "24 digits")
+      let assert Ok(_) =
+        panic_message(fn() { codec.encode_json(codec.int(), big) })
       Nil
     }
-    // JavaScript: an Int this large is a double and is written as one.
+    // JavaScript: an Int this large is unsafe; the next test covers it.
     Error(_) -> Nil
   }
 }
 
-pub fn int_writes_an_unsafe_javascript_integer_as_its_double_test() {
-  // 3.x on JavaScript: Error(EncodeError([], UnsafeInteger)).
+pub fn int_refuses_to_write_an_unsafe_javascript_integer_test() {
+  // 3.x on JavaScript: Error(EncodeError([], UnsafeInteger)). int() refuses
+  // to read an unsafe integer, so writing one panics.
   let big = power(2, 70)
-  let text = codec.encode_json(codec.int(), big)
   case number.from_int(big) {
     Ok(_) -> {
-      assert text == "1180591620717411303424"
+      assert codec.encode_json(codec.int(), big) == "1180591620717411303424"
     }
     Error(_) -> {
-      assert text == "1.1805916207174113e21"
+      let assert Ok(message) =
+        panic_message(fn() { codec.encode_json(codec.int(), big) })
+      assert string.contains(message, "int()")
+      assert string.contains(message, "safe integer range")
+      let assert Ok(_) = panic_message(fn() { codec.to_json(codec.int(), big) })
+      Nil
     }
   }
-  // `to_json` writes it too: the double has an exact `gleam/json` form.
-  let assert Ok(_) = codec.to_json(codec.int(), big)
 }
 
 fn on_javascript() -> Bool {
@@ -85,8 +108,6 @@ pub fn a_non_finite_float_panics_on_javascript_test() {
       let assert Ok(message) =
         panic_message(fn() { codec.encode(codec.float(), infinity) })
       assert string.contains(message, "Infinity or NaN")
-      let assert Ok(_) =
-        panic_message(fn() { codec.encode(codec.int(), power(10, 400)) })
       Nil
     }
   }
@@ -186,6 +207,50 @@ pub fn number_between_encodes_the_type_that_owns_the_range_test() {
   assert codec.check(refusing) == Error(codec.RefusedNumberBound(low))
 }
 
+pub fn integer_between_refuses_to_write_outside_its_range_test() {
+  // A plain Int owns no range, so its codec meets values outside it. The
+  // codec refuses to read them, so writing one is a defect that panics.
+  let plain = codec.integer_between(0, 100, decode: Ok, encode: fn(n) { n })
+  assert codec.encode_json(plain, 100) == "100"
+  let assert Ok(message) = panic_message(fn() { codec.encode(plain, 101) })
+  assert string.contains(message, "integer_between(0, 100)")
+  assert string.contains(message, "101")
+  let assert Ok(_) = panic_message(fn() { codec.encode_json(plain, -1) })
+  // A reader that leaves the range past a check of the bounds alone.
+  let assert Ok(ten) = new_percent(10)
+  let doubling =
+    codec.integer_between(0, 100, decode: new_percent, encode: fn(p) {
+      case percent_points(p) {
+        0 | 100 -> percent_points(p)
+        points -> points * 20
+      }
+    })
+  let assert Ok(_) = codec.check(doubling)
+  let assert Ok(message) = panic_message(fn() { codec.encode(doubling, ten) })
+  assert string.contains(message, "200")
+}
+
+pub fn number_between_refuses_to_write_outside_its_range_test() {
+  let low = exact("0.5")
+  let high = exact("1.5")
+  let ratio =
+    codec.number_between(low, high, decode: Ok, encode: fn(item) { item })
+  let assert Ok(message) =
+    panic_message(fn() { codec.encode(ratio, exact("2")) })
+  assert string.contains(
+    message,
+    "number_between("
+      <> number.to_string(low)
+      <> ", "
+      <> number.to_string(high)
+      <> ")",
+  )
+  assert string.contains(message, "cannot write 2:")
+  let assert Ok(_) =
+    panic_message(fn() { codec.encode_json(ratio, exact("0.25")) })
+  Nil
+}
+
 // --- string_enum: a total label function -------------------------------------
 
 pub type Role {
@@ -216,6 +281,52 @@ pub fn string_enum_refuses_a_label_function_that_disagrees_test() {
   assert codec.check(roles) == Error(codec.MismatchedEnumLabel("staff"))
   let assert Ok(message) = panic_message(fn() { codec.encode(roles, Admin) })
   assert string.contains(message, "\"staff\"")
+}
+
+pub type Access {
+  Reader
+  Writer
+  Owner
+}
+
+pub fn string_enum_refuses_to_write_a_label_it_cannot_read_test() {
+  // Owner is missing from the list, but the label function, a `case`, still
+  // labels it. The codec refuses to read "owner", so writing it panics.
+  let access =
+    codec.string_enum([#("reader", Reader), #("writer", Writer)], fn(item) {
+      case item {
+        Reader -> "reader"
+        Writer -> "writer"
+        Owner -> "owner"
+      }
+    })
+  let assert Ok(_) = codec.check(access)
+  assert codec.encode_json(access, Writer) == "\"writer\""
+  let assert Ok(message) = panic_message(fn() { codec.encode(access, Owner) })
+  assert string.contains(message, "string_enum")
+  assert string.contains(message, "\"owner\"")
+  assert string.contains(message, "Owner")
+  // Labels from data over a plain String: one outside the list panics.
+  let ids = codec.string_enum([#("a", "a"), #("b", "b")], fn(id) { id })
+  assert codec.encode_json(ids, "b") == "\"b\""
+  let assert Ok(_) = panic_message(fn() { codec.encode_json(ids, "c") })
+  Nil
+}
+
+pub fn string_enum_refuses_a_label_that_reads_back_as_another_value_test() {
+  // Owner is labelled "writer", which reads back as Writer: the codec would
+  // read a different value than it wrote.
+  let access =
+    codec.string_enum([#("reader", Reader), #("writer", Writer)], fn(item) {
+      case item {
+        Reader -> "reader"
+        Writer | Owner -> "writer"
+      }
+    })
+  let assert Ok(_) = codec.check(access)
+  let assert Ok(message) = panic_message(fn() { codec.encode(access, Owner) })
+  assert string.contains(message, "\"writer\"")
+  assert string.contains(message, "Writer")
 }
 
 // --- nullable: refused where it is defined ------------------------------------
@@ -388,7 +499,29 @@ pub fn generated_integer_between_needs_a_refinement_test() {
     codegen.compile("generated/percent", "percent", definition)
   assert string.contains(
     module.content,
-    "generated.encode_int(total_encode_test.percent_points(item))",
+    "generated.encode_integer_between(0, 100, total_encode_test.percent_points(item))",
+  )
+  assert string.contains(
+    module.content,
+    "generated.encode_native_integer_between(0, 100, total_encode_test.percent_points(item))",
   )
   assert !string.contains(module.content, "EncodeError")
+}
+
+pub fn generated_encoders_refuse_to_write_what_they_cannot_read_test() {
+  let assert Ok(message) =
+    panic_message(fn() { generated.encode_integer_between(0, 100, 101) })
+  assert string.contains(message, "integer_between(0, 100)")
+  let assert Ok(_) =
+    panic_message(fn() { generated.encode_native_integer_between(0, 100, -1) })
+  assert generated.encode_integer_between(0, 100, 100)
+    == codec.encode(codec.int(), 100)
+  let big = power(10, 30) + 7
+  let assert Ok(message) = panic_message(fn() { generated.encode_int(big) })
+  assert string.contains(message, "int()")
+  let assert Ok(_) = panic_message(fn() { generated.encode_native_int(big) })
+  // A plain-Int range definition through the runtime codec panics too.
+  let plain = codegen.runtime(range_support.definition_between(0, 9))
+  let assert Ok(_) = panic_message(fn() { codec.encode(plain, 10) })
+  Nil
 }

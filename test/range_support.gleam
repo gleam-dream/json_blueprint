@@ -1,6 +1,6 @@
 //// Range codecs over a plain `Int` or `Number`, for tests whose subject is
-//// decoding or schemas. A plain type owns no range, so encoding writes any
-//// value; application code maps to a type that owns the range.
+//// decoding or schemas. A plain type owns no range, so encoding a value
+//// outside it panics; application code maps to a type that owns the range.
 
 import json/blueprint/codec.{type Codec}
 import json/blueprint/codegen

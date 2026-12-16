@@ -57,18 +57,27 @@ codec.to_json(numbers, items)
 
 `encode_json` writes such a number; use it when the destination accepts text.
 
-### 3. `int()` writes any `Int`
+### 3. A codec writes only what it reads back
 
-In 3.x, encoding an `Int` longer than 24 digits returned `ExpectedInt`. In 4.0
-`codec.int()` writes any `Int` exactly; the 24-digit bound limits decoding
-only, so such a value encodes but does not decode back through `int()`. Use
-`codec.number()` when larger values must round-trip.
+Every 4.0 codec reads back everything it writes. A value outside a codec's
+own invariant is a defect in the program, and encoding it panics with a
+message that names the codec and the value, instead of returning an error
+(3.x) or writing JSON the codec then refuses to read.
 
-On JavaScript an `Int` is a double. In 3.x, one outside the safe range
-returned `UnsafeInteger`, and `codec.float()` returned `NonFiniteFloat` for
-`Infinity` or `NaN`. In 4.0 an unsafe integer is written as the double it is,
-and an `Infinity` or `NaN`, which only overflowing arithmetic produces, panics
-when encoded. Erlang raises on that arithmetic before a codec sees it.
+- `codec.int()` reads at most 24 digits and, on JavaScript, only safe
+  integers. In 3.x, encoding a longer `Int` returned `ExpectedInt` and an
+  unsafe one `UnsafeInteger`; in 4.0 both panic. Use `codec.number()` for
+  larger values.
+- On JavaScript, `codec.float()` returned `NonFiniteFloat` for `Infinity` or
+  `NaN`, which only overflowing arithmetic produces; in 4.0 encoding one
+  panics. Erlang raises on that arithmetic before a codec sees it.
+- `integer_between` and `number_between` panic when `encode` returns a value
+  outside the range (section 4), and `string_enum` when the label function
+  gives a label it does not list, or one that reads back as another value
+  (section 5).
+
+Code that relied on 3.x returning an error for such a value now validates it
+before encoding, or holds it in a type that cannot represent it.
 
 ### 4. Ranges map to a type that owns them
 
@@ -103,8 +112,8 @@ codec.integer_between(0, 150, decode: new_age, encode: years)
 `check` reports `RefusedIntegerBound(bound)` or `RefusedNumberBound(bound)`
 when `decode` refuses a bound or `encode` does not give it back, so a type
 whose range disagrees with the codec's is found where the codec is defined.
-A codec that keeps a plain `Int` (`decode: Ok, encode: fn(n) { n }`) still
-decodes only the range but encodes any `Int`.
+A codec that keeps a plain `Int` (`decode: Ok, encode: fn(n) { n }`) lets the
+program hold a value outside the range; encoding that value panics.
 
 The typed generator takes the same pair: `codegen.integer_between(min, max,
 output_type, refinement)` with `codegen.named_refinement(decode,
@@ -131,10 +140,12 @@ codec.string_enum([#("admin", Admin), #("member", Member)], fn(role) {
 Write the function as a `case` over the constructors: Gleam then refuses to
 compile one that misses a constructor. `check` reports
 `MismatchedEnumLabel(label)` when the function gives a listed value another
-label. For labels that come from data, map the value to its label:
+label. A constructor left out of the list still has a label from the
+function; encoding it panics, because the codec would not read it back as
+that constructor. For labels that come from data, map the value to its label:
 `codec.string_enum(list.map(ids, fn(id) { #(id, id) }), fn(id) { id })`. Such a
-`String` owns no membership, so encoding writes any id and decoding refuses
-one outside the list.
+`String` owns no membership, so the program can hold an id outside the list;
+decoding refuses one, and encoding one panics.
 
 The typed generator's enum encoder is now a `case` over the listed
 constructors with no catch-all, so a generated module whose definition leaves
@@ -409,8 +420,8 @@ host capacity and return `RuntimeCapacityExceeded`; the byte limit is not a
 memory or stack quota. User callback exceptions remain owned by the caller.
 Valid surrogate pairs and the literal replacement character remain accepted.
 
-`codec.int()` decodes at most 24 digits and requires safe integers on
-JavaScript; it encodes any `Int`. `integer_between` retains its separate
+`codec.int()` reads and writes at most 24 digits and requires safe integers
+on JavaScript; encoding an `Int` outside that domain panics. `integer_between` retains its separate
 bound-derived digit allowance when decoding.
 Use `codec.number()` and the exact `Number` operations for values
 that must retain mathematical JSON precision. Treat projection into native

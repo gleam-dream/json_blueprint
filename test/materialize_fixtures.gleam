@@ -110,7 +110,7 @@ pub fn order_definition() -> codegen.Definition(Order) {
 }
 
 /// An order id stays a plain `Int`, which owns no range: the bounds hold for
-/// decoding, and encoding writes any `Int`.
+/// decoding, and encoding one outside them panics.
 pub fn order_id_from(id: Int) -> Result(Int, String) {
   Ok(id)
 }
