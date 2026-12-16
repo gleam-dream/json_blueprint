@@ -408,6 +408,10 @@ pub type DefinitionError {
   ReversedNumberBounds(minimum: Number, maximum: Number)
   /// On JavaScript, a bound of `integer_between` outside the safe range.
   UnsafeIntegerBound(bound: Int)
+  /// `nullable` was given a codec whose JSON can already be `null`, such as
+  /// another `nullable` or `value()`, so `Some` of its `null` would decode
+  /// as `None`.
+  NestedNullable
   /// `formats` lists no format.
   EmptyFormats
   /// A document can match the formats at positions `first` and `second` of
@@ -550,6 +554,8 @@ type Ops(a) {
     // A value of `a` for describing records and for failed `decoder` runs.
     placeholder: fn() -> a,
     fields: Option(Fields(a)),
+    // Whether this codec's JSON can be `null`, so `nullable` can refuse it.
+    accepts_null: Bool,
   )
 }
 
@@ -783,6 +789,7 @@ const string_operations =
     definition: string_definition,
     placeholder: string_placeholder,
     fields: None,
+    accepts_null: False,
   )
 
 fn string_definition() -> Result(Option(Tree), DefinitionError) {
@@ -836,6 +843,7 @@ const int_operations =
     definition: int_definition,
     placeholder: int_placeholder,
     fields: None,
+    accepts_null: False,
   )
 
 fn int_definition() -> Result(Option(Tree), DefinitionError) {
@@ -902,6 +910,7 @@ const float_operations =
     definition: float_definition,
     placeholder: float_placeholder,
     fields: None,
+    accepts_null: False,
   )
 
 fn float_definition() -> Result(Option(Tree), DefinitionError) {
@@ -960,6 +969,7 @@ const number_operations =
     definition: number_definition,
     placeholder: zero,
     fields: None,
+    accepts_null: False,
   )
 
 fn number_definition() -> Result(Option(Tree), DefinitionError) {
@@ -1032,6 +1042,7 @@ const bool_operations =
     definition: bool_definition,
     placeholder: bool_placeholder,
     fields: None,
+    accepts_null: False,
   )
 
 fn bool_definition() -> Result(Option(Tree), DefinitionError) {
@@ -1085,6 +1096,7 @@ const value_operations =
     definition: value_definition,
     placeholder: value_placeholder,
     fields: None,
+    accepts_null: True,
   )
 
 fn value_definition() -> Result(Option(Tree), DefinitionError) {
@@ -1170,6 +1182,7 @@ pub fn integer_between(minimum: Int, maximum: Int) -> Codec(Int) {
       },
       placeholder: fn() { minimum },
       fields: None,
+      accepts_null: False,
     )
   })
 }
@@ -1230,6 +1243,7 @@ pub fn number_between(minimum: Number, maximum: Number) -> Codec(Number) {
       },
       placeholder: fn() { minimum },
       fields: None,
+      accepts_null: False,
     )
   })
 }
@@ -1297,6 +1311,7 @@ pub fn string_enum(variants: List(#(String, a))) -> Codec(a) {
         }
       },
       fields: None,
+      accepts_null: False,
     )
   })
 }
@@ -1400,6 +1415,7 @@ pub fn list(of item: Codec(a)) -> Codec(List(a)) {
       definition: fn() { item_definition() |> map_schema(tree.ListSchema) },
       placeholder: fn() { [] },
       fields: None,
+      accepts_null: False,
     )
   })
 }
@@ -1481,13 +1497,19 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
       },
       placeholder: fn() { #(left_placeholder(), right_placeholder()) },
       fields: None,
+      accepts_null: False,
     )
   })
 }
 
-/// `null` or the inner codec's JSON, as an `Option`. `Some(x)` whose inner
-/// encoding is itself `null` fails with `NullInsideNullable`, because it
-/// would decode as `None`.
+/// `null` or the inner codec's JSON, as an `Option`.
+///
+/// The inner codec's JSON must not be `null` itself, or `Some` of it would
+/// decode as `None`: `nullable` of a `nullable`, of `value()`, or of a codec
+/// whose schema accepts `null` is a definition mistake, `NestedNullable`.
+/// Use `optional_field` with `nullable` to tell an absent field from `null`.
+/// A `custom` codec without a schema cannot be checked where it is defined;
+/// `Some(x)` whose inner encoding is `null` fails with `NullInsideNullable`.
 pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
   operations(fn() {
     let inner_ops = ops(inner)
@@ -1495,9 +1517,14 @@ pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
     let decode_inner = inner_ops.decode
     let decode_native_inner = inner_ops.native_decode
     let inner_definition = inner_ops.definition
+    let defect = case inner_ops.accepts_null {
+      True -> Some(NestedNullable)
+      False -> None
+    }
     Ops(
       text_encode: None,
       encode: fn(item) {
+        ensure(defect)
         case item {
           None -> Ok(value.Null)
           Some(item) ->
@@ -1508,20 +1535,28 @@ pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
         }
       },
       decode: fn(raw) {
+        ensure(defect)
         case raw {
           value.Null -> Ok(None)
           _ -> decode_inner(raw) |> result.map(Some)
         }
       },
       native_decode: fn(raw) {
+        ensure(defect)
         case native.is_null(raw) {
           True -> Ok(None)
           False -> decode_native_inner(raw) |> result.map(Some)
         }
       },
-      definition: fn() { inner_definition() |> map_schema(tree.NullableSchema) },
+      definition: fn() {
+        case defect {
+          Some(error) -> Error(error)
+          None -> inner_definition() |> map_schema(tree.NullableSchema)
+        }
+      },
       placeholder: fn() { None },
       fields: None,
+      accepts_null: True,
     )
   })
 }
@@ -1860,6 +1895,7 @@ fn record(fields: Fields(r), placeholder: fn() -> r) -> Ops(r) {
     },
     placeholder:,
     fields: Some(fields),
+    accepts_null: False,
   )
 }
 
@@ -2009,6 +2045,7 @@ pub fn union(variants: Union(t)) -> Codec(t) {
         }
       },
       fields: None,
+      accepts_null: False,
     )
   })
 }
@@ -2303,6 +2340,12 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
         }
       },
       fields: None,
+      accepts_null: list.any(formats, fn(found) {
+        case found.ops().definition() {
+          Ok(Some(schema)) -> tree_accepts_null(schema)
+          _ -> False
+        }
+      }),
     )
   })
 }
@@ -2422,7 +2465,7 @@ fn first_overlap(schemas: List(Tree), index: Int) -> Option(#(Int, Int)) {
   }
 }
 
-/// Whether a schema accepts `null`.
+/// Whether a schema accepts `null`, so `nullable` of its codec is a mistake.
 fn tree_accepts_null(node: Tree) -> Bool {
   case node {
     tree.DescribedSchema(_, inner) -> tree_accepts_null(inner)
@@ -2562,6 +2605,7 @@ pub fn map(
       definition: codec_ops.definition,
       placeholder: fn() { from(inner_placeholder()) },
       fields: None,
+      accepts_null: codec_ops.accepts_null,
     )
   })
 }
@@ -2619,6 +2663,7 @@ pub fn try_map(
       definition: codec_ops.definition,
       placeholder: fn() { placeholder },
       fields: None,
+      accepts_null: codec_ops.accepts_null,
     )
   })
 }
@@ -2655,6 +2700,10 @@ pub fn custom(
       },
       placeholder: fn() { placeholder },
       fields: None,
+      accepts_null: case schema {
+        Some(found) -> tree_accepts_null(found.tree)
+        None -> False
+      },
     )
   })
 }
@@ -2857,6 +2906,9 @@ pub fn describe_definition_error(error: DefinitionError) -> String {
       "integer bound "
       <> int.to_string(bound)
       <> " is outside the JavaScript safe range"
+    NestedNullable ->
+      "nullable wraps a codec whose JSON can already be null, such as "
+      <> "another nullable or value()"
     EmptyFormats -> "formats lists no format"
     OverlappingFormats(first, second) ->
       "formats "
@@ -3014,6 +3066,7 @@ pub fn generated(
       definition: fn() { Ok(Some(schema.tree)) },
       placeholder:,
       fields: None,
+      accepts_null: tree_accepts_null(schema.tree),
     )
   })
 }

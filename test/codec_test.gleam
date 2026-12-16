@@ -233,10 +233,9 @@ pub fn nullable_is_an_option_test() {
   |> should.equal(Ok(tree.NullableSchema(tree.StringSchema)))
 }
 
-pub fn nullable_refuses_an_inner_null_test() {
+pub fn nullable_refuses_an_inner_nullable_test() {
   let c = codec.nullable(codec.nullable(codec.string()))
-  codec.encode(c, Some(None))
-  |> should.equal(Error(EncodeError([], codec.NullInsideNullable)))
+  codec.check(c) |> should.equal(Error(codec.NestedNullable))
 }
 
 // --- records -------------------------------------------------------------------

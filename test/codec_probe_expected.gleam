@@ -2,9 +2,10 @@
 //// `codec_probe_runner`. Every line was generated on json_blueprint 2.1.1
 //// (commit 323f133) with Gleam 1.19.2, Erlang/OTP 29 and Node 24, and is
 //// the same on both targets, except the `adr-0018` cases: they follow
-//// ADR 0018 (2.2.0), which changed them from 2.1.1. A line changes only
-//// in a commit that names the design or ADR change it follows; new cases
-//// are appended.
+//// ADR 0018 (2.2.0), which changed them from 2.1.1. `nullable null
+//// inside` follows ADR 0024, which refuses a nullable around a codec that
+//// can write null where it is defined. A line changes only in a commit
+//// that names the design or ADR change it follows; new cases are appended.
 
 pub const lines = [
   "construct =>  | trace: order_codec",
@@ -80,7 +81,7 @@ pub const lines = [
   "custom schema => {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"string\"},\"v\":{},\"n\":{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}},\"required\":[\"x\",\"v\"],\"additionalProperties\":false} | trace: ",
   "unknown schema => unknown | trace: ",
   "described encode => ok {\"id\":1,\"items\":[2,3],\"total\":5,\"note\":\"hi\",\"shape\":{\"tag\":\"circle\",\"value\":4},\"kind\":\"b\",\"at\":[0.5,2]} | trace: get id; id.encode 1; after id 1; get items; item.encode 2; item.encode 3; total_of [2,3]; get total; total.encode; get note; note.encode; get shape; match; radius.encode 4; get kind; get at; success",
-  "nullable null inside => error $: the inner value of a nullable encoded as null | trace: ",
+  "nullable null inside => panic json_blueprint: invalid codec definition: nullable wraps a codec whose JSON can already be null, such as another nullable or value() | trace: ",
   "int too long => refused | trace: ",
   "float out of range => error $: number outside the float range | trace: ",
   "int digits => error $: expected an integer | trace: ",

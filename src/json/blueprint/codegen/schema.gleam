@@ -7,7 +7,8 @@
 //// Supported children are strings, booleans, integers, exact numbers, inclusive
 //// ranges, objects, lists, pairs and nullable values. Optional nullable fields
 //// use `Option(Option(a))` to distinguish missing, null and a supplied value.
-//// Enums, unions and unconstrained values return located errors. Native `Int`
+//// Enums, unions, unconstrained values and a nullable directly inside a
+//// nullable return located errors. Native `Int`
 //// projection retains the runtime codec's limits. BEAM-only integer bounds
 //// produce source that must be checked for the intended target; JavaScript
 //// cannot safely use those bounds. Exact `Number` does not use
@@ -60,6 +61,9 @@ pub type UnsupportedKind {
   TaggedUnion
   AnyValue
   UnknownShape
+  /// A nullable schema directly inside another, which no codec can encode
+  /// without losing which `null` it wrote.
+  NestedNullable
 }
 
 /// Generation refuses unsupported shapes or source names before returning source.
@@ -263,6 +267,10 @@ fn lower(
       ))
     }
     codec.NullableSchema(child) -> {
+      use Nil <- result.try(case codec.view(child) {
+        codec.NullableSchema(_) -> Error(UnsupportedShape(path, NestedNullable))
+        _ -> Ok(Nil)
+      })
       use inner <- result.try(lower(
         child,
         stem,

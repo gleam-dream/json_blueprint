@@ -16,7 +16,7 @@ fn ok_pair_first_codec() -> codec.Codec(OkPairFirst) {
 pub type Ok {
   Ok(
     field_1_id: Bool,
-    pair: #(OkPairFirst, Option(Option(Int))),
+    pair: #(OkPairFirst, Option(Int)),
     range: Number,
     type_: Option(String),
     wire_x: String,
@@ -30,10 +30,7 @@ pub fn ok_codec() -> codec.Codec(Ok) {
     {
       let codec_0 = codec.bool()
       let codec_1 =
-        codec.pair(
-          ok_pair_first_codec(),
-          codec.nullable(codec.nullable(codec.int())),
-        )
+        codec.pair(ok_pair_first_codec(), codec.nullable(codec.int()))
       let codec_2 =
         codec.number_between(
           result.lazy_unwrap(
