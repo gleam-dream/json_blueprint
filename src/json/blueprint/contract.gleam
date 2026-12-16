@@ -26,9 +26,9 @@
 //// same `codec.Reason` vocabulary as decoding. `decode` decodes a validated
 //// value with a codec whose schema matches the contract, and fails with
 //// `ContractMismatch` otherwise; `decoder` does that match once for many
-//// values. `value_codec` is a `Codec(Value)` that
-//// validates while encoding and decoding, for passing schema-checked JSON
-//// through without changing its representation.
+//// values. `value_codec` is a `Codec(ValidatedValue)` that validates while
+//// decoding and writes a validated value unchanged, for passing
+//// schema-checked JSON through without changing its representation.
 ////
 //// Use this module when a schema arrives at runtime, such as a tool schema
 //// from a remote server. To decode JSON text with a known codec,
@@ -379,36 +379,52 @@ pub fn decoder(
   }
 }
 
-/// A `Codec(Value)` with the contract's schema. Encoding and decoding validate
-/// against that contract. Successful conversion returns the value unchanged;
-/// failure retains the first validation path and reason in `EncodeError` or
-/// `DecodeError`. Enclosing fields and lists prepend their paths as usual.
+/// A `Codec(ValidatedValue)` with the contract's schema. Decoding validates
+/// against the contract, and a failure keeps the first validation path and
+/// reason in `DecodeError`; enclosing fields and lists prepend their paths
+/// as usual. Encoding writes a validated value unchanged: build one with
+/// `validate`, which is where a value the contract refuses is reported, and
+/// read it with `value`.
 ///
-/// Validation checks structure and supported value constraints on each call,
-/// including exact numbers beyond native Int/Float representation. It adds
-/// no independent resource limits. Typed and generated codecs keep their own
-/// encoding checks; this adapter does not add a validation pass to them.
-pub fn value_codec(contract: Contract) -> Codec(Value) {
+/// A value validated against this contract, or another of the same
+/// structure, is written as it is. One validated against a different schema
+/// is validated again against this one, and a refusal is an `EncodeError`
+/// with the validation path and reason.
+///
+/// Validation checks structure and supported value constraints on each
+/// call, including exact numbers beyond native Int/Float representation. It
+/// adds no independent resource limits. Typed and generated codecs do not
+/// gain a validation pass.
+pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
   // One stored closure holds the contract; its encode, decode and schema are
   // built from it when the codec is used.
   use <- codec.deferred
+  let tree = plan_tree(contract.plan)
   codec.custom(
-    encode: fn(raw) {
-      case validate(contract, raw) {
-        Ok(validated) -> Ok(validated.value)
-        Error(ValidationError(path, reason)) ->
-          Error(codec.EncodeError(path, reason))
+    encode: fn(validated: ValidatedValue) {
+      // A value validated by this very contract holds the same plan term,
+      // which equality settles without walking it.
+      case
+        validated.plan == contract.plan
+        || shape(plan_tree(validated.plan)) == shape(tree)
+      {
+        True -> Ok(validated.value)
+        False ->
+          validate(contract, validated.value)
+          |> result.map(fn(_) { validated.value })
+          |> result.map_error(fn(error) {
+            codec.EncodeError(error.path, error.reason)
+          })
       }
     },
     decode: fn(raw) {
-      case validate(contract, raw) {
-        Ok(validated) -> Ok(validated.value)
-        Error(ValidationError(path, reason)) ->
-          Error(codec.DecodeError(path, reason))
-      }
+      validate(contract, raw)
+      |> result.map_error(fn(error) {
+        codec.DecodeError(error.path, error.reason)
+      })
     },
-    schema: Some(codec.from_tree(plan_tree(contract.plan))),
-    placeholder: value.Null,
+    schema: Some(codec.from_tree(tree)),
+    placeholder: ValidatedValue(value.Null, contract.plan),
   )
 }
 

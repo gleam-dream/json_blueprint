@@ -7,6 +7,7 @@ import gleeunit/should
 import json/blueprint/codec.{Field, Index}
 import json/blueprint/contract
 import json/blueprint/value
+import value_codec_support
 
 fn names(width: Int) -> List(String) {
   list.append(
@@ -55,7 +56,7 @@ fn accepts(bound: contract.Contract, raw: value.Value) {
   contract.validate(bound, raw)
   |> result.map(contract.value)
   |> should.equal(Ok(raw))
-  let payload = contract.value_codec(bound)
+  let payload = value_codec_support.raw(bound)
   codec.encode(payload, raw) |> should.equal(Ok(raw))
   codec.decode(payload, raw) |> should.equal(Ok(raw))
   codec.encode_json(payload, raw) |> should.equal(Ok(value.to_string(raw)))
@@ -69,7 +70,7 @@ fn rejects(
 ) {
   contract.validate(bound, raw)
   |> should.equal(Error(contract.ValidationError(path, reason)))
-  let payload = contract.value_codec(bound)
+  let payload = value_codec_support.raw(bound)
   codec.encode(payload, raw)
   |> should.equal(Error(codec.EncodeError(path, reason)))
   codec.decode(payload, raw)

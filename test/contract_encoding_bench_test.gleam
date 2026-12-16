@@ -12,6 +12,7 @@ import json/blueprint/codegen
 import json/blueprint/contract
 import json/blueprint/value
 import materialize_fixtures
+import value_codec_support
 
 @external(erlang, "bench_ffi", "monotonic_nanos")
 @external(javascript, "./bench_ffi.mjs", "monotonic_nanos")
@@ -189,7 +190,7 @@ pub fn fixtures_are_valid_and_preserved_test() {
   list.each(fixtures(), fn(fixture) {
     let assert Ok(validated) = contract.validate(fixture.schema, fixture.item)
     contract.value(validated) |> should.equal(fixture.item)
-    let adapted = contract.value_codec(fixture.schema)
+    let adapted = value_codec_support.raw(fixture.schema)
     codec.decode(adapted, fixture.item) |> should.equal(Ok(fixture.item))
     codec.encode(adapted, fixture.item) |> should.equal(Ok(fixture.item))
     codec.encode_json(adapted, fixture.item)
@@ -276,7 +277,7 @@ fn observe(
 }
 
 fn dynamic(fixture: Fixture) {
-  let adapted = contract.value_codec(fixture.schema)
+  let adapted = value_codec_support.raw(fixture.schema)
   let outcome = case codec.encode(adapted, fixture.item) {
     Ok(_) -> "ok"
     Error(_) -> "error"
@@ -311,7 +312,7 @@ fn controls() {
       list.repeat(record(), 1000),
       100,
     )
-  let adapted = contract.value_codec(fixture.schema)
+  let adapted = value_codec_support.raw(fixture.schema)
   observe(fixture.name, "validate_then_encode_json", 100, "ok", fn() {
     let assert Ok(validated) = contract.validate(fixture.schema, fixture.item)
     consume(codec.encode_json(adapted, contract.value(validated)))

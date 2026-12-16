@@ -7,6 +7,7 @@ import json/blueprint/codec.{Field, Index}
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
+import value_codec_support
 
 fn parsed(text: String) -> value.Value {
   let assert Ok(raw) = value.parse(text, value.default_limits())
@@ -15,7 +16,41 @@ fn parsed(text: String) -> value.Value {
 
 fn dynamic(native: codec.Codec(a)) -> codec.Codec(value.Value) {
   let assert Ok(bound) = contract.from_codec(native)
-  contract.value_codec(bound)
+  value_codec_support.raw(bound)
+}
+
+fn validated(
+  contract: contract.Contract,
+  raw: value.Value,
+) -> contract.ValidatedValue {
+  let assert Ok(validated) = contract.validate(contract, raw)
+  validated
+}
+
+/// 3.x: `value_codec` was a `Codec(Value)` and validated every value on
+/// encode. It now encodes a `ValidatedValue`, so the contract's refusal is
+/// reported by `validate` or `decode`, before a value is built to encode.
+pub fn value_codec_encodes_validated_values_test() {
+  let assert Ok(names) = contract.from_codec(codec.list(codec.string()))
+  let names_codec = contract.value_codec(names)
+  let raw = parsed("[\"a\"]")
+  codec.encode(names_codec, validated(names, raw)) |> should.equal(Ok(raw))
+  let assert Ok(decoded) = codec.decode(names_codec, raw)
+  contract.value(decoded) |> should.equal(raw)
+  codec.decode(names_codec, parsed("[1]"))
+  |> should.equal(Error(codec.DecodeError([Index(0)], codec.ExpectedString)))
+}
+
+/// A value validated against another schema is checked against this one,
+/// and a refusal is an encode error at its path, not a panic.
+pub fn value_codec_refuses_a_value_of_another_schema_test() {
+  let assert Ok(names) = contract.from_codec(codec.list(codec.string()))
+  let assert Ok(numbers) = contract.from_codec(codec.list(codec.int()))
+  codec.encode(contract.value_codec(names), validated(numbers, parsed("[1]")))
+  |> should.equal(Error(codec.EncodeError([Index(0)], codec.ExpectedString)))
+  // A value of another schema that this contract accepts is written.
+  codec.encode(contract.value_codec(names), validated(numbers, parsed("[]")))
+  |> should.equal(Ok(parsed("[]")))
 }
 
 pub fn value_codec_rejects_out_of_range_encoding_test() {

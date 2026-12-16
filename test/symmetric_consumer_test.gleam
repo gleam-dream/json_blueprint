@@ -5,6 +5,7 @@ import gleeunit/should
 import json/blueprint/codec.{Field, Index}
 import json/blueprint/contract
 import json/blueprint/value
+import value_codec_support
 
 pub fn main() {
   ordinary_dynamic_encoding_test()
@@ -23,7 +24,7 @@ fn parsed(text: String) -> value.Value {
 
 pub fn ordinary_dynamic_encoding_test() {
   let assert Ok(schema) = contract.from_codec(codec.string())
-  let payload = contract.value_codec(schema)
+  let payload = value_codec_support.raw(schema)
   codec.encode_json(payload, value.String("ready"))
   |> should.equal(Ok("\"ready\""))
   codec.encode_json(payload, value.Bool(True))
@@ -39,7 +40,7 @@ pub fn native_envelope_reports_nested_failure_and_allows_recovery_test() {
     use id <- codec.field("id", codec.string(), get: fn(e: Envelope) { e.id })
     use results <- codec.field(
       "results",
-      codec.list(contract.value_codec(schema)),
+      codec.list(value_codec_support.raw(schema)),
       get: fn(e) { e.results },
     )
     codec.success(Envelope(id, results))
@@ -81,7 +82,7 @@ pub fn loaded_tagged_contract_preserves_exact_payload_and_locates_errors_test() 
     <> "{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"absent\"}},"
     <> "\"required\":[\"tag\"],\"additionalProperties\":false}]}"
   let assert Ok(schema) = contract.parse(document, value.default_limits())
-  let payload = contract.value_codec(schema)
+  let payload = value_codec_support.raw(schema)
   let raw = parsed("{\"value\":1e400,\"tag\":\"measured\"}")
   codec.encode(payload, raw) |> should.equal(Ok(raw))
   codec.encode_json(payload, raw)

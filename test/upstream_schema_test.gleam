@@ -7,11 +7,12 @@ import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/contract
 import json/blueprint/value
+import value_codec_support
 
 fn check(schema_text: String, cases: List(#(String, Bool))) -> Nil {
   let assert Ok(schema_value) = value.parse(schema_text, value.default_limits())
   let assert Ok(loaded) = contract.load(schema_value)
-  let dynamic = contract.value_codec(loaded)
+  let dynamic = value_codec_support.raw(loaded)
   let assert Ok(rendered) = codec.schema_json(dynamic)
   let assert Ok(reloaded) = contract.parse(rendered, value.default_limits())
   contract.same_schema(loaded, reloaded) |> should.be_true
