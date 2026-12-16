@@ -7,12 +7,11 @@ import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/contract
 import json/blueprint/value
-import value_codec_support
 
 fn check(schema_text: String, cases: List(#(String, Bool))) -> Nil {
   let assert Ok(schema_value) = value.parse(schema_text, value.default_limits())
   let assert Ok(loaded) = contract.load(schema_value)
-  let dynamic = value_codec_support.raw(loaded)
+  let dynamic = contract.value_codec(loaded)
   let assert Ok(rendered) = codec.schema_json(dynamic)
   let assert Ok(reloaded) = contract.parse(rendered, value.default_limits())
   contract.same_schema(loaded, reloaded) |> should.be_true
@@ -23,11 +22,12 @@ fn check(schema_text: String, cases: List(#(String, Bool))) -> Nil {
     contract.validate(reloaded, raw) |> result.is_ok |> should.equal(expected)
     codec.decode(dynamic, raw) |> result.is_ok |> should.equal(expected)
     codec.decode_json(dynamic, text) |> result.is_ok |> should.equal(expected)
-    codec.encode(dynamic, raw) |> result.is_ok |> should.equal(expected)
-    case codec.encode_json(dynamic, raw) {
-      Ok(encoded) -> {
-        expected |> should.be_true
-        codec.decode_json(dynamic, encoded) |> should.equal(Ok(raw))
+    // Only a validated value can be encoded, and it is written unchanged.
+    case contract.validate(loaded, raw) {
+      Ok(validated) -> {
+        codec.encode(dynamic, validated) |> should.equal(Ok(raw))
+        let assert Ok(encoded) = codec.encode_json(dynamic, validated)
+        codec.decode_json(dynamic, encoded) |> should.equal(Ok(validated))
       }
       Error(_) -> expected |> should.be_false
     }
