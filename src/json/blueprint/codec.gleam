@@ -1084,7 +1084,8 @@ fn bool_placeholder() -> Bool {
 /// Its schema is `AnySchema`, which renders as `{}`, the JSON Schema that
 /// accepts every value; a record with a `value()` field describes that field
 /// as `{}`. When a narrower schema for the value is known, use
-/// `contract.value_codec`, which validates the value on encoding and decoding.
+/// `contract.value_codec`, which decodes to a value validated against it and
+/// encodes only validated values.
 pub fn value() -> Codec(Value) {
   leaf(value_ops)
 }

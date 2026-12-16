@@ -4,16 +4,13 @@
 > [migration guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/MIGRATION.md)
 > before upgrading from 3.x or earlier.
 >
-> - Encoding is total: `codec.encode` returns a `Value` and
->   `codec.encode_json` a `String`, and `EncodeError` is removed. Only
->   `codec.to_json` can fail, with `UnrepresentableNumber`. A codec writes
->   only what it reads back: a value outside its own range or labels panics.
-> - `integer_between` and `number_between` map to a type of yours that owns
->   the range, and `string_enum` takes a label function.
-> - `try_map` and `custom` take total encode functions.
-> - `contract.value_codec` is a `Codec(ValidatedValue)`.
-> - A `nullable` inside a `nullable` is a definition mistake.
-> - Generated modules encode without `Result`; regenerate checked-in modules.
+> - `contract.value_codec` is a `Codec(ValidatedValue)`: encoding writes a
+>   value validated by `contract.validate`.
+> - A `nullable` around a codec that can write `null`, such as another
+>   `nullable` or `value()`, is a definition mistake, `NestedNullable`.
+> - `DefinitionError` gains `NestedNullable`, `EmptyFormats` and
+>   `OverlappingFormats`; generated enum encoders match every constructor.
+> - Encoding still returns a `Result`, as in 3.x.
 > - Dependents move their range to `>= 4.0.0 and < 5.0.0`.
 
 [![CI](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml)
@@ -49,12 +46,11 @@ authorization, protocol policy, and effects in custom callbacks.
 - Tagged unions represent sum types as `{"tag": "...", "value": ...}`;
   unit variants omit `value`.
 - Built-in codecs cover strings, booleans, integers, exact numbers, lists,
-  pairs, enums, nullable values, and inclusive numeric bounds on a type that
-  owns them.
+  pairs, enums, nullable values, and inclusive numeric bounds.
 - `map`, `try_map`, and `custom` adapt application types; later fields can be
   checked against fields already decoded.
-- Encoding cannot fail. Decode failures carry JSON paths, and definition
-  mistakes have typed errors. Native parse-error locations are unavailable.
+- Encode and decode failures carry JSON paths, and definition mistakes have
+  typed errors. Native parse-error locations are unavailable.
 - `value.parse` admits bounded text, preserves exact JSON numbers, and rejects
   repeated object keys. `Value` can also bridge to `gleam/json` and
   `gleam/dynamic/decode`.
@@ -133,44 +129,21 @@ pub type Role {
   Member
 }
 
-/// An age from 0 to 150; `new_age` is the only way to build one.
-pub opaque type Age {
-  Age(years: Int)
-}
-
-pub fn new_age(years: Int) -> Result(Age, String) {
-  case years >= 0 && years <= 150 {
-    True -> Ok(Age(years))
-    False -> Error("an age is from 0 to 150")
-  }
-}
-
-pub fn years(age: Age) -> Int {
-  age.years
-}
-
 pub type User {
-  User(name: String, age: Age, email: Option(String), role: Role)
+  User(name: String, age: Int, email: Option(String), role: Role)
 }
 
 pub fn user_codec() -> Codec(User) {
   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
-  use age <- codec.field(
-    "age",
-    codec.integer_between(0, 150, decode: new_age, encode: years),
-    get: fn(u) { u.age },
-  )
+  use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
+    u.age
+  })
   use email <- codec.optional_field("email", codec.string(), get: fn(u) {
     u.email
   })
   use role <- codec.field(
     "role",
-    codec.string_enum([#("admin", Admin), #("member", Member)], fn(role) {
-      case role {
-        Admin -> "admin"
-        Member -> "member"
-      }
-    }),
+    codec.string_enum([#("admin", Admin), #("member", Member)]),
     get: fn(u) { u.role },
   )
   codec.success(User(name:, age:, email:, role:))
@@ -182,7 +155,7 @@ pub fn round_trip() -> Result(User, String) {
     codec.decode_json(user_codec(), text)
     |> result.map_error(codec.describe_decode_error),
   )
-  let _text = codec.encode_json(user_codec(), user)
+  let assert Ok(_text) = codec.encode_json(user_codec(), user)
   let assert Ok(_schema) = codec.schema_json(user_codec())
   Ok(user)
 }
@@ -193,9 +166,7 @@ pub fn round_trip() -> Result(User, String) {
 
 Built-in record decoding rejects unknown fields, duplicate keys, and wrong
 types. Errors identify the path, for example
-`$["age"]: integer outside range 0 to 150`. Encoding cannot fail: `Age` owns
-its range, and the role's `case` names every constructor, so every `User` has
-JSON the codec writes and reads back. Custom callbacks define their own
+`$["age"]: integer outside range 0 to 150`. Custom callbacks define their own
 effects and laws.
 
 ## Tagged unions
@@ -265,12 +236,10 @@ and numbers, string enums, tagged unions, and any JSON value. It refuses other
 schema forms instead of silently dropping constraints; this is not general
 JSON Schema validation. See the [oracle and its limits](https://github.com/gleam-dream/json_blueprint/blob/main/docs/ORACLE.md).
 
-`codec.int()` reads and writes integers of at most 24 digits and, on
-JavaScript, only integers within the safe range; encoding an `Int` outside
-that domain panics, as does an `Infinity` or `NaN` from overflowing
-JavaScript arithmetic. Use `codec.number()` for larger exact values. `codec.to_json` is the one encoding
-operation that can fail: a number with no exact `gleam/json` form returns
-`UnrepresentableNumber` with its path.
+`codec.int()` reads and writes integers of at most 800 digits, counting the
+exponent, and, on JavaScript, only integers within the safe range; encoding an
+`Int` outside that domain returns an encode error. Use `codec.number()` for
+larger exact values.
 `codec.decoder` inherits the parser's precision, duplicate-key, and resource
 behavior.
 
@@ -338,9 +307,9 @@ pub fn example() {
 <!-- prettier-ignore-end -->
 
 - A `Definition(a)` mirrors the codec shapes: `string`, `int`, `number`,
-  `bool`, `integer_between` with a `named_refinement`, `pair`, `list`,
-  `nullable`, `string_enum`, `required` and `optional` properties joined with
-  `combine` and closed with `object`, and `imap` with a `named_mapping`.
+  `bool`, `integer_between`, `pair`, `list`, `nullable`, `string_enum`,
+  `required` and `optional` properties joined with `combine` and closed with
+  `object`, and `imap` with a `named_mapping`.
 - `runtime(definition)` returns its codec for interpreted use. Applications
   using generated functions need JSON Blueprint and generated source.
 - `compile(module_path, name, definition)` returns the module source. Write
@@ -385,7 +354,7 @@ From the repository root, `nix develop --command sh scripts/benchmark.sh` runs t
 
 - The separate `json/blueprint/codegen/schema` module accepts an admitted closed-object `codec.Schema` and explicit module and root names. Its `compile` function returns the same `GeneratedModule` source record as the typed-definition generator.
 - A generated schema module exports native root and nested record types plus one root codec accessor. Applications use ordinary `codec.encode`, `codec.decode`, and their strict text counterparts with that codec.
-- Supported children include closed records, strings, booleans, native integers and integer ranges, exact numbers and number ranges, lists, pairs, nullable values, and optional properties. Constraints and descriptions survive generation. Each range becomes an opaque type with a checked constructor, `new_<name>`, and a reader, `<name>_value`, so every native value the module can build encodes. A nullable directly inside a nullable is refused.
+- Supported children include closed records, strings, booleans, native integers and integer ranges, exact numbers and number ranges, lists, pairs, nullable values, and optional properties. Constraints and descriptions survive generation; supported structure is checked by Gleam on outbound native values while ordinary codecs check value constraints. A nullable directly inside a nullable is refused.
 - Wire names are preserved. Native names are deterministic; invalid names, name collisions, and unsupported shapes return typed failures with logical schema locations instead of partial source.
 - Enums, tagged unions, unconstrained values, shared or recursive definitions, and non-object roots are outside this generation slice. Runtime-schema admission does not imply generation support.
 - The [separate order consumer](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/README.md) demonstrates the complete workflow, including a schema file, development-only generation task, committed output, application-owned policy, recovery, both runtime targets, and freshly generated-code integration tests. Its production package depends only on JSON Blueprint and compiled source.

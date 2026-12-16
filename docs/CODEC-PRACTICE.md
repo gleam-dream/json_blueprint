@@ -264,8 +264,7 @@ captured by every later continuation on 2.1.x.
 /// and not rebuilt per conversion. On 2.1.x every later continuation
 /// captured the whole codec, so avoid this form there.
 fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
-  let sources =
-    codec.string_enum(list.map(offered, fn(id) { #(id, id) }), fn(id) { id })
+  let sources = codec.string_enum(list.map(offered, fn(id) { #(id, id) }))
   use claim <- codec.field("claim", codec.string(), get: fn(c: Citation) {
     c.claim
   })
@@ -294,7 +293,7 @@ pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
   use source_ids <- codec.field(
     "source_ids",
     // The enum codec is built here, where the field uses it.
-    codec.list(codec.string_enum(labels, fn(id) { id })),
+    codec.list(codec.string_enum(labels)),
     get: fn(c) { c.source_ids },
   )
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
@@ -507,9 +506,8 @@ reads a document of the writing release and writes it back deletes the field.
 ## Generator gaps
 
 The typed-definition generator (`json/blueprint/codegen`) compiles strings,
-native integers, integer ranges on a type of yours named by a
-`named_refinement`, booleans, pairs, lists, nullable values, string enums,
-closed objects, `imap` with a `named_mapping`, and descriptions. It does not yet cover the following. Use
+native integers and integer ranges, booleans, pairs, lists, nullable values,
+string enums, closed objects, `imap` with a `named_mapping`, and descriptions. It does not yet cover the following. Use
 combinators for these shapes, following the rules above.
 
 - `Float` fields: there is no generated `float`.
@@ -534,7 +532,7 @@ Generated modules have these costs:
   depend on `gleam_json` directly. Without that dependency the build emits a
   transitive-dependency warning.
 - A generated enum encoder is a `case` over the constructors the definition
-  lists, with no catch-all, so encoding cannot fail. A definition that leaves
+  lists, with no catch-all. A definition that leaves
   out a constructor of its type produces a module that does not compile; list
   every constructor. Up to 2.1.1, a definition that named every constructor
   produced `Unreachable pattern` warnings instead.
