@@ -27,7 +27,7 @@ pub fn one_way_decoder_to_schema_bearing_codec_test() {
   codec.decode_json(person_codec(), text)
   |> should.equal(Ok(Person("Alice", 30)))
   codec.encode_json(person_codec(), Person("Alice", 30))
-  |> should.equal(Ok(text))
+  |> should.equal(text)
   codec.schema_json(person_codec()) |> should.be_ok
 }
 
@@ -73,7 +73,7 @@ pub fn union_envelopes_differ_test() {
       })
     })
   codec.encode_json(shape, Circle(2))
-  |> should.equal(Ok("{\"tag\":\"circle\",\"value\":2}"))
+  |> should.equal("{\"tag\":\"circle\",\"value\":2}")
   codec.decode_json(shape, legacy_text) |> should.be_error
 }
 
@@ -84,8 +84,14 @@ pub type Level {
 
 pub fn enums_encode_a_bare_label_test() {
   // 1.x `enum_type_encoder` wrote `{"enum":"high"}`.
-  codec.encode_json(codec.string_enum([#("high", High), #("low", Low)]), High)
-  |> should.equal(Ok("\"high\""))
+  let level =
+    codec.string_enum([#("high", High), #("low", Low)], fn(level) {
+      case level {
+        High -> "high"
+        Low -> "low"
+      }
+    })
+  codec.encode_json(level, High) |> should.equal("\"high\"")
 }
 
 // --- recursive data ------------------------------------------------------------

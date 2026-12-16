@@ -2,54 +2,33 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
-import json/blueprint/codec
 import materialize_fixtures
 
 // Hand-written gleam/json baseline for the same wire shape as the canonical
 // Blueprint Order definition. This is intentionally separate from the single
 // maintained Blueprint definition and exists only for comparative benchmarks.
-// Its encode errors use the codec's `{path, reason}` shape so tests can compare
-// them with the Blueprint codecs' errors.
-pub fn encode(
-  order: materialize_fixtures.Order,
-) -> Result(json.Json, codec.EncodeError) {
-  case order.order_id >= 1 && order.order_id <= 999_999 {
-    False ->
-      Error(codec.EncodeError(
-        [codec.Field("order_id")],
-        codec.IntegerOutsideRange(1, 999_999),
-      ))
-    True ->
-      case status_label(order.status) {
-        Error(error) -> Error(error)
-        Ok(status) -> {
-          let note = case order.note {
-            None -> []
-            Some(None) -> [#("customer\n\r\f\t\\note", json.null())]
-            Some(Some(value)) -> [
-              #("customer\n\r\f\t\\note", json.string(value)),
-            ]
-          }
-          let items =
-            json.array(order.items, fn(item) {
-              let #(name, quantity) = item
-              json.preprocessed_array([json.string(name), json.int(quantity)])
-            })
-          Ok(
-            json.object(list.append(
-              [
-                #("order_id", json.int(order.order_id)),
-                #("items_\"list\"", items),
-              ],
-              list.append(note, [
-                #("type", json.bool(order.active)),
-                #("status", json.string(status)),
-              ]),
-            )),
-          )
-        }
-      }
+// Like the Blueprint codecs, it encodes every order.
+pub fn encode(order: materialize_fixtures.Order) -> json.Json {
+  let note = case order.note {
+    None -> []
+    Some(None) -> [#("customer\n\r\f\t\\note", json.null())]
+    Some(Some(value)) -> [#("customer\n\r\f\t\\note", json.string(value))]
   }
+  let items =
+    json.array(order.items, fn(item) {
+      let #(name, quantity) = item
+      json.preprocessed_array([json.string(name), json.int(quantity)])
+    })
+  json.object(list.append(
+    [
+      #("order_id", json.int(order.order_id)),
+      #("items_\"list\"", items),
+    ],
+    list.append(note, [
+      #("type", json.bool(order.active)),
+      #("status", json.string(status_label(order.status))),
+    ]),
+  ))
 }
 
 pub fn decoder() -> decode.Decoder(materialize_fixtures.Order) {
@@ -111,15 +90,11 @@ fn order_status() -> decode.Decoder(materialize_fixtures.OrderStatus) {
   })
 }
 
-fn status_label(
-  status: materialize_fixtures.OrderStatus,
-) -> Result(String, codec.EncodeError) {
+fn status_label(status: materialize_fixtures.OrderStatus) -> String {
   case status {
-    materialize_fixtures.Pending -> Ok("pending")
-    materialize_fixtures.Processing -> Ok("processing")
-    materialize_fixtures.ShippedQuoted -> Ok("shipped\n\r\f\t\"quoted\"")
-    materialize_fixtures.DeliveredUnicode -> Ok("delivered 🚀 fn")
-    materialize_fixtures.Unmapped ->
-      Error(codec.EncodeError([codec.Field("status")], codec.UnknownEnumValue))
+    materialize_fixtures.Pending -> "pending"
+    materialize_fixtures.Processing -> "processing"
+    materialize_fixtures.ShippedQuoted -> "shipped\n\r\f\t\"quoted\""
+    materialize_fixtures.DeliveredUnicode -> "delivered 🚀 fn"
   }
 }

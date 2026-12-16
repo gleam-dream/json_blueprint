@@ -8,7 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleeunit/should
-import json/blueprint/codec.{DecodeError, EncodeError, Field, Index}
+import json/blueprint/codec.{DecodeError, Field, Index}
 import json/blueprint/codegen
 import json/blueprint/contract
 import json/blueprint/internal/generated
@@ -16,6 +16,7 @@ import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures
+import range_support
 import vanilla_order
 
 const max_safe_integer = 9_007_199_254_740_991
@@ -27,21 +28,21 @@ const one_mebibyte = 1_048_576
 pub fn custom_codec_retains_the_known_schema_test() {
   let constructed =
     codec.custom(
-      encode: fn(_) { Ok(value.Null) },
+      encode: fn(_) { value.Null },
       decode: fn(_) { Ok(7) },
       schema: option.from_result(codec.schema(codec.int())),
       placeholder: 0,
     )
 
   codec.encode(constructed, 42)
-  |> should.equal(Ok(value.Null))
+  |> should.equal(value.Null)
   codec.decode(constructed, value.Null)
   |> should.equal(Ok(7))
   codec.schema(constructed) |> should.equal(codec.schema(codec.int()))
 
   let unknown =
     codec.custom(
-      encode: fn(_) { Ok(value.Null) },
+      encode: fn(_) { value.Null },
       decode: fn(_) { Ok(7) },
       schema: None,
       placeholder: 0,
@@ -59,27 +60,39 @@ pub fn generated_integer_digit_boundary_matches_runtime_test() {
   list.each([largest, -largest], fn(count) {
     let order =
       materialize_fixtures.Order(..sample_order(), items: [#("item", count)])
-    let assert Ok(encoded) = order_codec.encode_order(order)
-    codec.encode(runtime, order) |> should.equal(Ok(encoded))
+    let encoded = order_codec.encode_order(order)
+    codec.encode(runtime, order) |> should.equal(encoded)
     order_codec.decode_order(encoded) |> should.equal(Ok(order))
-    let assert Ok(text) = order_codec.encode_order_json(order)
-    codec.encode_json(runtime, order) |> should.equal(Ok(text))
+    let text = order_codec.encode_order_json(order)
+    codec.encode_json(runtime, order) |> should.equal(text)
     order_codec.decode_order_json(text) |> should.equal(Ok(order))
   })
-  list.each([largest + 1, -largest - 1], fn(count) {
-    let order =
-      materialize_fixtures.Order(..sample_order(), items: [#("item", count)])
-    let expected =
-      EncodeError(
-        [Field("items_\"list\""), Index(0), Index(1)],
-        codec.ExpectedInt,
-      )
-    codec.encode(runtime, order) |> should.equal(Error(expected))
-    order_codec.encode_order(order) |> should.equal(Error(expected))
-    order_codec.encode_order_json(order) |> should.equal(Error(expected))
-    codec.encode(order_codec.order_codec(), order)
-    |> should.equal(Error(expected))
-  })
+  // Past the decoding bound both encoders still write the integer exactly,
+  // and both decoders refuse it.
+  list.each(
+    [
+      #(largest + 1, "1000000000000000000000000"),
+      #(-largest - 1, "-1000000000000000000000000"),
+    ],
+    fn(case_) {
+      let #(count, digits) = case_
+      let order =
+        materialize_fixtures.Order(..sample_order(), items: [#("item", count)])
+      let encoded = codec.encode(runtime, order)
+      order_codec.encode_order(order) |> should.equal(encoded)
+      codec.encode(order_codec.order_codec(), order) |> should.equal(encoded)
+      let text = order_codec.encode_order_json(order)
+      codec.encode_json(runtime, order) |> should.equal(text)
+      string.contains(text, "," <> digits <> "]") |> should.be_true
+      let expected =
+        DecodeError(
+          [Field("items_\"list\""), Index(0), Index(1)],
+          codec.ExpectedInt,
+        )
+      order_codec.decode_order_json(text) |> should.equal(Error(expected))
+      codec.decode_json(runtime, text) |> should.equal(Error(expected))
+    },
+  )
 }
 
 pub fn generated_nested_codec_matches_runtime_codec_test() {
@@ -99,7 +112,7 @@ pub fn generated_nested_codec_matches_runtime_codec_test() {
   codec.encode(generated, order)
   |> should.equal(expected_encoding)
 
-  let assert Ok(encoded) = expected_encoding
+  let encoded = expected_encoding
   order_codec.decode_order(encoded)
   |> should.equal(Ok(order))
   codec.decode(generated, encoded)
@@ -115,7 +128,7 @@ pub fn generated_nested_codec_matches_runtime_codec_test() {
   let assert True =
     list.all(optional_note_cases, fn(candidate) {
       let candidate_runtime_encoding = codec.encode(runtime, candidate)
-      let assert Ok(candidate_value) = candidate_runtime_encoding
+      let candidate_value = candidate_runtime_encoding
       codec.encode(generated, candidate) == candidate_runtime_encoding
       && order_codec.encode_order(candidate) == candidate_runtime_encoding
       && codec.decode(generated, candidate_value) == Ok(candidate)
@@ -127,7 +140,7 @@ pub fn generated_optional_nullable_note_has_three_wire_forms_test() {
   let generated = order_codec.order_codec()
   let note_name = "customer\n\r\f\t\\note"
   let note_member = fn(order) {
-    let assert Ok(value.Object(members)) = codec.encode(generated, order)
+    let assert value.Object(members) = codec.encode(generated, order)
     list.key_find(members, note_name)
   }
 
@@ -141,7 +154,7 @@ pub fn generated_nested_codec_matches_runtime_errors_test() {
   let runtime = materialize_fixtures.build_order_codec()
   let generated = order_codec.order_codec()
   let order = sample_order()
-  let assert Ok(encoded) = codec.encode(runtime, order)
+  let encoded = codec.encode(runtime, order)
   let assert value.Object(fields) = encoded
   let assert Ok(out_of_range) = number.from_int(1_000_000)
   let invalid =
@@ -174,10 +187,12 @@ pub fn generated_nested_codec_matches_runtime_errors_test() {
   order_codec.decode_order(invalid_enum)
   |> should.equal(codec.decode(runtime, invalid_enum))
 
+  // The fixture's identifier is a plain `Int` whose refinement is the
+  // identity, so it owns no range: encoding writes it, decoding refuses it.
   let outside_range = materialize_fixtures.Order(..order, order_id: 1_000_000)
-  codec.encode(runtime, outside_range)
+  codec.decode(runtime, codec.encode(runtime, outside_range))
   |> should.equal(
-    Error(EncodeError(
+    Error(DecodeError(
       [Field("order_id")],
       codec.IntegerOutsideRange(1, 999_999),
     )),
@@ -188,23 +203,12 @@ pub fn generated_nested_codec_matches_runtime_errors_test() {
   |> should.equal(codec.encode(runtime, outside_range))
   order_codec.encode_order_json(outside_range)
   |> should.equal(codec.encode_json(runtime, outside_range))
-
-  let unknown_status =
-    materialize_fixtures.Order(..order, status: materialize_fixtures.Unmapped)
-  codec.encode(runtime, unknown_status)
-  |> should.equal(Error(EncodeError([Field("status")], codec.UnknownEnumValue)))
-  order_codec.encode_order(unknown_status)
-  |> should.equal(codec.encode(runtime, unknown_status))
-  codec.encode(generated, unknown_status)
-  |> should.equal(codec.encode(runtime, unknown_status))
-  order_codec.encode_order_json(unknown_status)
-  |> should.equal(codec.encode_json(runtime, unknown_status))
 }
 
 pub fn generated_codec_reports_every_decode_reason_like_runtime_test() {
   let runtime = materialize_fixtures.build_order_codec()
   let generated = order_codec.order_codec()
-  let assert Ok(value.Object(fields)) = codec.encode(runtime, sample_order())
+  let assert value.Object(fields) = codec.encode(runtime, sample_order())
   let assert Ok(half) = number.parse("1.5", number.default_limits())
   let assert Ok(one) = number.from_int(1)
   let items = "items_\"list\""
@@ -296,7 +300,7 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   let assert Ok(generated_contract) = contract.from_codec(generated)
   contract.same_schema(runtime_contract, generated_contract)
   |> should.be_true
-  let assert Ok(encoded) = codec.encode(generated, order)
+  let encoded = codec.encode(generated, order)
   let assert Ok(validated) = contract.validate(runtime_contract, encoded)
   contract.decode(generated, validated) |> should.equal(Ok(order))
 
@@ -304,7 +308,7 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   let assert Ok(runtime_json) = codec.to_json(runtime, order)
   let assert Ok(generated_json) = codec.to_json(generated, order)
   json.to_string(generated_json) |> should.equal(json.to_string(runtime_json))
-  let assert Ok(wire) = codec.encode_json(runtime, order)
+  let wire = codec.encode_json(runtime, order)
   json.parse(wire, codec.decoder(generated)) |> should.equal(Ok(order))
   let bad_wire = order_json_source("0")
   json.parse(bad_wire, codec.decoder(generated))
@@ -337,13 +341,8 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   }
   codec.schema(wrapped(generated))
   |> should.equal(codec.schema(wrapped(runtime)))
-  codec.encode(
-    wrapped(generated),
-    materialize_fixtures.Order(..order, status: materialize_fixtures.Unmapped),
-  )
-  |> should.equal(
-    Error(EncodeError([Field("order"), Field("status")], codec.UnknownEnumValue)),
-  )
+  codec.encode(wrapped(generated), order)
+  |> should.equal(codec.encode(wrapped(runtime), order))
 }
 
 // --- complete JSON text ---------------------------------------------------------
@@ -366,10 +365,10 @@ pub fn generated_native_json_matches_handwritten_json_and_decodes_test() {
   ]
   let assert True =
     list.all(orders, fn(order) {
-      let assert Ok(native_text) = order_codec.encode_order_json(order)
-      let assert Ok(handwritten) = vanilla_order.encode(order)
+      let native_text = order_codec.encode_order_json(order)
+      let handwritten = vanilla_order.encode(order)
       native_text == json.to_string(handwritten)
-      && codec.encode_json(generated, order) == Ok(native_text)
+      && codec.encode_json(generated, order) == native_text
       && order_codec.decode_order_json(native_text) == Ok(order)
       && codec.decode_json(generated, native_text) == Ok(order)
     })
@@ -438,7 +437,7 @@ pub fn generated_option_codec_round_trips_omission_null_and_value_test() {
   list.each(cases, fn(pair) {
     let #(text, expected) = pair
     option_codec.decode_option_json(text) |> should.equal(Ok(expected))
-    option_codec.encode_option_json(expected) |> should.equal(Ok(text))
+    option_codec.encode_option_json(expected) |> should.equal(text)
   })
 
   let expected = DecodeError([Field("note")], codec.ExpectedString)
@@ -458,30 +457,18 @@ pub fn generated_int_accepts_exact_json_integer_forms_test() {
   |> should.equal(Error(expected))
 }
 
-pub fn native_integer_encoding_uses_existing_safety_checks_test() {
+/// On JavaScript an integer past the safe range is a double; the native
+/// and `Value` encoders write it the same way, on both targets.
+pub fn native_integer_encoding_matches_the_value_encoder_test() {
   let unsafe = max_safe_integer + 1
-  let expected = codec.encode(codec.int(), unsafe)
-  let actual = generated.encode_native_int(unsafe)
-  let assert True = case expected, actual {
-    Ok(value.Number(_)), Ok(json_int) -> json_int == json.int(unsafe)
-    Error(expected_error), Error(actual_error) -> expected_error == actual_error
-    _, _ -> False
-  }
-
-  case actual {
-    Error(error) -> {
-      error |> should.equal(EncodeError([], codec.UnsafeInteger))
-      generated.encode_native_list(generated.encode_native_int, [unsafe])
-      |> should.equal(Error(EncodeError([Index(0)], codec.UnsafeInteger)))
-      generated.encode_native_required(
-        "count",
-        generated.encode_native_int,
-        unsafe,
-      )
-      |> should.equal(Error(EncodeError([Field("count")], codec.UnsafeInteger)))
-    }
-    Ok(_) -> Nil
-  }
+  json.to_string(generated.encode_native_int(unsafe))
+  |> should.equal(codec.encode_json(codec.int(), unsafe))
+  json.to_string(
+    generated.encode_native_list(generated.encode_native_int, [
+      unsafe,
+    ]),
+  )
+  |> should.equal(codec.encode_json(codec.list(codec.int()), [unsafe]))
 }
 
 pub fn generated_int_decoder_rejects_integers_outside_its_range_test() {
@@ -495,7 +482,7 @@ pub fn generated_int_decoder_rejects_integers_outside_its_range_test() {
   )
 }
 
-pub fn generated_native_nested_integer_encoding_preserves_safety_errors_test() {
+pub fn generated_native_nested_integer_encoding_matches_runtime_test() {
   let unsafe = max_safe_integer + 1
   let runtime = materialize_fixtures.build_order_codec()
   let item =
@@ -506,37 +493,19 @@ pub fn generated_native_nested_integer_encoding_preserves_safety_errors_test() {
       True,
       materialize_fixtures.Pending,
     )
-  let expected =
-    EncodeError(
-      [Field("items_\"list\""), Index(0), Index(1)],
-      codec.UnsafeInteger,
-    )
-
-  case number.from_int(unsafe) {
-    Error(number.UnsafeNativeInteger) -> {
-      order_codec.encode_order_json(item) |> should.equal(Error(expected))
-      order_codec.encode_order(item) |> should.equal(Error(expected))
-      codec.encode(runtime, item) |> should.equal(Error(expected))
-    }
-    Error(number.NonFiniteInteger) -> should.fail()
-    Error(number.NonIntegerValue) -> should.fail()
-    Ok(_) -> {
-      order_codec.encode_order_json(item) |> should.be_ok
-      order_codec.encode_order_json(item)
-      |> should.equal(codec.encode_json(runtime, item))
-    }
-  }
+  order_codec.encode_order_json(item)
+  |> should.equal(codec.encode_json(runtime, item))
+  order_codec.encode_order(item) |> should.equal(codec.encode(runtime, item))
 }
 
 @target(erlang)
 pub fn generated_integer_range_projection_follows_wide_bounds_test() {
   let assert Ok(bound) = number.parse("1e2000", number.limits(6, 1, 2000))
   let assert Ok(maximum) = number.to_int(bound, 2001)
-  let c = codec.integer_between(-maximum, maximum)
+  let c = range_support.integer_between(-maximum, maximum)
   list.each([-maximum, maximum], fn(item) {
-    let assert Ok(raw) = codec.encode(c, item)
-    generated.encode_integer_between(-maximum, maximum, item)
-    |> should.equal(Ok(raw))
+    let raw = codec.encode(c, item)
+    generated.encode_int(item) |> should.equal(raw)
     generated.decode_integer_between(-maximum, maximum, raw)
     |> should.equal(Ok(item))
   })
@@ -551,22 +520,20 @@ pub fn native_integer_between_projects_integers_of_its_bounds_test() {
   let text = "12345678901234567890123456"
   let assert Ok(raw) = value.parse(text, value.default_limits())
 
-  codec.decode(codec.integer_between(0, maximum), raw)
+  codec.decode(range_support.integer_between(0, maximum), raw)
   |> should.equal(Ok(large))
   generated.decode_integer_between(0, maximum, raw)
   |> should.equal(Ok(large))
 
-  generated.encode_integer_between(0, maximum, large)
-  |> should.equal(codec.encode(codec.integer_between(0, maximum), large))
-  let assert Ok(encoded) =
-    generated.encode_native_integer_between(0, maximum, large)
-  json.to_string(encoded) |> should.equal(text)
+  generated.encode_int(large)
+  |> should.equal(codec.encode(range_support.integer_between(0, maximum), large))
+  json.to_string(generated.encode_native_int(large)) |> should.equal(text)
 
   // Beyond the bounds, both report the range rather than the digit count.
   let beyond = "10000000000000000000000000000000000000000"
   let assert Ok(raw) = value.parse(beyond, value.default_limits())
   let expected = Error(DecodeError([], codec.IntegerOutsideRange(0, maximum)))
-  codec.decode(codec.integer_between(0, maximum), raw)
+  codec.decode(range_support.integer_between(0, maximum), raw)
   |> should.equal(expected)
   generated.decode_integer_between(0, maximum, raw) |> should.equal(expected)
 }
@@ -663,7 +630,11 @@ pub fn codec_generation_is_deterministic_test() {
   |> should.be_true
   contains("import materialize_fixtures") |> should.be_true
   contains("import json/blueprint/internal/generated") |> should.be_true
-  contains("generated.encode_native_integer_between(1, 999_999, item)")
+  contains(
+    "generated.encode_native_int(materialize_fixtures.order_id_to(item))",
+  )
+  |> should.be_true
+  contains("generated.decode_integer_between(1, 999_999, raw)")
   |> should.be_true
   contains("codec.decode_json(order_codec(), source)") |> should.be_true
   // One parser: generated modules decode text only through the bounded
@@ -778,8 +749,8 @@ pub fn optional_definitions_decode_absent_as_none_test() {
   codec.decode_json(runtime, "{\"count\":3}") |> should.equal(Ok(Some(3)))
   codec.decode_json(runtime, "{\"count\":null}")
   |> should.equal(Error(DecodeError([Field("count")], codec.ExpectedInt)))
-  codec.encode_json(runtime, None) |> should.equal(Ok("{}"))
-  codec.encode_json(runtime, Some(3)) |> should.equal(Ok("{\"count\":3}"))
+  codec.encode_json(runtime, None) |> should.equal("{}")
+  codec.encode_json(runtime, Some(3)) |> should.equal("{\"count\":3}")
   codec.schema(runtime)
   |> result.map(codec.to_tree)
   |> should.equal(
@@ -811,10 +782,10 @@ pub fn optional_nullable_definitions_keep_absent_null_and_value_test() {
   codec.decode_json(runtime, "{\"note\":null}") |> should.equal(Ok(Some(None)))
   codec.decode_json(runtime, "{\"note\":\"hi\"}")
   |> should.equal(Ok(Some(Some("hi"))))
-  codec.encode_json(runtime, None) |> should.equal(Ok("{}"))
-  codec.encode_json(runtime, Some(None)) |> should.equal(Ok("{\"note\":null}"))
+  codec.encode_json(runtime, None) |> should.equal("{}")
+  codec.encode_json(runtime, Some(None)) |> should.equal("{\"note\":null}")
   codec.encode_json(runtime, Some(Some("hi")))
-  |> should.equal(Ok("{\"note\":\"hi\"}"))
+  |> should.equal("{\"note\":\"hi\"}")
 }
 
 pub fn nullable_definitions_are_options_test() {
@@ -823,7 +794,7 @@ pub fn nullable_definitions_are_options_test() {
 
   codec.decode_json(runtime, "null") |> should.equal(Ok(None))
   codec.decode_json(runtime, "4") |> should.equal(Ok(Some(4)))
-  codec.encode_json(runtime, None) |> should.equal(Ok("null"))
+  codec.encode_json(runtime, None) |> should.equal("null")
   codec.schema(runtime)
   |> should.equal(codec.schema(codec.nullable(codec.int())))
 
@@ -831,19 +802,19 @@ pub fn nullable_definitions_are_options_test() {
     codegen.compile("generated/maybe", "maybe", definition)
   content
   |> string.contains(
-    "pub fn encode_maybe(item: option.Option(Int)) -> Result(value.Value, codec.EncodeError)",
+    "pub fn encode_maybe(item: option.Option(Int)) -> value.Value",
   )
   |> should.be_true
 }
 
 pub fn integer_between_definitions_are_total_test() {
-  let in_order: codegen.Definition(Int) = codegen.integer_between(1, 3)
+  let in_order: codegen.Definition(Int) = range_support.definition_between(1, 3)
   codec.decode_json(codegen.runtime(in_order), "3") |> should.equal(Ok(3))
   codec.decode_json(codegen.runtime(in_order), "4")
   |> should.equal(Error(DecodeError([], codec.IntegerOutsideRange(1, 3))))
   let assert Ok(_) = codegen.compile("generated/small", "small", in_order)
 
-  let single = codegen.integer_between(-7, -7)
+  let single = range_support.definition_between(-7, -7)
   codec.decode_json(codegen.runtime(single), "-7") |> should.equal(Ok(-7))
   let assert Ok(codegen.GeneratedModule(_, content, _)) =
     codegen.compile("generated/single", "single", single)
@@ -852,7 +823,7 @@ pub fn integer_between_definitions_are_total_test() {
   |> should.be_true
 
   // Reversed bounds are a definition mistake that compile reports.
-  let reversed = codegen.integer_between(5, 1)
+  let reversed = range_support.definition_between(5, 1)
   codec.check(codegen.runtime(reversed))
   |> should.equal(Error(codec.ReversedIntegerBounds(5, 1)))
   codegen.compile("generated/reversed", "reversed", reversed)
@@ -868,7 +839,7 @@ pub fn integer_between_definitions_are_total_test() {
 
 @target(javascript)
 pub fn integer_between_unsafe_bounds_are_reported_by_compile_test() {
-  let unsafe = codegen.integer_between(0, max_safe_integer + 1)
+  let unsafe = range_support.definition_between(0, max_safe_integer + 1)
   codegen.compile("generated/unsafe", "unsafe", unsafe)
   |> should.equal(
     Error(

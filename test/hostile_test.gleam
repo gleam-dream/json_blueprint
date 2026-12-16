@@ -1,3 +1,4 @@
+import enum_support
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -7,6 +8,7 @@ import json/blueprint/codec.{Field}
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
+import range_support
 
 fn default_test_limits() -> value.Limits {
   value.default_limits()
@@ -82,16 +84,16 @@ pub fn codec_roundtrip_laws_property_test() {
 
   list.each(all_ints, fn(i) {
     // Identity law: decode(encode(v)) == Ok(v)
-    let assert Ok(encoded) = codec.encode(int_c, i)
+    let encoded = codec.encode(int_c, i)
     let assert Ok(decoded) = codec.decode(int_c, encoded)
     decoded |> should.equal(i)
 
     // Idempotence: encode(decode(enc)) == Ok(enc)
-    let assert Ok(re_encoded) = codec.encode(int_c, decoded)
+    let re_encoded = codec.encode(int_c, decoded)
     re_encoded |> should.equal(encoded)
 
     // Through text as well
-    let assert Ok(text) = codec.encode_json(int_c, i)
+    let text = codec.encode_json(int_c, i)
     codec.decode_json(int_c, text) |> should.equal(Ok(i))
   })
 
@@ -109,17 +111,17 @@ pub fn codec_roundtrip_laws_property_test() {
     "control: \u{0001}\u{001F}",
   ]
   list.each(str_edge_cases, fn(s) {
-    let assert Ok(encoded) = codec.encode(str_c, s)
+    let encoded = codec.encode(str_c, s)
     let assert Ok(decoded) = codec.decode(str_c, encoded)
     decoded |> should.equal(s)
-    let assert Ok(text) = codec.encode_json(str_c, s)
+    let text = codec.encode_json(str_c, s)
     codec.decode_json(str_c, text) |> should.equal(Ok(s))
   })
 
   // 3. Boolean codec: True and False roundtrip
   let bool_c = codec.bool()
   list.each([True, False], fn(b) {
-    let assert Ok(encoded) = codec.encode(bool_c, b)
+    let encoded = codec.encode(bool_c, b)
     let assert Ok(decoded) = codec.decode(bool_c, encoded)
     decoded |> should.equal(b)
   })
@@ -128,7 +130,7 @@ pub fn codec_roundtrip_laws_property_test() {
   let list_int_c = codec.list(int_c)
   let list_cases = [[], [0], [1, 2, 3], [-10, 0, 10, 20, 30], int_edge_cases]
   list.each(list_cases, fn(l) {
-    let assert Ok(encoded) = codec.encode(list_int_c, l)
+    let encoded = codec.encode(list_int_c, l)
     let assert Ok(decoded) = codec.decode(list_int_c, encoded)
     decoded |> should.equal(l)
   })
@@ -137,7 +139,7 @@ pub fn codec_roundtrip_laws_property_test() {
   let null_str_c = codec.nullable(str_c)
   let null_cases = [None, Some(""), Some("present"), Some("雪猫")]
   list.each(null_cases, fn(n) {
-    let assert Ok(encoded) = codec.encode(null_str_c, n)
+    let encoded = codec.encode(null_str_c, n)
     let assert Ok(decoded) = codec.decode(null_str_c, encoded)
     decoded |> should.equal(n)
   })
@@ -151,16 +153,16 @@ pub fn codec_roundtrip_laws_property_test() {
     #("unicode", 9_007_199_254_740_991),
   ]
   list.each(pair_cases, fn(p) {
-    let assert Ok(encoded) = codec.encode(pair_c, p)
+    let encoded = codec.encode(pair_c, p)
     let assert Ok(decoded) = codec.decode(pair_c, encoded)
     decoded |> should.equal(p)
   })
 
   // 7. Integer range roundtrip for values in bounds [-50, 50]
-  let range_c = codec.integer_between(-50, 50)
+  let range_c = range_support.integer_between(-50, 50)
   let range_valid_cases = [-50, -49, -25, -1, 0, 1, 25, 49, 50]
   list.each(range_valid_cases, fn(v) {
-    let assert Ok(encoded) = codec.encode(range_c, v)
+    let encoded = codec.encode(range_c, v)
     let assert Ok(decoded) = codec.decode(range_c, encoded)
     decoded |> should.equal(v)
   })
@@ -168,19 +170,19 @@ pub fn codec_roundtrip_laws_property_test() {
   // 8. Union codec with payload and unit variants
   let side_cases = [Left(0), Left(-7), Right(""), Right("雪猫"), Neither]
   list.each(side_cases, fn(s) {
-    let assert Ok(encoded) = codec.encode(side_codec(), s)
+    let encoded = codec.encode(side_codec(), s)
     let assert Ok(decoded) = codec.decode(side_codec(), encoded)
     decoded |> should.equal(s)
   })
   codec.encode_json(side_codec(), Neither)
-  |> should.equal(Ok("{\"tag\":\"neither\"}"))
+  |> should.equal("{\"tag\":\"neither\"}")
   codec.encode_json(side_codec(), Left(3))
-  |> should.equal(Ok("{\"tag\":\"left\",\"value\":3}"))
+  |> should.equal("{\"tag\":\"left\",\"value\":3}")
 }
 
 pub fn codec_rejection_laws_property_test() {
   // 1. Integer Range Rejection Law: values outside [-50, 50] must be rejected by both encode and decode
-  let range_c = codec.integer_between(-50, 50)
+  let range_c = range_support.integer_between(-50, 50)
   let out_of_range_values = [
     -51,
     -52,
@@ -194,12 +196,6 @@ pub fn codec_rejection_laws_property_test() {
     -9_007_199_254_740_991,
   ]
   list.each(out_of_range_values, fn(bad_val) {
-    // Encode rejection
-    codec.encode(range_c, bad_val)
-    |> should.equal(
-      Error(codec.EncodeError([], codec.IntegerOutsideRange(-50, 50))),
-    )
-
     // Decode rejection
     let assert Ok(bad_num) = number.from_int(bad_val)
     codec.decode(range_c, value.Number(bad_num))
@@ -219,7 +215,11 @@ pub fn codec_rejection_laws_property_test() {
 
   // 2. String Enum Domain Rejection Law: strings not in domain must be rejected
   let enum_c =
-    codec.string_enum([#("red", "Red"), #("green", "Green"), #("blue", "Blue")])
+    enum_support.string_enum([
+      #("red", "Red"),
+      #("green", "Green"),
+      #("blue", "Blue"),
+    ])
   let disallowed_enum_strings = [
     "", "RED", "Green", "BLUE", "yellow", "red\n", " blue", "blue ", "1",
   ]
@@ -227,8 +227,6 @@ pub fn codec_rejection_laws_property_test() {
     codec.decode(enum_c, value.String(bad_str))
     |> should.equal(Error(codec.DecodeError([], codec.UnknownEnumLabel)))
   })
-  codec.encode(enum_c, "Purple")
-  |> should.equal(Error(codec.EncodeError([], codec.UnknownEnumValue)))
 
   // 3. Type Mismatch Rejection Law: passing wrong value variant must return Expected*
   let int_c = codec.int()
@@ -430,7 +428,8 @@ pub fn hostile_validation_test() {
   let assert Ok(huge) = number.parse("1e900", number.default_limits())
   let assert Ok(any_int) = contract.from_codec(codec.int())
   contract.validate(any_int, value.Number(huge)) |> should.be_ok
-  let assert Ok(bounded) = contract.from_codec(codec.integer_between(0, 10))
+  let assert Ok(bounded) =
+    contract.from_codec(range_support.integer_between(0, 10))
   contract.validate(bounded, value.Number(huge))
   |> should.equal(
     Error(contract.ValidationError([], codec.IntegerOutsideRange(0, 10))),
@@ -473,6 +472,7 @@ pub fn hostile_repeated_label_document_test() {
 pub fn hostile_large_enum_document_test() {
   let assert Ok(remote) =
     contract.parse(enum_document(100_000), value.default_limits())
-  codec.decode(contract.value_codec(remote), value.String("l99999"))
-  |> should.equal(Ok(value.String("l99999")))
+  let assert Ok(decoded) =
+    codec.decode(contract.value_codec(remote), value.String("l99999"))
+  contract.value(decoded) |> should.equal(value.String("l99999"))
 }

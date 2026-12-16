@@ -93,9 +93,9 @@ pub fn described_schema_reaches_fields_and_preserves_behavior_test() {
   )
   |> should.equal(Ok(#("Ada", 37, Some(None))))
   codec.encode_json(described, #("Ada", 37, None))
-  |> should.equal(Ok("{\"name\":\"Ada\",\"age\":37}"))
+  |> should.equal("{\"name\":\"Ada\",\"age\":37}")
   codec.encode_json(described, #("Ada", 37, Some(Some("A"))))
-  |> should.equal(Ok("{\"name\":\"Ada\",\"age\":37,\"nickname\":\"A\"}"))
+  |> should.equal("{\"name\":\"Ada\",\"age\":37,\"nickname\":\"A\"}")
 }
 
 pub fn description_replacement_and_unknown_schema_test() {
@@ -115,7 +115,7 @@ pub fn description_replacement_and_unknown_schema_test() {
   )
   let custom =
     codec.custom(
-      encode: fn(item: String) { Ok(value.String(item)) },
+      encode: fn(item: String) { value.String(item) },
       decode: fn(_) { Error(codec.DecodeError([], codec.ExpectedString)) },
       schema: None,
       placeholder: "",
@@ -143,7 +143,7 @@ pub fn public_decode_error_renderer_handles_paths_and_private_values_test() {
   codec.describe_decode_error(codec.decode_failure(""))
   |> should.equal("$: custom validation failed")
 
-  codec.describe_encode_error(codec.EncodeError(
+  codec.describe_decode_error(codec.DecodeError(
     [Field("total")],
     codec.Custom("total differs from the line sum"),
   ))
@@ -202,7 +202,7 @@ pub fn schema_json_exports_complete_document_test() {
 pub fn schema_json_rejects_unknown_schema_test() {
   let custom =
     codec.custom(
-      encode: fn(item: String) { Ok(value.String(item)) },
+      encode: fn(item: String) { value.String(item) },
       decode: fn(raw) {
         case raw {
           value.String(item) -> Ok(item)
@@ -220,12 +220,12 @@ pub fn schema_json_rejects_unknown_schema_test() {
 
   // The codec still encodes and decodes
   codec.decode_json(codec.list(custom), "[\"a\"]") |> should.equal(Ok(["a"]))
-  codec.encode_json(codec.list(custom), ["a"]) |> should.equal(Ok("[\"a\"]"))
+  codec.encode_json(codec.list(custom), ["a"]) |> should.equal("[\"a\"]")
 }
 
 pub fn record_public_usage_test() {
   codec.encode_json(person_codec(), Person("Ada", 37, None))
-  |> should.equal(Ok("{\"name\":\"Ada\",\"age\":37}"))
+  |> should.equal("{\"name\":\"Ada\",\"age\":37}")
   codec.decode_json(person_codec(), "{\"name\":\"Ada\",\"age\":37}")
   |> should.equal(Ok(Person("Ada", 37, None)))
   codec.decode_json(
@@ -234,7 +234,7 @@ pub fn record_public_usage_test() {
   )
   |> should.equal(Ok(Person("Ada", 37, Some("A"))))
   codec.encode_json(person_codec(), Person("Ada", 37, Some("A")))
-  |> should.equal(Ok("{\"name\":\"Ada\",\"age\":37,\"nickname\":\"A\"}"))
+  |> should.equal("{\"name\":\"Ada\",\"age\":37,\"nickname\":\"A\"}")
 
   codec.decode(person_codec(), value.Object([#("name", value.String("Ada"))]))
   |> should.equal(Error(codec.DecodeError([Field("age")], codec.MissingField)))

@@ -2,7 +2,7 @@ import gleam/dynamic/decode
 import gleam/json
 import gleam/option.{None, Some}
 import gleeunit/should
-import json/blueprint/codec.{DecodeError, EncodeError, Field}
+import json/blueprint/codec.{DecodeError, Field}
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures
@@ -10,11 +10,11 @@ import materialize_fixtures
 pub fn runtime_nested_codec_json_matches_value_renderer_test() {
   let runtime = materialize_fixtures.build_order_codec()
   let order = sample_order()
-  let assert Ok(encoded_value) = codec.encode(runtime, order)
+  let encoded_value = codec.encode(runtime, order)
   let expected_json = value.to_string(encoded_value)
 
   codec.encode_json(runtime, order)
-  |> should.equal(Ok(expected_json))
+  |> should.equal(expected_json)
   codec.decode_json(runtime, expected_json)
   |> should.equal(Ok(order))
 }
@@ -29,10 +29,10 @@ pub fn runtime_json_operations_preserve_arbitrary_numbers_test() {
   let assert Ok(arbitrary) =
     number.parse("9007199254740993.123456789e20", limits)
   let number_codec = codec.number()
-  let assert Ok(encoded_value) = codec.encode(number_codec, arbitrary)
+  let encoded_value = codec.encode(number_codec, arbitrary)
 
   codec.encode_json(number_codec, arbitrary)
-  |> should.equal(Ok(value.to_string(encoded_value)))
+  |> should.equal(value.to_string(encoded_value))
   codec.decode_json(number_codec, value.to_string(encoded_value))
   |> should.equal(Ok(arbitrary))
 }
@@ -68,11 +68,11 @@ pub fn custom_codec_json_operations_use_its_value_functions_test() {
     )
 
   codec.encode(custom, "Gleam")
-  |> should.equal(Ok(value.String("value:Gleam")))
+  |> should.equal(value.String("value:Gleam"))
   codec.decode(custom, value.String("wire"))
   |> should.equal(Ok("value-decoded:wire"))
   codec.encode_json(custom, "Gleam")
-  |> should.equal(Ok("\"value:Gleam\""))
+  |> should.equal("\"value:Gleam\"")
   codec.decode_json(custom, "\"wire\"")
   |> should.equal(Ok("value-decoded:wire"))
   codec.decode_json(custom, "{\"native\":\"Gleam\"}")
@@ -127,9 +127,9 @@ pub fn to_json_rejects_numbers_without_an_exact_gleam_json_form_test() {
   let numbers = codec.list(codec.number())
   let assert Ok(one) = number.from_int(1)
 
-  codec.encode_json(numbers, [one, huge]) |> should.equal(Ok("[1,1e400]"))
+  codec.encode_json(numbers, [one, huge]) |> should.equal("[1,1e400]")
   case codec.to_json(numbers, [one, huge]) {
-    Error(EncodeError([codec.Index(1)], codec.UnrepresentableNumber(found))) ->
+    Error(codec.UnrepresentableNumber([codec.Index(1)], found)) ->
       found |> should.equal(huge)
     _ -> should.fail()
   }
@@ -138,7 +138,7 @@ pub fn to_json_rejects_numbers_without_an_exact_gleam_json_form_test() {
 pub fn custom_codec_creates_runtime_json_operations_test() {
   let runtime =
     codec.custom(
-      encode: fn(item: String) { Ok(value.String(item)) },
+      encode: fn(item: String) { value.String(item) },
       decode: fn(raw: value.Value) {
         case raw {
           value.String(item) -> Ok(item)
@@ -150,17 +150,17 @@ pub fn custom_codec_creates_runtime_json_operations_test() {
     )
 
   codec.encode_json(runtime, "parts")
-  |> should.equal(Ok("\"parts\""))
+  |> should.equal("\"parts\"")
   codec.decode_json(runtime, "\"parts\"")
   |> should.equal(Ok("parts"))
   codec.decode_json(runtime, "[\"parts\"]")
   |> should.equal(Error(DecodeError([], codec.ExpectedString)))
 }
 
-pub fn custom_codec_failure_helpers_build_custom_reasons_test() {
+pub fn custom_codec_decode_failure_builds_a_custom_reason_test() {
   let refusing =
     codec.custom(
-      encode: fn(_: String) { Error(codec.encode_failure("never encodes")) },
+      encode: fn(text: String) { value.String(text) },
       decode: fn(_) { Error(codec.decode_failure("never decodes")) },
       schema: None,
       placeholder: "",
@@ -170,10 +170,7 @@ pub fn custom_codec_failure_helpers_build_custom_reasons_test() {
     codec.success(text)
   }
 
-  codec.encode(wrapped, "x")
-  |> should.equal(
-    Error(EncodeError([Field("text")], codec.Custom("never encodes"))),
-  )
+  codec.encode_json(wrapped, "x") |> should.equal("{\"text\":\"x\"}")
   codec.decode_json(wrapped, "{\"text\":\"x\"}")
   |> should.equal(
     Error(DecodeError([Field("text")], codec.Custom("never decodes"))),
@@ -184,8 +181,8 @@ pub fn custom_codec_failure_helpers_build_custom_reasons_test() {
   |> should.equal("$[\"text\"]: never decodes")
 }
 
-fn prefixed_encode(item: String) -> Result(value.Value, codec.EncodeError) {
-  Ok(value.String("value:" <> item))
+fn prefixed_encode(item: String) -> value.Value {
+  value.String("value:" <> item)
 }
 
 fn prefixed_decode(raw: value.Value) -> Result(String, codec.DecodeError) {

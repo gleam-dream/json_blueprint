@@ -159,7 +159,12 @@ pub fn try_map_copy_cost_grows_by_equal_steps_test() {
   let base = fixtures.profile_codec()
   layers(
     base,
-    codec.try_map(_, decode: Ok, encode: Ok, placeholder: fixtures.nobody()),
+    codec.try_map(
+      _,
+      decode: Ok,
+      encode: fn(item) { item },
+      placeholder: fixtures.nobody(),
+    ),
     grows_by_equal_steps,
   )
 }

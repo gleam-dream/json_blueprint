@@ -2,9 +2,11 @@
 //// `codec_probe_runner`. Every line was generated on json_blueprint 2.1.1
 //// (commit 323f133) with Gleam 1.19.2, Erlang/OTP 29 and Node 24, and is
 //// the same on both targets, except the `adr-0018` cases: they follow
-//// ADR 0018 (2.2.0), which changed them from 2.1.1. A line changes only
-//// in a commit that names the design or ADR change it follows; new cases
-//// are appended.
+//// ADR 0018 (2.2.0), which changed them from 2.1.1. Encoding cases follow
+//// ADR 0022, which made encoding total: a case that returned an encode
+//// error now writes its value, or panics on a definition mistake. A line
+//// changes only in a commit that names the design or ADR change it
+//// follows; new cases are appended.
 
 pub const lines = [
   "construct =>  | trace: order_codec",
@@ -50,9 +52,9 @@ pub const lines = [
   "decode bad 13 => error $[\"note\"]: expected a string | trace: id.decode 1; after id 1; total_of []; total.decode",
   "decode bad 14 => error $: expected an object | trace: ",
   "decode bad 15 => unparsable | trace: ",
-  "encode bad 0 => error $[\"total\"]: total differs | trace: get id; id.encode 1; after id 1; get items; item.encode 2; item.encode 3; total_of [2,3]; get total; total.encode",
-  "encode bad 1 => error $[\"shape\"][\"value\"]: integer outside range 0 to 10 | trace: get id; id.encode 1; after id 1; get items; total_of []; get total; total.encode; get note; get shape; match",
-  "encode bad 2 => error $[\"at\"][1]: number outside range -1.5 to 1e3 | trace: get id; id.encode 1; after id 1; get items; total_of []; get total; total.encode; get note; get shape; match; get kind; get at",
+  "encode bad 0 => ok {\"id\":1,\"items\":[2,3],\"total\":6,\"shape\":{\"tag\":\"empty\"},\"kind\":\"a\",\"at\":[0.5,2]} | trace: get id; id.encode 1; after id 1; get items; item.encode 2; item.encode 3; total_of [2,3]; get total; total.encode; get note; get shape; match; get kind; get at; success",
+  "encode bad 1 => ok {\"id\":1,\"items\":[],\"total\":0,\"shape\":{\"tag\":\"square\",\"value\":11},\"kind\":\"a\",\"at\":[0.5,2]} | trace: get id; id.encode 1; after id 1; get items; total_of []; get total; total.encode; get note; get shape; match; get kind; get at; success",
+  "encode bad 2 => ok {\"id\":1,\"items\":[],\"total\":0,\"shape\":{\"tag\":\"empty\"},\"kind\":\"a\",\"at\":[0.5,10000]} | trace: get id; id.encode 1; after id 1; get items; total_of []; get total; total.encode; get note; get shape; match; get kind; get at; success",
   "check repeated field => error field \"a\" appears twice | trace: ",
   "encode repeated field => panic json_blueprint: invalid codec definition: field \"a\" appears twice | trace: ",
   "decode repeated field => panic json_blueprint: invalid codec definition: field \"a\" appears twice | trace: ",
@@ -80,12 +82,12 @@ pub const lines = [
   "custom schema => {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"string\"},\"v\":{},\"n\":{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}},\"required\":[\"x\",\"v\"],\"additionalProperties\":false} | trace: ",
   "unknown schema => unknown | trace: ",
   "described encode => ok {\"id\":1,\"items\":[2,3],\"total\":5,\"note\":\"hi\",\"shape\":{\"tag\":\"circle\",\"value\":4},\"kind\":\"b\",\"at\":[0.5,2]} | trace: get id; id.encode 1; after id 1; get items; item.encode 2; item.encode 3; total_of [2,3]; get total; total.encode; get note; note.encode; get shape; match; radius.encode 4; get kind; get at; success",
-  "nullable null inside => error $: the inner value of a nullable encoded as null | trace: ",
-  "int too long => refused | trace: ",
+  "nullable null inside => panic json_blueprint: invalid codec definition: nullable wraps a codec whose JSON can already be null, such as another nullable or value() | trace: ",
+  "int too long => ok | trace: ",
   "float out of range => error $: number outside the float range | trace: ",
   "int digits => error $: expected an integer | trace: ",
   "int spelling => ok 12 | trace: ",
-  "enum unknown value => error $: value is not in the enum | trace: ",
+  "enum unknown value => ok \"2\" | trace: ",
   "decoder failure placeholder => error | trace: order_codec; id.decode 0; after id 0; total_of []; radius.decode 0; construct circle; success",
   "adr-0018 foreign tagging function => panic json_blueprint: the union with tags \"inner\" was given a value tagged by a tagging function or tagged value from another codec.union; in `match`, use only what this union's `variant` and `unit_variant` pass on | trace: ",
   "adr-0018 foreign tagged value => panic json_blueprint: the union with tags \"inner\" was given a value tagged by a tagging function or tagged value from another codec.union; in `match`, use only what this union's `variant` and `unit_variant` pass on | trace: ",

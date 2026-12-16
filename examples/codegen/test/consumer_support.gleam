@@ -22,19 +22,19 @@ pub fn decimal(text: String) -> number.Number {
 }
 
 pub fn sample(count: Int) -> order.Order {
+  let assert Ok(quantity) = order.new_order_items_item_quantity(2)
+  let assert Ok(unit_price) =
+    order.new_order_items_item_unit_price(decimal("12.34567890123456789"))
+  let assert Ok(order_id) = order.new_order_order_id(42)
   order.Order(
     active: True,
     items: list.repeat(
-      order.OrderItemsItem(
-        quantity: 2,
-        sku: "paper",
-        unit_price: decimal("12.34567890123456789"),
-      ),
+      order.OrderItemsItem(quantity:, sku: "paper", unit_price:),
       count,
     ),
     labels: Some(["office", "priority"]),
     note: Some(Some("leave at reception")),
-    order_id: 42,
+    order_id:,
     reference: None,
     shipping: order.OrderShipping(address: "Example Street", coordinates: #(
       decimal("-23.55"),
@@ -46,8 +46,20 @@ pub fn sample(count: Int) -> order.Order {
 pub fn handwritten_codec() -> codec.Codec(order.Order) {
   let string_codec = codec.string()
   let number_codec = codec.number()
-  let quantity_codec = codec.integer_between(1, 100)
-  let price_codec = codec.number_between(decimal("0"), decimal("99999.99"))
+  let quantity_codec =
+    codec.integer_between(
+      1,
+      100,
+      decode: order.new_order_items_item_quantity,
+      encode: order.order_items_item_quantity_value,
+    )
+  let price_codec =
+    codec.number_between(
+      decimal("0"),
+      decimal("99999.99"),
+      decode: order.new_order_items_item_unit_price,
+      encode: order.order_items_item_unit_price_value,
+    )
   let coordinates_codec = codec.pair(number_codec, number_codec)
   let item = {
     use quantity <- codec.field("quantity", quantity_codec, get: fn(i) {
@@ -71,7 +83,12 @@ pub fn handwritten_codec() -> codec.Codec(order.Order) {
   let labels_codec = codec.list(string_codec)
   let nullable_string = codec.nullable(string_codec)
   let id_codec =
-    codec.integer_between(1, 999_999)
+    codec.integer_between(
+      1,
+      999_999,
+      decode: order.new_order_order_id,
+      encode: order.order_order_id_value,
+    )
     |> codec.describe("Application order identifier")
   {
     use active <- codec.field("active", active_codec, get: fn(o) { o.active })

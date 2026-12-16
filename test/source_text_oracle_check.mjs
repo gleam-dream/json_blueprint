@@ -100,15 +100,12 @@ const numbers = [
 ];
 for (const token of numbers) {
   const number = ok(c.decode_json(c.number(), token), token);
-  const encoded = ok(c.encode_json(c.number(), number), token);
+  const encoded = c.encode_json(c.number(), number);
   assert.deepEqual(exact(encoded), exact(token), token);
   const list = c.list(c.number());
   const listText = `[${token},${token}]`;
   const listValue = ok(c.decode_json(list, listText), token);
-  assert.deepEqual(
-    meaning(ok(c.encode_json(list, listValue), token)),
-    meaning(listText),
-  );
+  assert.deepEqual(meaning(c.encode_json(list, listValue)), meaning(listText));
   publicAgreement(token, token);
   publicAgreement(`{"__proto__":${token},"nested":[${token}]}`, token);
 }

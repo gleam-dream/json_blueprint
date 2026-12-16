@@ -79,27 +79,54 @@ pub type Choice(a) {
 }
 
 fn regime_codec() -> Codec(Regime) {
-  codec.string_enum([
-    #("simples", Simples),
-    #("presumido", Presumido),
-    #("real", Real),
-  ])
+  codec.string_enum(
+    [
+      #("simples", Simples),
+      #("presumido", Presumido),
+      #("real", Real),
+    ],
+    fn(regime) {
+      case regime {
+        Simples -> "simples"
+        Presumido -> "presumido"
+        Real -> "real"
+      }
+    },
+  )
 }
 
 fn stage_codec() -> Codec(Stage) {
-  codec.string_enum([
-    #("lead", Lead),
-    #("active", Active),
-    #("churned", Churned),
-  ])
+  codec.string_enum(
+    [
+      #("lead", Lead),
+      #("active", Active),
+      #("churned", Churned),
+    ],
+    fn(stage) {
+      case stage {
+        Lead -> "lead"
+        Active -> "active"
+        Churned -> "churned"
+      }
+    },
+  )
 }
 
 fn channel_codec() -> Codec(Channel) {
-  codec.string_enum([
-    #("whatsapp", Whatsapp),
-    #("email", Email),
-    #("phone", Phone),
-  ])
+  codec.string_enum(
+    [
+      #("whatsapp", Whatsapp),
+      #("email", Email),
+      #("phone", Phone),
+    ],
+    fn(channel) {
+      case channel {
+        Whatsapp -> "whatsapp"
+        Email -> "email"
+        Phone -> "phone"
+      }
+    },
+  )
 }
 
 pub fn profile_codec() -> Codec(Profile) {

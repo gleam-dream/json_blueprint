@@ -39,7 +39,8 @@ pub fn object_root(input: Codec(a)) -> Bool {
 /// change between runs: `ticket-1`, `ticket-2` and so on in the order given.
 /// `ids` must be distinct and not empty.
 pub fn stable_choice(ids: List(String)) -> Result(Schema, DefinitionError) {
-  let choice = codec.string_enum(list.map(ids, fn(id) { #(id, id) }))
+  let choice =
+    codec.string_enum(list.map(ids, fn(id) { #(id, id) }), fn(id) { id })
   use choice <- result.try(codec.check(choice))
   let assert Ok(schema) = codec.schema(choice)
   let stand_ins =
@@ -62,7 +63,14 @@ pub fn demonstrate() -> String {
   assert codec.view(stable) == codec.StringEnumSchema(["ticket-1", "ticket-2"])
   // Two labels of one enumeration may not become the same string.
   let assert Ok(schema) =
-    codec.schema(codec.string_enum([#("a", 1), #("b", 2)]))
+    codec.schema(
+      codec.string_enum([#("a", 1), #("b", 2)], fn(n) {
+        case n {
+          1 -> "a"
+          _ -> "b"
+        }
+      }),
+    )
   assert codec.map_enum_labels(schema, fn(_) { "same" })
     == Error(codec.DuplicateEnumLabel("same"))
   "records and unions have an object root; lists and raw values do not"

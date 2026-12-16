@@ -7,7 +7,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "E0E92B4962748106A03D4A3F97CCE308930581CD"
+  "5377437DF87EB6551E8233121E9CA3F463F24D70"
 
 const unicode_schema_value: schema_tree.Tree =
   schema_tree.DescribedSchema(
@@ -27,9 +27,7 @@ const unicode_compiled_property_names: List(String) = [
   "quote\"́ slash\\́ control\u{0}",
 ]
 
-fn unicode_compiled_properties_value_encode(
-  item: String,
-) -> Result(value.Value, codec.EncodeError) {
+fn unicode_compiled_properties_value_encode(item: String) -> value.Value {
   generated.encode_string(item)
 }
 
@@ -39,10 +37,8 @@ fn unicode_compiled_properties_value_decode(
   generated.decode_string(raw)
 }
 
-fn unicode_compiled_properties_value_native_encode(
-  item: String,
-) -> Result(json.Json, codec.EncodeError) {
-  Ok(json.string(item))
+fn unicode_compiled_properties_value_native_encode(item: String) -> json.Json {
+  json.string(item)
 }
 
 fn unicode_compiled_properties_value_strict_decode(
@@ -53,7 +49,7 @@ fn unicode_compiled_properties_value_strict_decode(
 
 fn unicode_compiled_properties_encode(
   item: String,
-) -> Result(List(#(String, value.Value)), codec.EncodeError) {
+) -> List(#(String, value.Value)) {
   generated.encode_required(
     "quote\"́ slash\\́ control\u{0}",
     unicode_compiled_properties_value_encode,
@@ -73,7 +69,7 @@ fn unicode_compiled_properties_decode(
 
 fn unicode_compiled_properties_native_encode(
   item: String,
-) -> Result(List(#(String, json.Json)), codec.EncodeError) {
+) -> List(#(String, json.Json)) {
   generated.encode_native_required(
     "quote\"́ slash\\́ control\u{0}",
     unicode_compiled_properties_value_native_encode,
@@ -91,9 +87,7 @@ fn unicode_compiled_properties_strict_decode(
   )
 }
 
-fn unicode_compiled_encode(
-  item: String,
-) -> Result(value.Value, codec.EncodeError) {
+fn unicode_compiled_encode(item: String) -> value.Value {
   generated.encode_object(unicode_compiled_properties_encode, item)
 }
 
@@ -107,9 +101,7 @@ fn unicode_compiled_decode(
   )
 }
 
-fn unicode_compiled_native_encode(
-  item: String,
-) -> Result(json.Json, codec.EncodeError) {
+fn unicode_compiled_native_encode(item: String) -> json.Json {
   generated.encode_native_object(
     unicode_compiled_properties_native_encode,
     item,
@@ -126,7 +118,7 @@ fn unicode_compiled_strict_decode(
   )
 }
 
-pub fn encode_unicode(item: String) -> Result(value.Value, codec.EncodeError) {
+pub fn encode_unicode(item: String) -> value.Value {
   unicode_compiled_encode(item)
 }
 
@@ -134,11 +126,8 @@ pub fn decode_unicode(raw: value.Value) -> Result(String, codec.DecodeError) {
   unicode_compiled_decode(raw)
 }
 
-pub fn encode_unicode_json(item: String) -> Result(String, codec.EncodeError) {
-  case unicode_compiled_native_encode(item) {
-    Error(error) -> Error(error)
-    Ok(encoded) -> Ok(json.to_string(encoded))
-  }
+pub fn encode_unicode_json(item: String) -> String {
+  json.to_string(unicode_compiled_native_encode(item))
 }
 
 pub fn decode_unicode_json(

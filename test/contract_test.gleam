@@ -3,6 +3,7 @@
 //// `describe_validation_error`. Schema documents are in
 //// `contract_document_test`.
 
+import enum_support
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -14,6 +15,7 @@ import json/blueprint/contract
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value.{type Value}
+import range_support
 
 fn int_num(n: Int) -> number.Number {
   let assert Ok(num) = number.from_int(n)
@@ -41,7 +43,11 @@ pub type Decision {
 
 fn decision_codec() -> Codec(Decision) {
   let approve = {
-    use qty <- codec.field("qty", codec.integer_between(1, 10), get: fn(q) { q })
+    use qty <- codec.field(
+      "qty",
+      range_support.integer_between(1, 10),
+      get: fn(q) { q },
+    )
     codec.success(qty)
   }
   let decline = {
@@ -264,7 +270,7 @@ pub fn from_codec_matches_from_schema_test() {
   // A codec without a schema has no contract
   let unknown =
     codec.custom(
-      encode: fn(_: Int) { Ok(value.Null) },
+      encode: fn(_: Int) { value.Null },
       decode: fn(_) { Ok(0) },
       schema: None,
       placeholder: 0,
@@ -525,15 +531,15 @@ pub fn validation_reasons_match_decoding_test() {
     codec.ExpectedInt,
   )
   agree(codec.nullable(codec.int()), value.String("x"), [], codec.ExpectedInt)
-  let level = codec.string_enum([#("low", Low), #("high", High)])
+  let level = enum_support.string_enum([#("low", Low), #("high", High)])
   agree(level, value.String("medium"), [], codec.UnknownEnumLabel)
   agree(level, int_value(1), [], codec.ExpectedString)
-  let bounded = codec.integer_between(1, 10)
+  let bounded = range_support.integer_between(1, 10)
   agree(bounded, int_value(0), [], codec.IntegerOutsideRange(1, 10))
   agree(bounded, int_value(11), [], codec.IntegerOutsideRange(1, 10))
   agree(bounded, decimal_value("2.5"), [], codec.ExpectedInt)
   agree(bounded, value.String("2"), [], codec.ExpectedInt)
-  let unit = codec.number_between(int_num(0), int_num(1))
+  let unit = range_support.number_between(int_num(0), int_num(1))
   agree(
     unit,
     int_value(2),
@@ -615,7 +621,7 @@ pub fn validation_reasons_match_decoding_test() {
 pub fn validation_accepts_what_decoding_accepts_test() {
   // Nullable accepts null and the inner value
   let assert Ok(nullable) =
-    contract.from_codec(codec.nullable(codec.integer_between(1, 3)))
+    contract.from_codec(codec.nullable(range_support.integer_between(1, 3)))
   contract.validate(nullable, value.Null) |> should.be_ok
   contract.validate(nullable, int_value(2)) |> should.be_ok
 
@@ -633,7 +639,8 @@ pub fn validation_accepts_what_decoding_accepts_test() {
   )
 
   // Integer spellings with an exponent or a zero fraction are integers
-  let assert Ok(range) = contract.from_codec(codec.integer_between(1, 100))
+  let assert Ok(range) =
+    contract.from_codec(range_support.integer_between(1, 100))
   contract.validate(range, decimal_value("1.2e1")) |> should.be_ok
   contract.validate(range, decimal_value("12.0")) |> should.be_ok
 
@@ -676,7 +683,7 @@ pub fn decode_ignores_descriptions_and_order_test() {
   let levels = tree_contract(tree.StringEnumSchema(["low", "high"]))
   let assert Ok(validated) = contract.validate(levels, value.String("high"))
   let level =
-    codec.string_enum([#("high", High), #("low", Low)])
+    enum_support.string_enum([#("high", High), #("low", Low)])
     |> codec.describe("A level")
   contract.decode(level, validated) |> should.equal(Ok(High))
 
@@ -721,7 +728,7 @@ pub fn decode_contract_mismatch_test() {
   // A codec without a schema
   let unknown =
     codec.custom(
-      encode: fn(_: Int) { Ok(value.Null) },
+      encode: fn(_: Int) { value.Null },
       decode: fn(_) { Ok(0) },
       schema: None,
       placeholder: 0,
@@ -731,7 +738,7 @@ pub fn decode_contract_mismatch_test() {
   // A narrower schema that would accept this value still mismatches
   let assert Ok(any_int) = contract.from_codec(codec.int())
   let assert Ok(five) = contract.validate(any_int, int_value(5))
-  contract.decode(codec.integer_between(0, 10), five)
+  contract.decode(range_support.integer_between(0, 10), five)
   |> should.equal(mismatch())
 
   // A union with a unit variant differs from one with a payload variant
@@ -773,10 +780,11 @@ pub fn prepared_decoder_decodes_values_validated_by_its_contract_test() {
 
   // The codec's own decoding still runs and reports its own failures.
   let assert Ok(small) =
-    contract.decoder(codec.integer_between(0, 10), for: {
+    contract.decoder(range_support.integer_between(0, 10), for: {
       contract.from_schema(codec.from_tree(tree.IntegerRangeSchema(0, 10)))
     })
-  let assert Ok(ranged) = contract.from_codec(codec.integer_between(0, 10))
+  let assert Ok(ranged) =
+    contract.from_codec(range_support.integer_between(0, 10))
   let assert Ok(five) = contract.validate(ranged, int_value(5))
   small(five) |> should.equal(Ok(5))
 }
@@ -791,7 +799,7 @@ pub fn prepared_decoder_refuses_a_mismatch_test() {
   error |> should.equal(codec.DecodeError([], codec.ContractMismatch))
   let unknown =
     codec.custom(
-      encode: fn(_: Int) { Ok(value.Null) },
+      encode: fn(_: Int) { value.Null },
       decode: fn(_) { Ok(0) },
       schema: None,
       placeholder: 0,
@@ -806,7 +814,8 @@ pub fn prepared_decoder_refuses_a_mismatch_test() {
       let assert Ok(ints) = contract.from_codec(codec.int())
       ints
     })
-  let assert Ok(ranged) = contract.from_codec(codec.integer_between(0, 10))
+  let assert Ok(ranged) =
+    contract.from_codec(range_support.integer_between(0, 10))
   let assert Ok(five) = contract.validate(ranged, int_value(5))
   decode(five) |> should.equal(mismatch())
 }
@@ -828,11 +837,13 @@ pub fn value_codec_validates_on_decode_test() {
   let payload = contract.value_codec(limit_contract())
   let good = object([#("limit", int_value(3))])
 
-  codec.decode(payload, good) |> should.equal(Ok(good))
+  let assert Ok(validated_good) = contract.validate(limit_contract(), good)
+  codec.decode(payload, good) |> should.equal(Ok(validated_good))
   let assert Ok(parsed) =
     value.parse("{\"note\":\"n\",\"limit\":10}", value.default_limits())
+  let assert Ok(validated_parsed) = contract.validate(limit_contract(), parsed)
   codec.decode_json(payload, "{\"note\":\"n\",\"limit\":10}")
-  |> should.equal(Ok(parsed))
+  |> should.equal(Ok(validated_parsed))
 
   codec.decode(payload, object([#("limit", int_value(0))]))
   |> should.equal(
@@ -845,9 +856,10 @@ pub fn value_codec_validates_on_decode_test() {
   codec.decode(payload, value.Array([]))
   |> should.equal(Error(codec.DecodeError([], codec.ExpectedObject)))
 
-  // Encoding preserves a valid value.
-  codec.encode(payload, good) |> should.equal(Ok(good))
-  codec.encode_json(payload, good) |> should.equal(Ok("{\"limit\":3}"))
+  // Encoding writes a validated value unchanged.
+  let assert Ok(validated) = contract.validate(limit_contract(), good)
+  codec.encode(payload, validated) |> should.equal(good)
+  codec.encode_json(payload, validated) |> should.equal("{\"limit\":3}")
 }
 
 pub fn value_codec_has_the_contract_schema_test() {
@@ -861,7 +873,7 @@ pub fn value_codec_has_the_contract_schema_test() {
   // A value validated by the contract decodes through `contract.decode`
   let good = object([#("limit", int_value(3))])
   let assert Ok(validated) = contract.validate(remote, good)
-  contract.decode(payload, validated) |> should.equal(Ok(good))
+  contract.decode(payload, validated) |> should.equal(Ok(validated))
 
   // The schema appears inside the schema of codecs built from it
   let envelope = {
@@ -890,7 +902,7 @@ pub fn value_codec_error_paths_test() {
   }
 
   codec.decode_json(envelope, "{\"id\":1,\"body\":{\"limit\":2}}")
-  |> should.equal(Ok(#(1, object([#("limit", int_value(2))]))))
+  |> should.equal(Ok(#(1, validated_limit(object([#("limit", int_value(2))])))))
   codec.decode_json(envelope, "{\"id\":1,\"body\":{\"limit\":0}}")
   |> should.equal(
     Error(codec.DecodeError(
@@ -1126,7 +1138,7 @@ pub fn union_with_many_tags_validates_like_a_small_one_test() {
 pub fn value_validated_against_many_labels_decodes_with_a_matching_codec_test() {
   let labels = many_labels(40)
   let levels =
-    codec.string_enum(
+    enum_support.string_enum(
       list.index_map(labels, fn(label, index) { #(label, index) }),
     )
   let assert Ok(accepted) = contract.from_codec(levels)
@@ -1134,11 +1146,11 @@ pub fn value_validated_against_many_labels_decodes_with_a_matching_codec_test() 
     contract.validate(accepted, value.String("label-7"))
   let assert Ok(decoded) = contract.decode(levels, validated)
   list.contains([decoded], decoded) |> should.be_true
-  codec.encode(levels, decoded) |> should.equal(Ok(value.String("label-7")))
+  codec.encode(levels, decoded) |> should.equal(value.String("label-7"))
 
   // One label fewer is another schema.
   let fewer =
-    codec.string_enum(
+    enum_support.string_enum(
       list.index_map(list.drop(labels, 1), fn(label, index) { #(label, index) }),
     )
   contract.decode(fewer, validated) |> should.equal(mismatch())
@@ -1146,4 +1158,9 @@ pub fn value_validated_against_many_labels_decodes_with_a_matching_codec_test() 
   // The adapter codec still publishes the contract's schema.
   codec.schema(contract.value_codec(accepted))
   |> should.equal(Ok(contract.schema(accepted)))
+}
+
+fn validated_limit(raw: Value) -> contract.ValidatedValue {
+  let assert Ok(validated) = contract.validate(limit_contract(), raw)
+  validated
 }

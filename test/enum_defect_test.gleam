@@ -16,7 +16,9 @@ fn labels(count: Int) -> List(#(String, Int)) {
 fn first_mistake(
   variants: List(#(String, Int)),
 ) -> Result(Nil, codec.DefinitionError) {
-  codec.string_enum(variants) |> codec.check |> result_nil
+  codec.string_enum(variants, fn(item) { "l" <> int.to_string(item) })
+  |> codec.check
+  |> result_nil
 }
 
 fn result_nil(outcome: Result(a, e)) -> Result(Nil, e) {

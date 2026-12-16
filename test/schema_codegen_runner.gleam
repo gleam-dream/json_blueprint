@@ -22,7 +22,7 @@ pub fn feature_schema() -> codec.Schema {
       \"type\":{\"type\":\"string\"},
       \"wire\\u0000x\":{\"type\":\"string\"},
       \"range\":{\"type\":\"number\",\"minimum\":1e1500,\"maximum\":1.0000000000000000000001e1500},
-      \"pair\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false},{\"anyOf\":[{\"type\":\"null\"},{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}]}],\"minItems\":2,\"maxItems\":2}
+      \"pair\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false},{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\",\"minimum\":0,\"maximum\":9}]}],\"minItems\":2,\"maxItems\":2}
     },\"required\":[\"1 id\",\"wire\\u0000x\",\"range\",\"pair\"],\"additionalProperties\":false
   }",
       limits,

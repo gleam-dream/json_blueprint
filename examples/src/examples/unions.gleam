@@ -32,8 +32,7 @@ pub fn shape_codec() -> Codec(Shape) {
 /// Runs the example and returns what it shows.
 pub fn demonstrate() -> String {
   assert codec.encode_json(shape_codec(), Circle(2))
-    == Ok("{\"tag\":\"circle\",\"value\":2}")
+    == "{\"tag\":\"circle\",\"value\":2}"
   assert codec.decode_json(shape_codec(), "{\"tag\":\"empty\"}") == Ok(Empty)
-  let assert Ok(text) = codec.encode_json(shape_codec(), Label("hello"))
-  text
+  codec.encode_json(shape_codec(), Label("hello"))
 }

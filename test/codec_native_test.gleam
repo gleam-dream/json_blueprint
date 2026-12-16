@@ -1,3 +1,4 @@
+import enum_support
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -5,6 +6,7 @@ import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/number
 import json/blueprint/value
+import range_support
 
 @target(erlang)
 @external(erlang, "erts_debug", "flat_size")
@@ -35,7 +37,7 @@ fn record_codec() -> codec.Codec(Record) {
           False -> Error("total must be twice first")
         }
       },
-      encode: Ok,
+      encode: fn(item) { item },
       placeholder: 0,
     ),
     get: fn(r) { r.total },
@@ -88,7 +90,7 @@ pub fn native_primitive_and_collection_paths_match_value_decoding_test() {
 pub fn native_custom_codec_materializes_only_its_value_test() {
   let exact =
     codec.custom(
-      encode: fn(n) { Ok(value.Number(n)) },
+      encode: fn(n) { value.Number(n) },
       decode: fn(raw) { codec.decode(codec.number(), raw) },
       schema: None,
       placeholder: codec.placeholder(codec.number()),
@@ -152,7 +154,7 @@ pub fn native_tagged_union_errors_match_value_decoding_test() {
 
 pub fn native_mappings_and_numeric_constraints_match_value_decoding_test() {
   let mapped =
-    codec.string_enum([#("first", 1), #("second", 2)])
+    enum_support.string_enum([#("first", 1), #("second", 2)])
     |> codec.map(decode: Count, encode: fn(choice) {
       case choice {
         Count(n) -> n
@@ -167,7 +169,10 @@ pub fn native_mappings_and_numeric_constraints_match_value_decoding_test() {
   let assert Ok(lower) = number.from_int(-2)
   let assert Ok(upper) = number.from_int(2)
   let c =
-    codec.pair(codec.integer_between(-2, 2), codec.number_between(lower, upper))
+    codec.pair(
+      range_support.integer_between(-2, 2),
+      range_support.number_between(lower, upper),
+    )
   list.each(
     ["[1.0,0.1]", "[3,0]", "[1,3]", "[0.5,1]", "[true,1]", "[1,false]"],
     fn(text) {
@@ -180,7 +185,7 @@ pub fn native_mappings_and_numeric_constraints_match_value_decoding_test() {
 pub fn native_custom_failures_keep_nested_paths_test() {
   let custom =
     codec.custom(
-      encode: fn(_) { Ok(value.Null) },
+      encode: fn(_) { value.Null },
       decode: fn(_) { Error(codec.decode_failure("custom refusal")) },
       schema: None,
       placeholder: Nil,

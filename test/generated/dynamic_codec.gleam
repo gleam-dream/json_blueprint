@@ -9,13 +9,11 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "097D1202B01F66C70F62E23B7423D246570BA6EE"
+  "703D39D0F8448BE5ABDA8F84F353023BA4E4C0F7"
 
 const dynamic_schema_value: schema_tree.Tree = schema_tree.IntSchema
 
-fn dynamic_compiled_inner_encode(
-  item: Int,
-) -> Result(value.Value, codec.EncodeError) {
+fn dynamic_compiled_inner_encode(item: Int) -> value.Value {
   generated.encode_int(item)
 }
 
@@ -25,9 +23,7 @@ fn dynamic_compiled_inner_decode(
   generated.decode_int(raw)
 }
 
-fn dynamic_compiled_inner_native_encode(
-  item: Int,
-) -> Result(json.Json, codec.EncodeError) {
+fn dynamic_compiled_inner_native_encode(item: Int) -> json.Json {
   generated.encode_native_int(item)
 }
 
@@ -37,9 +33,7 @@ fn dynamic_compiled_inner_strict_decode(
   generated.decode_strict_int(raw)
 }
 
-fn dynamic_compiled_encode(
-  item: dynamic.Dynamic,
-) -> Result(value.Value, codec.EncodeError) {
+fn dynamic_compiled_encode(item: dynamic.Dynamic) -> value.Value {
   generated.encode_mapped(
     dynamic_compiled_inner_encode,
     generated_emitter_fixtures.to_dynamic,
@@ -53,9 +47,7 @@ fn dynamic_compiled_decode(
   generated.decode_mapped(dynamic_compiled_inner_decode, dynamic.int, raw)
 }
 
-fn dynamic_compiled_native_encode(
-  item: dynamic.Dynamic,
-) -> Result(json.Json, codec.EncodeError) {
+fn dynamic_compiled_native_encode(item: dynamic.Dynamic) -> json.Json {
   dynamic_compiled_inner_native_encode(generated_emitter_fixtures.to_dynamic(
     item,
   ))
@@ -70,9 +62,7 @@ fn dynamic_compiled_strict_decode(
   }
 }
 
-pub fn encode_dynamic(
-  item: dynamic.Dynamic,
-) -> Result(value.Value, codec.EncodeError) {
+pub fn encode_dynamic(item: dynamic.Dynamic) -> value.Value {
   dynamic_compiled_encode(item)
 }
 
@@ -82,13 +72,8 @@ pub fn decode_dynamic(
   dynamic_compiled_decode(raw)
 }
 
-pub fn encode_dynamic_json(
-  item: dynamic.Dynamic,
-) -> Result(String, codec.EncodeError) {
-  case dynamic_compiled_native_encode(item) {
-    Error(error) -> Error(error)
-    Ok(encoded) -> Ok(json.to_string(encoded))
-  }
+pub fn encode_dynamic_json(item: dynamic.Dynamic) -> String {
+  json.to_string(dynamic_compiled_native_encode(item))
 }
 
 pub fn decode_dynamic_json(

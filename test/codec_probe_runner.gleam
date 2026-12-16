@@ -18,9 +18,11 @@ pub fn main() -> Nil {
     <> "//// `codec_probe_runner`. Every line was generated on json_blueprint 2.1.1\n"
     <> "//// (commit 323f133) with Gleam 1.19.2, Erlang/OTP 29 and Node 24, and is\n"
     <> "//// the same on both targets, except the `adr-0018` cases: they follow\n"
-    <> "//// ADR 0018 (2.2.0), which changed them from 2.1.1. A line changes only\n"
-    <> "//// in a commit that names the design or ADR change it follows; new cases\n"
-    <> "//// are appended.\n\n"
+    <> "//// ADR 0018 (2.2.0), which changed them from 2.1.1. Encoding cases follow\n"
+    <> "//// ADR 0022, which made encoding total: a case that returned an encode\n"
+    <> "//// error now writes its value, or panics on a definition mistake. A line\n"
+    <> "//// changes only in a commit that names the design or ADR change it\n"
+    <> "//// follows; new cases are appended.\n\n"
     <> "pub const lines = [\n"
     <> string.join(
       list.map(codec_probe.lines(), fn(line) { "  \"" <> escape(line) <> "\"," }),

@@ -8,7 +8,7 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "684654DFCE8D433B611BB0D0405C02BEF1C343AF"
+  "1E59E85A0FEC7A3DA0557C2A5713D8A889167C9D"
 
 const mapped_field_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
@@ -19,7 +19,7 @@ const mapped_field_compiled_property_names: List(String) = ["value"]
 
 fn mapped_field_compiled_properties_value_inner_encode(
   item: Int,
-) -> Result(value.Value, codec.EncodeError) {
+) -> value.Value {
   generated.encode_int(item)
 }
 
@@ -31,7 +31,7 @@ fn mapped_field_compiled_properties_value_inner_decode(
 
 fn mapped_field_compiled_properties_value_inner_native_encode(
   item: Int,
-) -> Result(json.Json, codec.EncodeError) {
+) -> json.Json {
   generated.encode_native_int(item)
 }
 
@@ -41,9 +41,7 @@ fn mapped_field_compiled_properties_value_inner_strict_decode(
   generated.decode_strict_int(raw)
 }
 
-fn mapped_field_compiled_properties_value_encode(
-  item: Int,
-) -> Result(value.Value, codec.EncodeError) {
+fn mapped_field_compiled_properties_value_encode(item: Int) -> value.Value {
   generated.encode_mapped(
     mapped_field_compiled_properties_value_inner_encode,
     generated_emitter_fixtures.to_native_decode,
@@ -63,7 +61,7 @@ fn mapped_field_compiled_properties_value_decode(
 
 fn mapped_field_compiled_properties_value_native_encode(
   item: Int,
-) -> Result(json.Json, codec.EncodeError) {
+) -> json.Json {
   mapped_field_compiled_properties_value_inner_native_encode(
     generated_emitter_fixtures.to_native_decode(item),
   )
@@ -80,7 +78,7 @@ fn mapped_field_compiled_properties_value_strict_decode(
 
 fn mapped_field_compiled_properties_encode(
   item: Int,
-) -> Result(List(#(String, value.Value)), codec.EncodeError) {
+) -> List(#(String, value.Value)) {
   generated.encode_required(
     "value",
     mapped_field_compiled_properties_value_encode,
@@ -100,7 +98,7 @@ fn mapped_field_compiled_properties_decode(
 
 fn mapped_field_compiled_properties_native_encode(
   item: Int,
-) -> Result(List(#(String, json.Json)), codec.EncodeError) {
+) -> List(#(String, json.Json)) {
   generated.encode_native_required(
     "value",
     mapped_field_compiled_properties_value_native_encode,
@@ -118,9 +116,7 @@ fn mapped_field_compiled_properties_strict_decode(
   )
 }
 
-fn mapped_field_compiled_encode(
-  item: Int,
-) -> Result(value.Value, codec.EncodeError) {
+fn mapped_field_compiled_encode(item: Int) -> value.Value {
   generated.encode_object(mapped_field_compiled_properties_encode, item)
 }
 
@@ -134,9 +130,7 @@ fn mapped_field_compiled_decode(
   )
 }
 
-fn mapped_field_compiled_native_encode(
-  item: Int,
-) -> Result(json.Json, codec.EncodeError) {
+fn mapped_field_compiled_native_encode(item: Int) -> json.Json {
   generated.encode_native_object(
     mapped_field_compiled_properties_native_encode,
     item,
@@ -153,9 +147,7 @@ fn mapped_field_compiled_strict_decode(
   )
 }
 
-pub fn encode_mapped_field(
-  item: Int,
-) -> Result(value.Value, codec.EncodeError) {
+pub fn encode_mapped_field(item: Int) -> value.Value {
   mapped_field_compiled_encode(item)
 }
 
@@ -163,13 +155,8 @@ pub fn decode_mapped_field(raw: value.Value) -> Result(Int, codec.DecodeError) {
   mapped_field_compiled_decode(raw)
 }
 
-pub fn encode_mapped_field_json(
-  item: Int,
-) -> Result(String, codec.EncodeError) {
-  case mapped_field_compiled_native_encode(item) {
-    Error(error) -> Error(error)
-    Ok(encoded) -> Ok(json.to_string(encoded))
-  }
+pub fn encode_mapped_field_json(item: Int) -> String {
+  json.to_string(mapped_field_compiled_native_encode(item))
 }
 
 pub fn decode_mapped_field_json(

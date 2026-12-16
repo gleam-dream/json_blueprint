@@ -3,6 +3,7 @@
 //// Like a separate package, this module uses only the public API: schemas
 //// come from codecs, and `codec.view` and `codec.description` read them.
 
+import enum_support
 import gleam/list
 import gleam/option.{None, Some}
 import gleeunit/should
@@ -10,6 +11,7 @@ import json/blueprint/codec.{type Schema}
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value.{type Value}
+import range_support
 
 pub type Segment {
   Property(String)
@@ -180,7 +182,11 @@ pub type Command {
 
 fn command_codec() -> codec.Codec(Command) {
   codec.union({
-    use start <- codec.variant("start", codec.integer_between(0, 60), Start)
+    use start <- codec.variant(
+      "start",
+      range_support.integer_between(0, 60),
+      Start,
+    )
     use stop <- codec.unit_variant("stop", Stop)
     use restart <- codec.unit_variant("restart", Restart)
     codec.match(fn(command) {
@@ -251,7 +257,7 @@ pub fn relay_and_standalone_llm_admission_test() {
     codec.custom(
       encode: fn(i: Int) {
         let assert Ok(num) = number.from_int(i)
-        Ok(value.Number(num))
+        value.Number(num)
       },
       decode: fn(_) { Ok(1) },
       schema: None,
@@ -268,7 +274,11 @@ pub fn relay_and_standalone_llm_admission_test() {
 pub fn fabric_schema_admission_policies_test() {
   // Tool schema with an optional property, under a single required field
   let inner = {
-    use id <- codec.field("id", codec.integer_between(1, 10), get: fn(r) { r.0 })
+    use id <- codec.field(
+      "id",
+      range_support.integer_between(1, 10),
+      get: fn(r) { r.0 },
+    )
     use labels <- codec.optional_field(
       "labels",
       codec.list(codec.nullable(codec.string())),
@@ -339,7 +349,9 @@ pub fn structural_requirements_extraction_test() {
   ])
 
   // NullableSchema with IntegerRange
-  extract_requirements(schema_of(codec.nullable(codec.integer_between(1, 10))))
+  extract_requirements(
+    schema_of(codec.nullable(range_support.integer_between(1, 10))),
+  )
   |> should.equal([
     Requirement([], NullableValues),
     Requirement([NonNullCase], IntegerValues),
@@ -349,7 +361,11 @@ pub fn structural_requirements_extraction_test() {
   // UnionSchema with payload variants and a unit variant
   let many =
     codec.union({
-      use small <- codec.variant("small", codec.integer_between(1, 2), Small)
+      use small <- codec.variant(
+        "small",
+        range_support.integer_between(1, 2),
+        Small,
+      )
       use many <- codec.variant("many", codec.list(codec.string()), Many)
       use none <- codec.unit_variant("none", NoneLeft)
       codec.match(fn(item) {
@@ -384,7 +400,7 @@ pub fn structural_requirements_extraction_test() {
 
   // A described enum: the view looks through the description
   let level =
-    codec.string_enum([#("low", 0), #("high", 1)])
+    enum_support.string_enum([#("low", 0), #("high", 1)])
     |> codec.describe("Level")
   extract_requirements(schema_of(level))
   |> should.equal([Requirement([], StringEnumValues(["low", "high"]))])
@@ -395,7 +411,7 @@ pub fn structural_requirements_extraction_test() {
   extract_requirements(schema_of(codec.number()))
   |> should.equal([Requirement([], ExactDecimalValues)])
 
-  extract_requirements(schema_of(codec.number_between(num0, num100)))
+  extract_requirements(schema_of(range_support.number_between(num0, num100)))
   |> should.equal([
     Requirement([], ExactDecimalValues),
     Requirement([], DecimalBounds(num0, num100)),
@@ -416,7 +432,9 @@ pub fn exact_decimal_admission_distinction_test() {
   let int_reqs = extract_requirements(schema_of(codec.int()))
   let number_reqs = extract_requirements(schema_of(codec.number()))
   let number_range_reqs =
-    extract_requirements(schema_of(codec.number_between(num_min, num_max)))
+    extract_requirements(
+      schema_of(range_support.number_between(num_min, num_max)),
+    )
 
   // Profile A: integer-only consumer (disallows fractional/exact decimals)
   // 1. Accepts integer schema

@@ -3,6 +3,7 @@
 //// `schema_check.py`, which checks the emitted schemas with Python
 //// `jsonschema` Draft 2020-12 against `schema_manifest.json`.
 
+import enum_support
 import gleam/list
 import gleam/option.{type Option}
 import gleeunit/should
@@ -10,6 +11,7 @@ import json/blueprint/codec
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
+import range_support
 
 pub type Priority {
   Low
@@ -54,11 +56,18 @@ pub fn int_value(n: Int) -> value.Value {
 // --- corpus codecs -----------------------------------------------------------
 
 pub fn priority_codec() -> codec.Codec(Priority) {
-  codec.string_enum([#("low", Low), #("normal", Normal), #("urgent", Urgent)])
+  enum_support.string_enum([
+    #("low", Low),
+    #("normal", Normal),
+    #("urgent", Urgent),
+  ])
 }
 
 pub fn decorative_codec() -> codec.Codec(DecorativeLabel) {
-  codec.string_enum([#("", EmptyLabel), #("quoted \"雪猫", QuotedUnicodeLabel)])
+  enum_support.string_enum([
+    #("", EmptyLabel),
+    #("quoted \"雪猫", QuotedUnicodeLabel),
+  ])
 }
 
 pub fn priority_request_codec() -> codec.Codec(PriorityRequest) {
@@ -87,7 +96,7 @@ pub fn decision_codec() -> codec.Codec(Decision) {
   let approve = {
     use quantity <- codec.field(
       "quantity",
-      codec.integer_between(1, 100),
+      range_support.integer_between(1, 100),
       get: fn(q) { q },
     )
     codec.success(quantity)
@@ -110,7 +119,7 @@ pub fn decision_codec() -> codec.Codec(Decision) {
 
 pub fn signal_codec() -> codec.Codec(Signal) {
   codec.union({
-    use dim <- codec.variant("dim", codec.integer_between(0, 10), Dim)
+    use dim <- codec.variant("dim", range_support.integer_between(0, 10), Dim)
     use blink <- codec.variant("blink", codec.list(codec.bool()), Blink)
     use on <- codec.unit_variant("on", On)
     use off <- codec.unit_variant("off", Off)
@@ -368,7 +377,7 @@ pub fn corpus_optional_nullable_record_test() {
 }
 
 pub fn corpus_inclusive_bounds_test() {
-  run_corpus_case(codec.integer_between(-2, 2), [
+  run_corpus_case(range_support.integer_between(-2, 2), [
     #(int_value(-3), False),
     #(int_value(-2), True),
     #(int_value(0), True),

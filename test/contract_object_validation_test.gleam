@@ -55,10 +55,11 @@ fn accepts(bound: contract.Contract, raw: value.Value) {
   contract.validate(bound, raw)
   |> result.map(contract.value)
   |> should.equal(Ok(raw))
+  let assert Ok(validated) = contract.validate(bound, raw)
   let payload = contract.value_codec(bound)
-  codec.encode(payload, raw) |> should.equal(Ok(raw))
-  codec.decode(payload, raw) |> should.equal(Ok(raw))
-  codec.encode_json(payload, raw) |> should.equal(Ok(value.to_string(raw)))
+  codec.encode(payload, validated) |> should.equal(raw)
+  codec.decode(payload, raw) |> should.equal(Ok(validated))
+  codec.encode_json(payload, validated) |> should.equal(value.to_string(raw))
 }
 
 fn rejects(
@@ -70,12 +71,8 @@ fn rejects(
   contract.validate(bound, raw)
   |> should.equal(Error(contract.ValidationError(path, reason)))
   let payload = contract.value_codec(bound)
-  codec.encode(payload, raw)
-  |> should.equal(Error(codec.EncodeError(path, reason)))
   codec.decode(payload, raw)
   |> should.equal(Error(codec.DecodeError(path, reason)))
-  codec.encode_json(payload, raw)
-  |> should.equal(Error(codec.EncodeError(path, reason)))
 }
 
 pub fn object_validation_retains_member_order_at_different_widths_test() {

@@ -1,3 +1,4 @@
+import enum_support
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -5,10 +6,11 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import gleam/string
 import gleeunit/should
-import json/blueprint/codec.{type Codec, DecodeError, EncodeError, Field, Index}
+import json/blueprint/codec.{type Codec, DecodeError, Field, Index}
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
+import range_support
 
 pub type Priority {
   Low
@@ -73,7 +75,7 @@ fn shape_codec() -> Codec(Shape) {
 
 pub fn string_codec_test() {
   let c = codec.string()
-  codec.encode(c, "hello") |> should.equal(Ok(value.String("hello")))
+  codec.encode(c, "hello") |> should.equal(value.String("hello"))
   codec.decode(c, value.String("hello")) |> should.equal(Ok("hello"))
   codec.decode(c, value.Bool(True))
   |> should.equal(fail([], codec.ExpectedString))
@@ -84,7 +86,7 @@ pub fn string_codec_test() {
 
 pub fn int_codec_test() {
   let c = codec.int()
-  codec.encode(c, 42) |> should.equal(Ok(value.Number(int_num(42))))
+  codec.encode(c, 42) |> should.equal(value.Number(int_num(42)))
   codec.decode(c, value.Number(int_num(42))) |> should.equal(Ok(42))
   codec.decode(c, value.Number(num("1.2e1"))) |> should.equal(Ok(12))
   codec.decode(c, value.Number(num("1.5")))
@@ -103,19 +105,25 @@ pub fn int_codec_digit_boundary_is_symmetric_test() {
   let c = codec.int()
   let largest = 999_999_999_999_999_999_999_999
   list.each([largest, -largest], fn(item) {
-    let assert Ok(encoded) = codec.encode(c, item)
+    let encoded = codec.encode(c, item)
     codec.decode(c, encoded) |> should.equal(Ok(item))
-    let assert Ok(text) = codec.encode_json(c, item)
+    let text = codec.encode_json(c, item)
     codec.decode_json(c, text) |> should.equal(Ok(item))
   })
-  list.each([largest + 1, -largest - 1], fn(item) {
-    codec.encode(c, item)
-    |> should.equal(Error(EncodeError([], codec.ExpectedInt)))
-    codec.encode_json(c, item)
-    |> should.equal(Error(EncodeError([], codec.ExpectedInt)))
-    codec.decode(c, value.Number(int_num(item)))
-    |> should.equal(fail([], codec.ExpectedInt))
-  })
+  // The 24-digit bound belongs to decoding: a longer integer encodes.
+  list.each(
+    [
+      #(largest + 1, "1000000000000000000000000"),
+      #(-largest - 1, "-1000000000000000000000000"),
+    ],
+    fn(case_) {
+      let #(item, digits) = case_
+      codec.encode(c, item) |> should.equal(value.Number(int_num(item)))
+      codec.encode_json(c, item) |> should.equal(digits)
+      codec.decode(c, value.Number(int_num(item)))
+      |> should.equal(fail([], codec.ExpectedInt))
+    },
+  )
 }
 
 @target(javascript)
@@ -123,15 +131,24 @@ pub fn int_codec_safe_integer_boundary_is_symmetric_test() {
   let c = codec.int()
   let largest = 9_007_199_254_740_991
   list.each([largest, -largest], fn(item) {
-    let assert Ok(encoded) = codec.encode(c, item)
+    let encoded = codec.encode(c, item)
     codec.decode(c, encoded) |> should.equal(Ok(item))
-    let assert Ok(text) = codec.encode_json(c, item)
+    let text = codec.encode_json(c, item)
     codec.decode_json(c, text) |> should.equal(Ok(item))
   })
-  list.each([largest + 1, -largest - 1], fn(item) {
-    codec.encode(c, item)
-    |> should.equal(Error(EncodeError([], codec.UnsafeInteger)))
-  })
+  // Past the safe range an Int is a double: it encodes as that double, and
+  // decoding refuses it as an integer.
+  list.each(
+    [
+      #(largest + 1, 9_007_199_254_740_992.0),
+      #(-largest - 1, -9_007_199_254_740_992.0),
+    ],
+    fn(case_) {
+      let text = codec.encode_json(c, case_.0)
+      codec.decode_json(codec.float(), text) |> should.equal(Ok(case_.1))
+      codec.decode_json(c, text) |> should.equal(fail([], codec.ExpectedInt))
+    },
+  )
   list.each(["9007199254740992", "-9007199254740992"], fn(text) {
     codec.decode_json(c, text) |> should.equal(fail([], codec.ExpectedInt))
   })
@@ -140,11 +157,11 @@ pub fn int_codec_safe_integer_boundary_is_symmetric_test() {
 @target(erlang)
 pub fn integer_between_retains_its_bound_derived_digit_limit_test() {
   let largest = 1_000_000_000_000_000_000_000_000
-  let c = codec.integer_between(-largest, largest)
+  let c = range_support.integer_between(-largest, largest)
   list.each([largest, -largest], fn(item) {
-    let assert Ok(encoded) = codec.encode(c, item)
+    let encoded = codec.encode(c, item)
     codec.decode(c, encoded) |> should.equal(Ok(item))
-    let assert Ok(text) = codec.encode_json(c, item)
+    let text = codec.encode_json(c, item)
     codec.decode_json(c, text) |> should.equal(Ok(item))
   })
 }
@@ -159,8 +176,8 @@ pub fn float_codec_rounds_to_the_nearest_float_test() {
   |> should.equal(fail([], codec.FloatOutOfRange))
   codec.decode(c, value.String("1"))
   |> should.equal(fail([], codec.ExpectedNumber))
-  codec.encode_json(c, 0.1) |> should.equal(Ok("0.1"))
-  codec.encode_json(c, 2.5) |> should.equal(Ok("2.5"))
+  codec.encode_json(c, 0.1) |> should.equal("0.1")
+  codec.encode_json(c, 2.5) |> should.equal("2.5")
   codec.decode_json(c, "0.30000000000000004")
   |> should.equal(Ok(0.30000000000000004))
   codec.schema(c)
@@ -170,7 +187,7 @@ pub fn float_codec_rounds_to_the_nearest_float_test() {
 
 pub fn number_codec_test() {
   let c = codec.number()
-  codec.encode(c, int_num(99)) |> should.equal(Ok(value.Number(int_num(99))))
+  codec.encode(c, int_num(99)) |> should.equal(value.Number(int_num(99)))
   codec.decode(c, value.Number(num("1.10"))) |> should.equal(Ok(num("1.1")))
   codec.decode(c, value.Null) |> should.equal(fail([], codec.ExpectedNumber))
   codec.schema(c)
@@ -180,7 +197,7 @@ pub fn number_codec_test() {
 
 pub fn bool_codec_test() {
   let c = codec.bool()
-  codec.encode(c, True) |> should.equal(Ok(value.Bool(True)))
+  codec.encode(c, True) |> should.equal(value.Bool(True))
   codec.decode(c, value.Bool(False)) |> should.equal(Ok(False))
   codec.decode(c, value.String("true"))
   |> should.equal(fail([], codec.ExpectedBool))
@@ -194,7 +211,7 @@ pub fn bool_codec_test() {
 pub fn pair_codec_test() {
   let c = codec.pair(codec.string(), codec.int())
   let wire = value.Array([value.String("item"), value.Number(int_num(10))])
-  codec.encode(c, #("item", 10)) |> should.equal(Ok(wire))
+  codec.encode(c, #("item", 10)) |> should.equal(wire)
   codec.decode(c, wire) |> should.equal(Ok(#("item", 10)))
   codec.decode(c, value.Array([value.String("item")]))
   |> should.equal(fail([], codec.WrongLength(2, 1)))
@@ -210,7 +227,7 @@ pub fn pair_codec_test() {
 pub fn list_codec_test() {
   let c = codec.list(codec.string())
   let wire = value.Array([value.String("a"), value.String("b")])
-  codec.encode(c, ["a", "b"]) |> should.equal(Ok(wire))
+  codec.encode(c, ["a", "b"]) |> should.equal(wire)
   codec.decode(c, wire) |> should.equal(Ok(["a", "b"]))
   codec.decode(c, value.Array([value.String("a"), value.Bool(True)]))
   |> should.equal(fail([Index(1)], codec.ExpectedString))
@@ -222,8 +239,8 @@ pub fn list_codec_test() {
 
 pub fn nullable_is_an_option_test() {
   let c = codec.nullable(codec.string())
-  codec.encode(c, None) |> should.equal(Ok(value.Null))
-  codec.encode(c, Some("text")) |> should.equal(Ok(value.String("text")))
+  codec.encode(c, None) |> should.equal(value.Null)
+  codec.encode(c, Some("text")) |> should.equal(value.String("text"))
   codec.decode(c, value.Null) |> should.equal(Ok(None))
   codec.decode(c, value.String("text")) |> should.equal(Ok(Some("text")))
   codec.decode(c, value.Bool(True))
@@ -233,10 +250,9 @@ pub fn nullable_is_an_option_test() {
   |> should.equal(Ok(tree.NullableSchema(tree.StringSchema)))
 }
 
-pub fn nullable_refuses_an_inner_null_test() {
+pub fn nullable_refuses_an_inner_nullable_test() {
   let c = codec.nullable(codec.nullable(codec.string()))
-  codec.encode(c, Some(None))
-  |> should.equal(Error(EncodeError([], codec.NullInsideNullable)))
+  codec.check(c) |> should.equal(Error(codec.NestedNullable))
 }
 
 // --- records -------------------------------------------------------------------
@@ -244,22 +260,18 @@ pub fn nullable_refuses_an_inner_null_test() {
 pub fn record_builder_encodes_in_declaration_order_test() {
   codec.encode(note_codec(), Note("Book", 5, Some("First edition")))
   |> should.equal(
-    Ok(
-      value.Object([
-        #("title", value.String("Book")),
-        #("count", value.Number(int_num(5))),
-        #("note", value.String("First edition")),
-      ]),
-    ),
+    value.Object([
+      #("title", value.String("Book")),
+      #("count", value.Number(int_num(5))),
+      #("note", value.String("First edition")),
+    ]),
   )
   codec.encode(note_codec(), Note("Book", 5, None))
   |> should.equal(
-    Ok(
-      value.Object([
-        #("title", value.String("Book")),
-        #("count", value.Number(int_num(5))),
-      ]),
-    ),
+    value.Object([
+      #("title", value.String("Book")),
+      #("count", value.Number(int_num(5))),
+    ]),
   )
 }
 
@@ -319,11 +331,11 @@ pub fn optional_nullable_field_keeps_three_states_test() {
   |> should.equal(Ok(Patch(Some(None))))
   codec.decode_json(patch, "{\"name\":\"x\"}")
   |> should.equal(Ok(Patch(Some(Some("x")))))
-  codec.encode_json(patch, Patch(None)) |> should.equal(Ok("{}"))
+  codec.encode_json(patch, Patch(None)) |> should.equal("{}")
   codec.encode_json(patch, Patch(Some(None)))
-  |> should.equal(Ok("{\"name\":null}"))
+  |> should.equal("{\"name\":null}")
   codec.encode_json(patch, Patch(Some(Some("x"))))
-  |> should.equal(Ok("{\"name\":\"x\"}"))
+  |> should.equal("{\"name\":\"x\"}")
   let assert Ok(schema) = codec.schema(patch)
   let assert codec.ObjectSchema([property]) = codec.view(schema)
   property.name |> should.equal("name")
@@ -348,7 +360,7 @@ pub fn record_schema_lists_required_and_optional_fields_test() {
 
 pub fn success_alone_is_the_empty_object_test() {
   let empty = codec.success(Nil)
-  codec.encode_json(empty, Nil) |> should.equal(Ok("{}"))
+  codec.encode_json(empty, Nil) |> should.equal("{}")
   codec.decode_json(empty, "{}") |> should.equal(Ok(Nil))
   codec.decode_json(empty, "{\"a\":1}")
   |> should.equal(fail([Field("a")], codec.UnknownField))
@@ -372,7 +384,11 @@ pub type Invoice {
 
 fn invoice_codec() -> Codec(Invoice) {
   let priority =
-    codec.string_enum([#("low", Low), #("normal", Normal), #("urgent", Urgent)])
+    enum_support.string_enum([
+      #("low", Low),
+      #("normal", Normal),
+      #("urgent", Urgent),
+    ])
   let line = {
     use sku <- codec.field("sku", codec.string(), get: fn(l) { l.sku })
     use quantity <- codec.field("quantity", codec.int(), get: fn(l) {
@@ -392,7 +408,12 @@ fn invoice_codec() -> Codec(Invoice) {
     }
   }
   let total =
-    codec.try_map(codec.int(), decode: check, encode: check, placeholder: 0)
+    codec.try_map(
+      codec.int(),
+      decode: check,
+      encode: fn(n) { n },
+      placeholder: 0,
+    )
   use total <- codec.field("total", total, get: fn(i) { i.total })
   codec.success(Invoice(vendor:, priority:, lines:, memo:, total:))
 }
@@ -402,16 +423,17 @@ pub fn record_getters_need_no_annotation_test() {
     Invoice("Acme", Urgent, [Line("a", 2), Line("b", 3)], Some("net 30"), 5)
   let text =
     "{\"vendor\":\"Acme\",\"priority\":\"urgent\",\"lines\":[{\"sku\":\"a\",\"quantity\":2},{\"sku\":\"b\",\"quantity\":3}],\"memo\":\"net 30\",\"total\":5}"
-  codec.encode_json(invoice_codec(), invoice) |> should.equal(Ok(text))
+  codec.encode_json(invoice_codec(), invoice) |> should.equal(text)
   codec.decode_json(invoice_codec(), text) |> should.equal(Ok(invoice))
-  // The check across fields still reports the dependent field's path.
-  codec.encode(invoice_codec(), Invoice(..invoice, total: 4))
-  |> should.equal(
-    Error(EncodeError(
-      [Field("total")],
-      codec.Custom("total differs from the line sum"),
-    )),
+  // The check across fields reports the dependent field's path.
+  codec.decode_json(
+    invoice_codec(),
+    "{\"vendor\":\"Acme\",\"priority\":\"urgent\",\"lines\":[{\"sku\":\"a\",\"quantity\":2}],\"total\":5}",
   )
+  |> should.equal(fail(
+    [Field("total")],
+    codec.Custom("total differs from the line sum"),
+  ))
   let assert Ok(schema) = codec.schema_json(invoice_codec())
   schema
   |> should.equal(
@@ -428,7 +450,7 @@ pub fn record_getter_may_still_be_annotated_test() {
     codec.success(Line(sku:, quantity:))
   }
   codec.encode_json(annotated, Line("a", 1))
-  |> should.equal(Ok("{\"sku\":\"a\",\"quantity\":1}"))
+  |> should.equal("{\"sku\":\"a\",\"quantity\":1}")
 }
 
 pub type Order {
@@ -444,7 +466,7 @@ fn order_codec() -> Codec(Order) {
     use sku <- codec.field("sku", codec.string(), get: fn(l) { l.sku })
     use quantity <- codec.field(
       "quantity",
-      codec.integer_between(1, 99),
+      range_support.integer_between(1, 99),
       get: fn(l) { l.quantity },
     )
     codec.success(Line(sku:, quantity:))
@@ -467,21 +489,18 @@ pub fn nested_errors_carry_the_full_path_test() {
   |> should.equal(
     "$[\"lines\"][1][\"quantity\"]: integer outside range 1 to 99",
   )
-  codec.encode(order_codec(), Order(1, [Line("a", 0)]))
-  |> should.equal(
-    Error(EncodeError(
-      [Field("lines"), Index(0), Field("quantity")],
-      codec.IntegerOutsideRange(1, 99),
-    )),
-  )
 }
 
 // --- enums ---------------------------------------------------------------------
 
 pub fn string_enum_test() {
   let priority =
-    codec.string_enum([#("low", Low), #("normal", Normal), #("urgent", Urgent)])
-  codec.encode(priority, Normal) |> should.equal(Ok(value.String("normal")))
+    enum_support.string_enum([
+      #("low", Low),
+      #("normal", Normal),
+      #("urgent", Urgent),
+    ])
+  codec.encode(priority, Normal) |> should.equal(value.String("normal"))
   codec.decode(priority, value.String("urgent")) |> should.equal(Ok(Urgent))
   codec.decode(priority, value.String("critical"))
   |> should.equal(fail([], codec.UnknownEnumLabel))
@@ -490,20 +509,17 @@ pub fn string_enum_test() {
   codec.schema(priority)
   |> result.map(codec.to_tree)
   |> should.equal(Ok(tree.StringEnumSchema(["low", "normal", "urgent"])))
-  let partial = codec.string_enum([#("low", Low)])
-  codec.encode(partial, Urgent)
-  |> should.equal(Error(EncodeError([], codec.UnknownEnumValue)))
 }
 
 // --- unions --------------------------------------------------------------------
 
 pub fn union_encodes_every_variant_test() {
   codec.encode_json(shape_codec(), Circle(2))
-  |> should.equal(Ok("{\"tag\":\"circle\",\"value\":2}"))
+  |> should.equal("{\"tag\":\"circle\",\"value\":2}")
   codec.encode_json(shape_codec(), Label("hi"))
-  |> should.equal(Ok("{\"tag\":\"label\",\"value\":\"hi\"}"))
+  |> should.equal("{\"tag\":\"label\",\"value\":\"hi\"}")
   codec.encode_json(shape_codec(), Empty)
-  |> should.equal(Ok("{\"tag\":\"empty\"}"))
+  |> should.equal("{\"tag\":\"empty\"}")
 }
 
 pub fn union_decodes_every_variant_test() {
@@ -551,26 +567,24 @@ pub fn union_schema_lists_variants_in_order_test() {
 pub fn union_payload_encode_errors_are_under_value_test() {
   let bounded =
     codec.union({
-      use small <- codec.variant("small", codec.integer_between(0, 9), fn(n) {
-        n
-      })
+      use small <- codec.variant(
+        "small",
+        range_support.integer_between(0, 9),
+        fn(n) { n },
+      )
       codec.match(fn(n) { small(n) })
     })
-  codec.encode(bounded, 10)
-  |> should.equal(
-    Error(EncodeError([Field("value")], codec.IntegerOutsideRange(0, 9))),
-  )
+  codec.decode_json(bounded, "{\"tag\":\"small\",\"value\":10}")
+  |> should.equal(fail([Field("value")], codec.IntegerOutsideRange(0, 9)))
 }
 
 // --- refinements ---------------------------------------------------------------
 
 pub fn integer_between_test() {
-  let c = codec.integer_between(1, 10)
-  codec.encode(c, 5) |> should.equal(Ok(value.Number(int_num(5))))
+  let c = range_support.integer_between(1, 10)
+  codec.encode(c, 5) |> should.equal(value.Number(int_num(5)))
   codec.decode(c, value.Number(int_num(1))) |> should.equal(Ok(1))
   codec.decode(c, value.Number(int_num(10))) |> should.equal(Ok(10))
-  codec.encode(c, 0)
-  |> should.equal(Error(EncodeError([], codec.IntegerOutsideRange(1, 10))))
   codec.decode(c, value.Number(int_num(11)))
   |> should.equal(fail([], codec.IntegerOutsideRange(1, 10)))
   codec.decode(c, value.Number(num("1e400")))
@@ -583,14 +597,10 @@ pub fn integer_between_test() {
 }
 
 pub fn number_between_test() {
-  let c = codec.number_between(int_num(-5), int_num(5))
+  let c = range_support.number_between(int_num(-5), int_num(5))
   codec.decode(c, value.Number(num("4.99"))) |> should.equal(Ok(num("4.99")))
   codec.decode(c, value.Number(int_num(6)))
   |> should.equal(fail([], codec.NumberOutsideRange(int_num(-5), int_num(5))))
-  codec.encode(c, int_num(-6))
-  |> should.equal(
-    Error(EncodeError([], codec.NumberOutsideRange(int_num(-5), int_num(5)))),
-  )
   codec.schema(c)
   |> result.map(codec.to_tree)
   |> should.equal(Ok(tree.NumberRangeSchema(int_num(-5), int_num(5))))
@@ -606,7 +616,7 @@ pub fn map_converts_both_directions_test() {
   let email =
     codec.map(codec.string(), decode: Email, encode: fn(e: Email) { e.address })
   codec.decode_json(email, "\"a@b\"") |> should.equal(Ok(Email("a@b")))
-  codec.encode_json(email, Email("a@b")) |> should.equal(Ok("\"a@b\""))
+  codec.encode_json(email, Email("a@b")) |> should.equal("\"a@b\"")
   codec.schema(email)
   |> result.map(codec.to_tree)
   |> should.equal(Ok(tree.StringSchema))
@@ -622,19 +632,13 @@ pub fn try_map_reports_a_custom_reason_at_the_path_test() {
           _ -> Error("odd")
         }
       },
-      encode: fn(n) {
-        case n % 2 {
-          0 -> Ok(n)
-          _ -> Error("odd")
-        }
-      },
+      encode: fn(n) { n },
       placeholder: 0,
     )
   let pairs = codec.list(even)
   codec.decode_json(pairs, "[2,3]")
   |> should.equal(fail([Index(1)], codec.Custom("odd")))
-  codec.encode(pairs, [3])
-  |> should.equal(Error(EncodeError([Index(0)], codec.Custom("odd"))))
+  codec.encode_json(pairs, [2]) |> should.equal("[2]")
   let assert Error(error) = codec.decode_json(pairs, "[3]")
   codec.describe_decode_error(error)
   |> should.equal("$[0]: odd")
@@ -662,7 +666,7 @@ pub fn record_level_try_map_fails_at_the_record_path_test() {
     codec.try_map(
       span_fields(),
       decode: ordered,
-      encode: ordered,
+      encode: fn(span) { span },
       placeholder: Span(0, 0),
     )
   let nested = {
@@ -675,8 +679,6 @@ pub fn record_level_try_map_fails_at_the_record_path_test() {
     codec.decode_json(nested, "{\"span\":{\"start\":2,\"end\":1}}")
   codec.describe_decode_error(error)
   |> should.equal("$[\"span\"]: end is before start")
-  codec.encode(span, Span(2, 1))
-  |> should.equal(Error(EncodeError([], codec.Custom("end is before start"))))
 }
 
 pub fn cross_field_check_fails_at_the_dependent_field_test() {
@@ -686,7 +688,7 @@ pub fn cross_field_check_fails_at_the_dependent_field_test() {
       codec.try_map(
         codec.int(),
         decode: fn(end) { ordered(Span(start, end)) |> result.replace(end) },
-        encode: fn(end) { ordered(Span(start, end)) |> result.replace(end) },
+        encode: fn(end) { end },
         placeholder: start,
       )
     use end <- codec.field("end", end, get: fn(s) { s.end })
@@ -696,16 +698,17 @@ pub fn cross_field_check_fails_at_the_dependent_field_test() {
   |> should.equal(Ok(Span(1, 2)))
   codec.decode_json(span, "{\"end\":1,\"start\":2}")
   |> should.equal(fail([Field("end")], codec.Custom("end is before start")))
-  codec.encode(span, Span(2, 1))
-  |> should.equal(
-    Error(EncodeError([Field("end")], codec.Custom("end is before start"))),
-  )
   codec.schema(span) |> should.equal(codec.schema(span_fields()))
 }
 
 pub fn custom_codec_test() {
   let passthrough =
-    codec.custom(encode: Ok, decode: Ok, schema: None, placeholder: value.Null)
+    codec.custom(
+      encode: fn(item) { item },
+      decode: Ok,
+      schema: None,
+      placeholder: value.Null,
+    )
   codec.decode_json(passthrough, "[1]") |> should.be_ok
   codec.schema(passthrough) |> should.equal(Error(codec.UnknownSchema))
   codec.schema(codec.list(passthrough))
@@ -728,7 +731,6 @@ pub fn custom_codec_test() {
   codec.decode_json(positive, "0")
   |> should.equal(fail([], codec.Custom("not positive")))
   codec.decode_json(positive, "2") |> should.equal(Ok(2))
-  codec.encode_failure("x") |> should.equal(EncodeError([], codec.Custom("x")))
 }
 
 pub fn describe_adds_a_description_test() {
@@ -742,14 +744,14 @@ pub fn describe_adds_a_description_test() {
 // --- definitions ---------------------------------------------------------------
 
 pub fn check_reports_definition_mistakes_test() {
-  let assert Error(codec.EmptyEnum) = codec.check(codec.string_enum([]))
-  codec.check(codec.string_enum([#("same", Low), #("same", Normal)]))
+  let assert Error(codec.EmptyEnum) = codec.check(enum_support.string_enum([]))
+  codec.check(enum_support.string_enum([#("same", Low), #("same", Normal)]))
   |> should.equal(Error(codec.DuplicateEnumLabel("same")))
-  codec.check(codec.string_enum([#("low", Low), #("other", Low)]))
+  codec.check(enum_support.string_enum([#("low", Low), #("other", Low)]))
   |> should.equal(Error(codec.DuplicateEnumValue("other")))
-  codec.check(codec.integer_between(10, 5))
+  codec.check(range_support.integer_between(10, 5))
   |> should.equal(Error(codec.ReversedIntegerBounds(10, 5)))
-  codec.check(codec.number_between(int_num(1), int_num(0)))
+  codec.check(range_support.number_between(int_num(1), int_num(0)))
   |> should.equal(Error(codec.ReversedNumberBounds(int_num(1), int_num(0))))
   let repeated = {
     use a <- codec.field("a", codec.int(), get: fn(p) { p.0 })
@@ -777,7 +779,7 @@ pub fn check_reports_definition_mistakes_test() {
   let no_variants: Codec(Shape) = codec.union(codec.match(fn(_) { panic }))
   codec.check(no_variants) |> should.equal(Error(codec.EmptyUnion))
   codec.check(codec.custom(
-    encode: Ok,
+    encode: fn(item) { item },
     decode: Ok,
     // Only a generated module can build a schema tree; `custom` still
     // checks the one it is given.
@@ -795,7 +797,7 @@ pub fn check_reports_definition_mistakes_test() {
 }
 
 pub fn check_finds_mistakes_inside_composites_test() {
-  let bad = codec.string_enum([#("a", 1), #("a", 2)])
+  let bad = enum_support.string_enum([#("a", 1), #("a", 2)])
   codec.check(codec.list(bad))
   |> should.equal(Error(codec.DuplicateEnumLabel("a")))
   codec.check(codec.pair(codec.string(), codec.nullable(bad)))
@@ -807,14 +809,19 @@ pub fn check_finds_mistakes_inside_composites_test() {
   codec.check(record) |> should.equal(Error(codec.DuplicateEnumLabel("a")))
   // An unknown schema elsewhere does not hide a mistake.
   let unknown =
-    codec.custom(encode: Ok, decode: Ok, schema: None, placeholder: value.Null)
+    codec.custom(
+      encode: fn(item) { item },
+      decode: Ok,
+      schema: None,
+      placeholder: value.Null,
+    )
   codec.check(codec.pair(unknown, bad))
   |> should.equal(Error(codec.DuplicateEnumLabel("a")))
   codec.check(codec.string()) |> should.be_ok
 }
 
 pub fn a_mistaken_definition_panics_with_the_key_at_first_use_test() {
-  let labels = codec.string_enum([#("draft", 1), #("draft", 2)])
+  let labels = enum_support.string_enum([#("draft", 1), #("draft", 2)])
   panic_message(fn() { codec.decode_json(labels, "\"draft\"") })
   |> should.equal(Ok(
     "json_blueprint: invalid codec definition: enum label \"draft\" appears twice",
@@ -828,7 +835,7 @@ pub fn a_mistaken_definition_panics_with_the_key_at_first_use_test() {
   |> should.equal(Ok(
     "json_blueprint: invalid codec definition: field \"id\" appears twice",
   ))
-  panic_message(fn() { codec.schema(codec.integer_between(3, 1)) })
+  panic_message(fn() { codec.schema(range_support.integer_between(3, 1)) })
   |> should.equal(Ok(
     "json_blueprint: invalid codec definition: integer bounds 3 to 1 are reversed",
   ))
@@ -925,16 +932,14 @@ pub fn record_decode_keeps_declared_field_error_precedence_test() {
 pub fn to_json_matches_encode_json_test() {
   let note = Note("Book", 5, Some("x"))
   let assert Ok(converted) = codec.to_json(note_codec(), note)
-  Ok(json.to_string(converted))
+  json.to_string(converted)
   |> should.equal(codec.encode_json(note_codec(), note))
 }
 
 pub fn to_json_reports_unrepresentable_numbers_with_a_path_test() {
   let numbers = codec.list(codec.number())
   codec.to_json(numbers, [int_num(1), num("1e400")])
-  |> should.equal(
-    Error(EncodeError([Index(1)], codec.UnrepresentableNumber(num("1e400")))),
-  )
+  |> should.equal(Error(codec.UnrepresentableNumber([Index(1)], num("1e400"))))
 }
 
 pub fn decoder_bridges_to_gleam_json_test() {
@@ -979,13 +984,8 @@ pub fn describe_errors_omit_input_values_test() {
   { string.contains(codec.describe_decode_error(error), "password") }
   |> should.be_false
   let assert Error(error) =
-    codec.decode_json(codec.string_enum([#("a", 1)]), "\"secret-label\"")
+    codec.decode_json(enum_support.string_enum([#("a", 1)]), "\"secret-label\"")
   codec.describe_decode_error(error) |> should.equal("$: unknown enum label")
-  codec.describe_encode_error(EncodeError(
-    [Field("role")],
-    codec.UnknownEnumValue,
-  ))
-  |> should.equal("$[\"role\"]: value is not in the enum")
   codec.describe_definition_error(codec.DuplicateTag("x"))
   |> should.equal("union tag \"x\" appears twice")
 }
@@ -1003,7 +1003,7 @@ pub fn schema_document_test() {
       #("type", value.String("string")),
     ]),
   )
-  codec.schema_document(schema_of(codec.integer_between(-2, 2)))
+  codec.schema_document(schema_of(range_support.integer_between(-2, 2)))
   |> should.equal(
     value.Object([
       #("$schema", value.String("https://json-schema.org/draft/2020-12/schema")),
@@ -1045,13 +1045,13 @@ pub fn value_passes_any_json_through_unchanged_test() {
     "{\"a\":[1,2.50,123456789012345678901234567890],\"b\":null,\"c\":{\"d\":true,\"e\":\"x\"}}"
   let assert Ok(parsed) = value.parse(text, value.default_limits())
   codec.decode_json(c, text) |> should.equal(Ok(parsed))
-  codec.encode(c, parsed) |> should.equal(Ok(parsed))
-  codec.encode_json(c, parsed) |> should.equal(Ok(value.to_string(parsed)))
+  codec.encode(c, parsed) |> should.equal(parsed)
+  codec.encode_json(c, parsed) |> should.equal(value.to_string(parsed))
   list.each(
     [value.Null, value.Bool(False), value.String(""), value.Array([])],
     fn(raw) {
       codec.decode(c, raw) |> should.equal(Ok(raw))
-      codec.encode(c, raw) |> should.equal(Ok(raw))
+      codec.encode(c, raw) |> should.equal(raw)
     },
   )
   // The parser byte bound still applies.
@@ -1094,7 +1094,7 @@ pub fn value_inside_a_record_is_described_as_any_test() {
   let text = "{\"kind\":\"result\",\"payload\":[{\"ok\":1}]}"
   let assert Ok(envelope) = codec.decode_json(c, text)
   envelope.kind |> should.equal("result")
-  codec.encode_json(c, envelope) |> should.equal(Ok(text))
+  codec.encode_json(c, envelope) |> should.equal(text)
   // A record is still closed around the pass-through field.
   let assert Error(DecodeError([Field("extra")], codec.UnknownField)) =
     codec.decode_json(c, "{\"kind\":\"k\",\"payload\":1,\"extra\":0}")
@@ -1113,7 +1113,7 @@ pub fn placeholder_returns_the_value_a_codec_describes_itself_with_test() {
   codec.placeholder(codec.string()) |> should.equal("")
   codec.placeholder(codec.int()) |> should.equal(0)
   codec.placeholder(codec.bool()) |> should.equal(False)
-  codec.placeholder(codec.integer_between(3, 9)) |> should.equal(3)
+  codec.placeholder(range_support.integer_between(3, 9)) |> should.equal(3)
   codec.placeholder(codec.list(codec.int())) |> should.equal([])
   codec.placeholder(codec.nullable(codec.int())) |> should.equal(None)
   codec.placeholder(codec.value()) |> should.equal(value.Null)
@@ -1121,14 +1121,16 @@ pub fn placeholder_returns_the_value_a_codec_describes_itself_with_test() {
   |> should.equal(#(0, ""))
   codec.placeholder(note_codec()) |> should.equal(Note("", 0, None))
   codec.placeholder(shape_codec()) |> should.equal(Circle(0))
-  codec.placeholder(codec.string_enum([#("low", Low), #("urgent", Urgent)]))
+  codec.placeholder(
+    enum_support.string_enum([#("low", Low), #("urgent", Urgent)]),
+  )
   |> should.equal(Low)
   codec.placeholder(
     codec.map(codec.int(), decode: fn(n) { n + 1 }, encode: fn(n) { n - 1 }),
   )
   |> should.equal(1)
   codec.placeholder(codec.custom(
-    encode: fn(_) { Ok(value.Null) },
+    encode: fn(_) { value.Null },
     decode: fn(_) { Ok(Urgent) },
     schema: None,
     placeholder: Urgent,
@@ -1146,7 +1148,7 @@ fn non_empty(inner: Codec(List(a))) -> Codec(List(a)) {
         _ -> Ok(items)
       }
     },
-    encode: Ok,
+    encode: fn(items) { items },
     placeholder: codec.placeholder(inner),
   )
 }
@@ -1190,12 +1192,15 @@ fn kind(schema: codec.Schema) -> String {
 pub fn view_classifies_every_kind_test() {
   [
     #(schema_of(codec.string()), "string"),
-    #(schema_of(codec.string_enum([#("a", 1)])), "string_enum"),
+    #(schema_of(enum_support.string_enum([#("a", 1)])), "string_enum"),
     #(schema_of(codec.int()), "integer"),
-    #(schema_of(codec.integer_between(1, 2)), "integer_range"),
+    #(schema_of(range_support.integer_between(1, 2)), "integer_range"),
     #(schema_of(codec.float()), "number"),
     #(schema_of(codec.number()), "number"),
-    #(schema_of(codec.number_between(int_num(0), int_num(1))), "number_range"),
+    #(
+      schema_of(range_support.number_between(int_num(0), int_num(1))),
+      "number_range",
+    ),
     #(schema_of(codec.bool()), "boolean"),
     #(schema_of(codec.pair(codec.int(), codec.bool())), "pair"),
     #(schema_of(codec.list(codec.int())), "list"),
@@ -1258,16 +1263,16 @@ pub fn view_exposes_children_with_their_descriptions_test() {
   let assert codec.NullableSchema(inner) =
     codec.view(schema_of(codec.nullable(codec.bool())))
   codec.view(inner) |> should.equal(codec.BoolSchema)
-  codec.view(schema_of(codec.integer_between(-3, 4)))
+  codec.view(schema_of(range_support.integer_between(-3, 4)))
   |> should.equal(codec.IntegerRangeSchema(-3, 4))
-  codec.view(schema_of(codec.string_enum([#("b", 1), #("a", 2)])))
+  codec.view(schema_of(enum_support.string_enum([#("b", 1), #("a", 2)])))
   |> should.equal(codec.StringEnumSchema(["b", "a"]))
 }
 
 pub fn custom_takes_the_schema_of_another_codec_test() {
   let upper =
     codec.custom(
-      encode: fn(text: String) { Ok(value.String(string.uppercase(text))) },
+      encode: fn(text: String) { value.String(string.uppercase(text)) },
       decode: fn(raw) { codec.decode(codec.string(), raw) },
       schema: option.from_result(codec.schema(codec.string())),
       placeholder: "",

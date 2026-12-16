@@ -13,15 +13,21 @@ pub fn definition() -> codegen.Definition(export_job.ExportJob) {
   // still compile without warnings.
   let assert Ok(format) =
     codegen.string_enum("export_job.Format", [csv, json, pdf])
+  let assert Ok(attempt) =
+    codegen.named_refinement(
+      export_job.new_attempt,
+      "jobs/export_job.new_attempt",
+      export_job.attempt_count,
+      "jobs/export_job.attempt_count",
+    )
+  let assert Ok(attempt) =
+    codegen.integer_between(1, 10, "export_job.Attempt", attempt)
   let properties =
     codegen.combine(
       codegen.required("customerId", codegen.string()),
       codegen.required("format", format),
     )
-    |> codegen.combine(codegen.required(
-      "attempt",
-      codegen.integer_between(1, 10),
-    ))
+    |> codegen.combine(codegen.required("attempt", attempt))
     |> codegen.combine(codegen.required(
       "recipients",
       codegen.list(codegen.string()),

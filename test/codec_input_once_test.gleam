@@ -17,6 +17,7 @@ import json/blueprint/codegen
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value.{type Value}
+import range_support
 
 @external(erlang, "copy_cost_ffi", "flat_size_words")
 @external(javascript, "./copy_cost_ffi.mjs", "flat_size_words")
@@ -77,21 +78,40 @@ pub fn value_holds_its_inputs_once_test() {
 }
 
 pub fn integer_between_holds_its_inputs_once_test() {
-  held_once(codec.integer_between(-7, 7000), 0)
+  held_once(range_support.integer_between(-7, 7000), 0)
 }
 
 pub fn number_between_holds_its_inputs_once_test() {
-  held_once(codec.number_between(exact("-1.5"), exact("2.5e3")), 0)
+  held_once(range_support.number_between(exact("-1.5"), exact("2.5e3")), 0)
 }
 
 pub fn string_enum_holds_its_inputs_once_test() {
-  held_once(codec.string_enum([#("north", 1), #("south", 2), #("east", 3)]), 0)
+  held_once(
+    codec.string_enum([#("north", 1), #("south", 2), #("east", 3)], direction),
+    0,
+  )
+}
+
+fn direction(item: Int) -> String {
+  case item {
+    1 -> "north"
+    2 -> "south"
+    _ -> "east"
+  }
+}
+
+fn count_label(item: Int) -> String {
+  case item {
+    1 -> "one"
+    2 -> "two"
+    _ -> "three"
+  }
 }
 
 /// A child codec with captured state: a copy of a combinator that held it
 /// twice would show the labels twice.
 fn stateful() -> Codec(Int) {
-  codec.string_enum([#("one", 1), #("two", 2), #("three", 3)])
+  codec.string_enum([#("one", 1), #("two", 2), #("three", 3)], count_label)
 }
 
 pub fn describe_holds_its_inputs_once_test() {
@@ -103,11 +123,14 @@ pub fn list_holds_its_inputs_once_test() {
 }
 
 pub fn pair_holds_its_inputs_once_test() {
-  held_once(codec.pair(stateful(), codec.string_enum([#("left", 0)])), 0)
+  held_once(
+    codec.pair(stateful(), codec.string_enum([#("left", 0)], fn(_) { "left" })),
+    0,
+  )
 }
 
 pub fn nullable_holds_its_inputs_once_test() {
-  held_once(codec.nullable(codec.integer_between(1, 3)), 0)
+  held_once(codec.nullable(range_support.integer_between(1, 3)), 0)
 }
 
 type Point {
@@ -149,7 +172,11 @@ type Shape {
 fn shape_codec() -> Codec(Shape) {
   codec.union({
     use circle <- codec.variant("circle", stateful(), Circle)
-    use square <- codec.variant("square", codec.integer_between(0, 9), Square)
+    use square <- codec.variant(
+      "square",
+      range_support.integer_between(0, 9),
+      Square,
+    )
     use empty <- codec.unit_variant("empty", Empty)
     codec.match(fn(shape) {
       case shape {
@@ -205,7 +232,12 @@ pub fn map_holds_its_inputs_once_test() {
 
 pub fn try_map_holds_its_inputs_once_test() {
   held_once(
-    codec.try_map(stateful(), decode: Ok, encode: Ok, placeholder: 41),
+    codec.try_map(
+      stateful(),
+      decode: Ok,
+      encode: fn(item) { item },
+      placeholder: 41,
+    ),
     0,
   )
 }
@@ -213,7 +245,7 @@ pub fn try_map_holds_its_inputs_once_test() {
 pub fn custom_holds_its_inputs_once_test() {
   held_once(
     codec.custom(
-      encode: fn(x: Int) { Ok(value.String(int.to_string(x))) },
+      encode: fn(x: Int) { value.String(int.to_string(x)) },
       decode: fn(_: Value) { Ok(3) },
       schema: option.from_result(codec.schema(codec.string())),
       placeholder: 5,
@@ -264,6 +296,10 @@ pub fn a_codec_used_by_a_later_field_is_copied_once_test() {
   }
 }
 
+fn label_of(index: Int) -> String {
+  "label-" <> int.to_string(index)
+}
+
 fn labels(count: Int) -> List(#(String, Int)) {
   int.range(0, count, [], fn(done, index) {
     [#("label-" <> int.to_string(index), index), ..done]
@@ -279,20 +315,44 @@ pub fn a_runtime_label_costs_its_own_data_test() {
       let more = labels(21)
       let assert [added, ..] = more
       let step =
-        flat_size_words(codec.string_enum(more))
-        - flat_size_words(codec.string_enum(fewer))
+        flat_size_words(codec.string_enum(more, label_of))
+        - flat_size_words(codec.string_enum(fewer, label_of))
       step |> should.equal(flat_size_words(added) + 2)
     }
   }
 }
 
 fn labels_codec() -> Codec(String) {
-  codec.string_enum([#("origin", "origin"), #("target", "target")])
+  codec.string_enum([#("origin", "origin"), #("target", "target")], fn(id) {
+    id
+  })
 }
 
 pub fn contract_value_codec_holds_its_inputs_once_test() {
   let assert Ok(shapes) = contract.from_codec(shape_codec())
   held_once(contract.value_codec(shapes), 0)
+}
+
+/// A range definition whose refinement functions are closures over its
+/// bounds: a module function such as `range_support.int_from` is a literal,
+/// which `erts_debug:flat_size` counts per reference although a copy does
+/// not copy it.
+fn captured_between(minimum: Int, maximum: Int) -> codegen.Definition(Int) {
+  let assert Ok(refinement) =
+    codegen.named_refinement(
+      fn(n) {
+        case n >= minimum {
+          True -> Ok(n)
+          False -> Error("below the minimum")
+        }
+      },
+      "range_support.int_from",
+      fn(n) { int.min(n, maximum) },
+      "range_support.int_to",
+    )
+  let assert Ok(definition) =
+    codegen.integer_between(minimum, maximum, "Int", refinement)
+  definition
 }
 
 /// A generated definition's runtime codec, eight fields nested in `combine`.
@@ -304,22 +364,22 @@ pub fn codegen_runtime_holds_its_inputs_once_test() {
     codegen.combine(
       codegen.combine(
         codegen.combine(
-          codegen.required("a", codegen.integer_between(0, 10)),
-          codegen.required("b", codegen.integer_between(0, 20)),
+          codegen.required("a", captured_between(0, 10)),
+          codegen.required("b", captured_between(0, 20)),
         ),
         codegen.combine(
-          codegen.required("c", codegen.integer_between(0, 30)),
-          codegen.required("d", codegen.integer_between(0, 40)),
+          codegen.required("c", captured_between(0, 30)),
+          codegen.required("d", captured_between(0, 40)),
         ),
       ),
       codegen.combine(
         codegen.combine(
-          codegen.required("e", codegen.integer_between(0, 50)),
-          codegen.required("f", codegen.integer_between(0, 60)),
+          codegen.required("e", captured_between(0, 50)),
+          codegen.required("f", captured_between(0, 60)),
         ),
         codegen.combine(
-          codegen.required("g", codegen.integer_between(0, 70)),
-          codegen.required("h", codegen.integer_between(0, 80)),
+          codegen.required("g", captured_between(0, 70)),
+          codegen.required("h", captured_between(0, 80)),
         ),
       ),
     )
@@ -331,14 +391,14 @@ pub fn codegen_runtime_holds_its_inputs_once_test() {
 pub fn a_copied_union_codec_converts_the_same_test() {
   let shapes = codec.list(shape_codec())
   let values = [Circle(2), Square(3), Empty]
-  let assert Ok(text) = codec.encode_json(shapes, values)
+  let text = codec.encode_json(shapes, values)
   [
     through_process(shapes),
     round_trip(shapes),
     round_trip(through_process(shapes)),
   ]
   |> list.each(fn(copied) {
-    codec.encode_json(copied, values) |> should.equal(Ok(text))
+    codec.encode_json(copied, values) |> should.equal(text)
     codec.decode_json(copied, text) |> should.equal(Ok(values))
   })
 }

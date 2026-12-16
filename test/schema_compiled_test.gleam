@@ -14,10 +14,12 @@ fn exact(token: String) -> number.Number {
 }
 
 fn example() -> schema_feature.Feature {
+  let assert Ok(second) = schema_feature.new_feature_pair_second(7)
+  let assert Ok(range) = schema_feature.new_feature_range(exact("1e1500"))
   schema_feature.Feature(
     True,
-    #(schema_feature.FeaturePairFirst, Some(Some(12))),
-    exact("1e1500"),
+    #(schema_feature.FeaturePairFirst, Some(second)),
+    range,
     None,
     "native",
     None,
@@ -37,39 +39,37 @@ pub fn generated_native_records_preserve_wire_names_descriptions_and_bounds_test
   codec.description(generated_schema)
   |> should.equal(codec.description(original))
   let native = example()
-  let assert Ok(encoded) = codec.encode(codec, native)
+  let encoded = codec.encode(codec, native)
   codec.decode(codec, encoded) |> should.equal(Ok(native))
   let assert value.Object(fields) = encoded
   fields
   |> should.equal([
     #("1 id", value.Bool(True)),
-    #("pair", value.Array([value.Object([]), value.Number(exact("12"))])),
+    #("pair", value.Array([value.Object([]), value.Number(exact("7"))])),
     #("range", value.Number(exact("1e1500"))),
     #("wire\u{0}x", value.String("native")),
   ])
-  codec.encode(codec, schema_feature.Feature(..native, range: exact("9e1499")))
-  |> should.equal(
-    Error(codec.EncodeError(
-      [codec.Field("range")],
-      codec.NumberOutsideRange(
-        exact("1e1500"),
-        exact("1.0000000000000000000001e1500"),
-      ),
-    )),
+  // The generated range type owns its bounds: an out-of-range number has
+  // no `FeatureRange` to encode.
+  schema_feature.new_feature_range(exact("9e1499"))
+  |> should.equal(Error(
+    "expected a number from 1e1500 to 1.0000000000000000000001e1500",
+  ))
+  schema_feature.new_feature_pair_second(12)
+  |> should.equal(Error("expected an integer from 0 to 9"))
+  codec.decode(
+    codec,
+    value.Object([
+      #("1 id", value.Bool(True)),
+      #("pair", value.Array([value.Object([]), value.Number(exact("12"))])),
+      #("range", value.Number(exact("1e1500"))),
+      #("wire\u{0}x", value.String("native")),
+    ]),
   )
-}
-
-pub fn repeated_nullable_preserves_inner_null_encoding_failure_test() {
-  let native =
-    schema_feature.Feature(..example(), pair: #(
-      schema_feature.FeaturePairFirst,
-      Some(None),
-    ))
-  codec.encode(schema_feature.feature_codec(), native)
   |> should.equal(
-    Error(codec.EncodeError(
+    Error(codec.DecodeError(
       [codec.Field("pair"), codec.Index(1)],
-      codec.NullInsideNullable,
+      codec.IntegerOutsideRange(0, 9),
     )),
   )
 }
@@ -77,7 +77,7 @@ pub fn repeated_nullable_preserves_inner_null_encoding_failure_test() {
 pub fn empty_object_has_a_native_constructor_and_rejects_unknown_fields_test() {
   let codec = schema_empty.empty_codec()
   codec.decode(codec, value.Object([])) |> should.equal(Ok(schema_empty.Empty))
-  codec.encode(codec, schema_empty.Empty) |> should.equal(Ok(value.Object([])))
+  codec.encode(codec, schema_empty.Empty) |> should.equal(value.Object([]))
   codec.decode(codec, value.Object([#("extra", value.Null)]))
   |> should.equal(
     Error(codec.DecodeError([codec.Field("extra")], codec.UnknownField)),

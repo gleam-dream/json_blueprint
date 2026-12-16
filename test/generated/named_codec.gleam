@@ -8,13 +8,11 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
 pub const generated_fingerprint: String =
-  "62592676FC22B23C632DBC75AB57B41319C34686"
+  "3C97E8718EFD21894587601012521F2FD590B8AB"
 
 const named_schema_value: schema_tree.Tree = schema_tree.IntSchema
 
-fn named_compiled_inner_encode(
-  item: Int,
-) -> Result(value.Value, codec.EncodeError) {
+fn named_compiled_inner_encode(item: Int) -> value.Value {
   generated.encode_int(item)
 }
 
@@ -24,9 +22,7 @@ fn named_compiled_inner_decode(
   generated.decode_int(raw)
 }
 
-fn named_compiled_inner_native_encode(
-  item: Int,
-) -> Result(json.Json, codec.EncodeError) {
+fn named_compiled_inner_native_encode(item: Int) -> json.Json {
   generated.encode_native_int(item)
 }
 
@@ -36,7 +32,7 @@ fn named_compiled_inner_strict_decode(
   generated.decode_strict_int(raw)
 }
 
-fn named_compiled_encode(item: Int) -> Result(value.Value, codec.EncodeError) {
+fn named_compiled_encode(item: Int) -> value.Value {
   generated.encode_mapped(
     named_compiled_inner_encode,
     generated_emitter_fixtures.to_native_decode,
@@ -52,9 +48,7 @@ fn named_compiled_decode(raw: value.Value) -> Result(Int, codec.DecodeError) {
   )
 }
 
-fn named_compiled_native_encode(
-  item: Int,
-) -> Result(json.Json, codec.EncodeError) {
+fn named_compiled_native_encode(item: Int) -> json.Json {
   named_compiled_inner_native_encode(
     generated_emitter_fixtures.to_native_decode(item),
   )
@@ -69,7 +63,7 @@ fn named_compiled_strict_decode(
   }
 }
 
-pub fn encode_named(item: Int) -> Result(value.Value, codec.EncodeError) {
+pub fn encode_named(item: Int) -> value.Value {
   named_compiled_encode(item)
 }
 
@@ -77,11 +71,8 @@ pub fn decode_named(raw: value.Value) -> Result(Int, codec.DecodeError) {
   named_compiled_decode(raw)
 }
 
-pub fn encode_named_json(item: Int) -> Result(String, codec.EncodeError) {
-  case named_compiled_native_encode(item) {
-    Error(error) -> Error(error)
-    Ok(encoded) -> Ok(json.to_string(encoded))
-  }
+pub fn encode_named_json(item: Int) -> String {
+  json.to_string(named_compiled_native_encode(item))
 }
 
 pub fn decode_named_json(source: String) -> Result(Int, codec.DecodeError) {

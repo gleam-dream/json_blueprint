@@ -4,7 +4,7 @@ import gleam/list
 import gleam/option.{None, Some}
 import gleam/result
 import gleeunit/should
-import json/blueprint/codec.{DecodeError, EncodeError, Field, Index}
+import json/blueprint/codec.{DecodeError, Field, Index}
 import json/blueprint/contract
 import json/blueprint/value
 import order_app
@@ -13,7 +13,7 @@ import projection/numbers
 pub fn native_order_round_trips_test() {
   let schema_codec = order.order_codec()
   let original = fixture.sample(2)
-  let assert Ok(encoded) = codec.encode_json(schema_codec, original)
+  let encoded = codec.encode_json(schema_codec, original)
   codec.decode_json(schema_codec, encoded) |> should.equal(Ok(original))
   codec.encode(schema_codec, original)
   |> should.equal(codec.encode(fixture.handwritten_codec(), original))
@@ -35,7 +35,7 @@ pub fn optional_nullable_preserves_missing_null_and_present_test() {
   let schema_codec = order.order_codec()
   list.each([None, Some(None), Some(Some("note"))], fn(note) {
     let candidate = order.Order(..original, note:, labels: None)
-    let assert Ok(encoded) = codec.encode(schema_codec, candidate)
+    let encoded = codec.encode(schema_codec, candidate)
     let assert value.Object(members) = encoded
     list.key_find(members, "note")
     |> should.equal(case note {
@@ -48,37 +48,33 @@ pub fn optional_nullable_preserves_missing_null_and_present_test() {
   })
 }
 
-pub fn invalid_native_values_have_located_encoding_failures_test() {
-  let original = fixture.sample(1)
-  let assert [item] = original.items
-  let invalid =
-    order.Order(..original, items: [order.OrderItemsItem(..item, quantity: 0)])
-  codec.encode(order.order_codec(), invalid)
+/// The generated range types own their bounds: an out-of-range quantity or
+/// price cannot be built, so there is no invalid order to encode. Decoding
+/// refuses the same values at their paths.
+pub fn generated_range_types_refuse_values_outside_their_bounds_test() {
+  order.new_order_items_item_quantity(0)
+  |> should.equal(Error("expected an integer from 1 to 100"))
+  order.new_order_items_item_unit_price(fixture.decimal("100000"))
+  |> should.equal(Error("expected a number from 0 to 9.999999e4"))
+  let valid = codec.encode(order.order_codec(), fixture.sample(1))
+  let assert value.Object(root) = valid
+  let assert Ok(value.Array([item])) = list.key_find(root, "items")
+  let item = replace(item, "quantity", value.Number(fixture.decimal("0")))
+  codec.decode(
+    order.order_codec(),
+    replace(valid, "items", value.Array([item])),
+  )
   |> should.equal(
-    Error(EncodeError(
+    Error(DecodeError(
       [Field("items"), Index(0), Field("quantity")],
       codec.IntegerOutsideRange(1, 100),
-    )),
-  )
-  let invalid_price =
-    order.Order(..original, items: [
-      order.OrderItemsItem(..item, unit_price: fixture.decimal("100000")),
-    ])
-  codec.encode_json(order.order_codec(), invalid_price)
-  |> should.equal(
-    Error(EncodeError(
-      [Field("items"), Index(0), Field("unitPrice")],
-      codec.NumberOutsideRange(
-        fixture.decimal("0"),
-        fixture.decimal("99999.99"),
-      ),
     )),
   )
 }
 
 pub fn malformed_inputs_are_recoverable_test() {
   let schema_codec = order.order_codec()
-  let assert Ok(valid) = codec.encode(schema_codec, fixture.sample(1))
+  let valid = codec.encode(schema_codec, fixture.sample(1))
   codec.decode(schema_codec, replace(valid, "orderId", value.String("42")))
   |> should.equal(Error(DecodeError([Field("orderId")], codec.ExpectedInt)))
   codec.decode(schema_codec, replace(valid, "items", value.Array([value.Null])))
@@ -92,17 +88,16 @@ pub fn malformed_inputs_are_recoverable_test() {
 
 pub fn application_envelope_and_business_policy_remain_caller_owned_test() {
   let submission = order_app.Submission("trace-123", fixture.sample(1))
-  let assert Ok(text) =
-    codec.encode_json(order_app.submission_codec(), submission)
+  let text = codec.encode_json(order_app.submission_codec(), submission)
   order_app.accept(text) |> should.equal(Ok(submission))
   let inactive = order.Order(..submission.order, active: False)
-  let assert Ok(text) =
+  let text =
     codec.encode_json(
       order_app.submission_codec(),
       order_app.Submission("trace-123", inactive),
     )
   order_app.accept(text) |> should.equal(Error(order_app.InactiveOrder))
-  let assert Ok(text) =
+  let text =
     codec.encode_json(
       order_app.submission_codec(),
       order_app.Submission("trace-123", fixture.sample(0)),
@@ -115,7 +110,7 @@ pub fn application_envelope_and_business_policy_remain_caller_owned_test() {
 pub fn supported_acceptance_corpus_agrees_test() {
   let typed = order.order_codec()
   let loaded = fixture.loaded("order")
-  let assert Ok(base) = codec.encode(typed, fixture.sample(1))
+  let base = codec.encode(typed, fixture.sample(1))
   let assert value.Object(root) = base
   let assert Ok(value.Array([item])) = list.key_find(root, "items")
   list.each(["0", "1", "2", "100", "101"], fn(quantity) {
@@ -165,7 +160,7 @@ fn assert_acceptance(
   |> should.equal(result.is_ok(contract.validate(loaded, candidate)))
   case decoded {
     Ok(native) -> {
-      let assert Ok(encoded) = codec.encode(typed, native)
+      let encoded = codec.encode(typed, native)
       contract.validate(loaded, encoded) |> result.is_ok |> should.be_true
       codec.decode(typed, encoded) |> should.equal(Ok(native))
     }
@@ -180,7 +175,7 @@ pub fn exact_numbers_survive_native_generation_test() {
       integer: 17,
     )
   let schema_codec = numbers.numbers_codec()
-  let assert Ok(text) = codec.encode_json(schema_codec, original)
+  let text = codec.encode_json(schema_codec, original)
   codec.decode_json(schema_codec, text) |> should.equal(Ok(original))
   let assert Ok(loaded) = contract.from_codec(schema_codec)
   contract.same_schema(loaded, fixture.loaded("numbers")) |> should.be_true
@@ -223,7 +218,7 @@ pub fn integer_above_javascript_safe_range_projects_on_erlang_test() {
       "{\"decimal\":0,\"integer\":9007199254740993}",
     )
   decoded.integer |> should.equal(9_007_199_254_740_993)
-  let assert Ok(text) = codec.encode_json(numbers.numbers_codec(), decoded)
+  let text = codec.encode_json(numbers.numbers_codec(), decoded)
   let assert Ok(raw) = value.parse(text, value.default_limits())
   contract.validate(fixture.loaded("numbers"), raw)
   |> result.is_ok

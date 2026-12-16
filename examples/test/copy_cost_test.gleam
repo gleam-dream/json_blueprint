@@ -52,7 +52,7 @@ pub fn a_prebuilt_runtime_enum_is_copied_once_test() {
   use in_field <- copy_size(runtime_enum.citation_codec(offered))
   use prebuilt <- copy_size(prebuilt_citation_codec(offered))
   use sources <- copy_size(
-    codec.string_enum(list.map(offered, fn(id) { #(id, id) })),
+    codec.string_enum(list.map(offered, fn(id) { #(id, id) }), fn(id) { id }),
   )
   { in_field < 16_384 } |> should.be_true
   // Holding the enum codec twice would add a whole second copy of it.
@@ -64,7 +64,8 @@ pub fn a_prebuilt_runtime_enum_is_copied_once_test() {
 /// and not rebuilt per conversion. On 2.1.x every later continuation
 /// captured the whole codec, so avoid this form there.
 fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
-  let sources = codec.string_enum(list.map(offered, fn(id) { #(id, id) }))
+  let sources =
+    codec.string_enum(list.map(offered, fn(id) { #(id, id) }), fn(id) { id })
   use claim <- codec.field("claim", codec.string(), get: fn(c: Citation) {
     c.claim
   })

@@ -1,9 +1,11 @@
+import enum_support
 import gleam/option.{type Option}
 import gleam/string
 import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/contract
 import json/blueprint/value
+import range_support
 
 type Choice {
   First
@@ -33,7 +35,7 @@ fn sample(
   outer: String,
   inner: String,
 ) -> codec.Codec(Sample) {
-  let choice = codec.string_enum([#(first, First), #(second, Second)])
+  let choice = enum_support.string_enum([#(first, First), #(second, Second)])
   let wrapped =
     codec.union({
       use chosen <- codec.variant(
@@ -66,7 +68,7 @@ fn sample(
     )
     use pair <- codec.field(
       "pair",
-      codec.pair(choice, codec.integer_between(0, 9)),
+      codec.pair(choice, range_support.integer_between(0, 9)),
       get: fn(s: Sample) { s.4 },
     )
     use wrapped <- codec.field("wrapped", wrapped, get: fn(s: Sample) { s.5 })
@@ -89,9 +91,10 @@ fn stand_in(label: String) -> String {
 }
 
 pub fn root_enumeration_equals_enum_of_mapped_labels_test() {
-  let live = codec.string_enum([#("id-7f3a", First), #("id-c210", Second)])
+  let live =
+    enum_support.string_enum([#("id-7f3a", First), #("id-c210", Second)])
   let stable =
-    codec.string_enum([#("stand-in-1", First), #("stand-in-2", Second)])
+    enum_support.string_enum([#("stand-in-1", First), #("stand-in-2", Second)])
   let assert Ok(mapped) = codec.map_enum_labels(schema_of(live), stand_in)
   mapped |> should.equal(schema_of(stable))
   codec.schema_value(mapped)
@@ -134,7 +137,8 @@ pub fn schema_without_enumerations_is_unchanged_test() {
 }
 
 pub fn two_labels_mapped_to_one_string_is_a_definition_error_test() {
-  let schema = schema_of(codec.string_enum([#("a", First), #("b", Second)]))
+  let schema =
+    schema_of(enum_support.string_enum([#("a", First), #("b", Second)]))
   codec.map_enum_labels(schema, fn(_) { "same" })
   |> should.equal(Error(codec.DuplicateEnumLabel("same")))
 }
@@ -146,7 +150,8 @@ pub fn nested_collision_is_a_definition_error_test() {
 }
 
 pub fn label_mapped_onto_another_original_label_collides_test() {
-  let schema = schema_of(codec.string_enum([#("a", First), #("b", Second)]))
+  let schema =
+    schema_of(enum_support.string_enum([#("a", First), #("b", Second)]))
   codec.map_enum_labels(schema, fn(label) {
     case label {
       "a" -> "b"
@@ -159,7 +164,8 @@ pub fn label_mapped_onto_another_original_label_collides_test() {
 pub fn labels_may_swap_and_may_become_empty_test() {
   // The empty string is a JSON string and a valid label; the number of labels
   // never changes, so an enumeration cannot become empty.
-  let schema = schema_of(codec.string_enum([#("a", First), #("b", Second)]))
+  let schema =
+    schema_of(enum_support.string_enum([#("a", First), #("b", Second)]))
   let assert Ok(mapped) =
     codec.map_enum_labels(schema, fn(label) {
       case label {
@@ -168,11 +174,13 @@ pub fn labels_may_swap_and_may_become_empty_test() {
       }
     })
   mapped
-  |> should.equal(schema_of(codec.string_enum([#("b", First), #("", Second)])))
+  |> should.equal(
+    schema_of(enum_support.string_enum([#("b", First), #("", Second)])),
+  )
 }
 
 pub fn mapped_schema_validates_mapped_documents_test() {
-  let live = codec.list(codec.string_enum([#("id-7f3a", First)]))
+  let live = codec.list(enum_support.string_enum([#("id-7f3a", First)]))
   let assert Ok(mapped) = codec.map_enum_labels(schema_of(live), stand_in)
   let mapped_contract = contract.from_schema(mapped)
   let stable = value.Array([value.String("stand-in-1")])

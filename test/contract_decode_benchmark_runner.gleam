@@ -3,6 +3,7 @@
 //// `gleam run -m contract_decode_benchmark_runner --target erlang|javascript`.
 //// Each row prints the median and range of seven timed batches.
 
+import enum_support
 import gleam/int
 import gleam/io
 import gleam/list
@@ -119,7 +120,7 @@ pub fn main() -> Nil {
   )
   compare(
     "enum of 200 labels",
-    codec.string_enum(labels(200)),
+    enum_support.string_enum(labels(200)),
     value.String("label-100"),
   )
 }

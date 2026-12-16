@@ -1,7 +1,7 @@
 //// Larger inputs. Raise the byte limit for a known-large document.
 //// Consumers own structural and application-specific admission policies.
 
-import examples/record.{Admin, User, user_codec}
+import examples/record.{Admin, User, new_age, user_codec}
 import gleam/option
 import json/blueprint/codec
 import json/blueprint/value
@@ -17,8 +17,9 @@ pub fn decode_many(
 
 /// Runs the example and returns what it shows.
 pub fn demonstrate() -> String {
-  let users = [User("Ada", 36, option.None, Admin)]
-  let assert Ok(text) = codec.encode_json(codec.list(user_codec()), users)
+  let assert Ok(age) = new_age(36)
+  let users = [User("Ada", age, option.None, Admin)]
+  let text = codec.encode_json(codec.list(user_codec()), users)
   assert decode_many(text) == Ok(users)
   "a list of users decodes under explicit limits"
 }

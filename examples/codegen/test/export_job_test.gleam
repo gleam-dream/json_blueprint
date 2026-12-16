@@ -15,10 +15,11 @@ import json/blueprint/codegen
 fn flat_size_bytes(term: a) -> Int
 
 fn sample(format: export_job.Format) -> ExportJob {
+  let assert Ok(attempt) = export_job.new_attempt(1)
   ExportJob(
     customer_id: "c-42",
     format:,
-    attempt: 1,
+    attempt:,
     recipients: ["ops@example.com"],
     note: None,
   )
@@ -30,8 +31,8 @@ pub fn generated_codec_matches_its_runtime_definition_test() {
   codec.schema(generated) |> should.equal(codec.schema(runtime))
   list.each([Csv, Json, Pdf], fn(format) {
     let job = ExportJob(..sample(format), note: Some("monthly"))
-    let assert Ok(text) = codec.encode_json(runtime, job)
-    codec.encode_json(generated, job) |> should.equal(Ok(text))
+    let text = codec.encode_json(runtime, job)
+    codec.encode_json(generated, job) |> should.equal(text)
     codec.decode_json(generated, text) |> should.equal(Ok(job))
     export_job_codec.decode_export_job_json(text) |> should.equal(Ok(job))
   })
@@ -42,6 +43,18 @@ pub fn generated_codec_refuses_what_the_definition_refuses_test() {
     "{\"customerId\":\"c-42\",\"format\":\"xls\",\"attempt\":1,\"recipients\":[]}"
   let assert Error(error) =
     codec.decode_json(export_job_codec.export_job_codec(), text)
+  codec.decode_json(codegen.runtime(export_job_definition.definition()), text)
+  |> should.equal(Error(error))
+  // An attempt outside its range is refused by both, at its field.
+  let text =
+    "{\"customerId\":\"c-42\",\"format\":\"csv\",\"attempt\":11,\"recipients\":[]}"
+  let assert Error(error) =
+    codec.decode_json(export_job_codec.export_job_codec(), text)
+  error
+  |> should.equal(codec.DecodeError(
+    [codec.Field("attempt")],
+    codec.IntegerOutsideRange(1, 10),
+  ))
   codec.decode_json(codegen.runtime(export_job_definition.definition()), text)
   |> should.equal(Error(error))
 }
