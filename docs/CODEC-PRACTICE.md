@@ -399,25 +399,110 @@ applies this check to the examples above.
 
 A record codec is a closed object: its schema says
 `"additionalProperties": false`, its decoder refuses an unknown member, and
-`contract` validates the same way. A reader that has not learned a new field
-therefore refuses a document that carries it. Add a field in three releases,
-and give every reader, including a partner that validates against your
-published schema, the second release before any writer ships the third:
+`contract` validates the same way. A reader that has not learned a new format
+therefore refuses a document in it. Every codec reads every format it ever
+wrote and writes the latest one, and a format changes readers first: give
+every reader, including a partner that validates against your published
+schema, a release that reads the new format before any writer ships it.
 
-1. The current format.
-2. Readers first: declare the field with `codec.optional_field` and a getter
-   that always returns `None`, for example `get: fn(_) { None }`. The codec
-   reads the field when it is present and never writes it, and its schema lists
-   the field as optional. Publish this schema to every reader.
-3. Writers: change the getter to return the field's value. Documents written
-   now validate against the second release's schema.
+`codec.formats` is one codec over a set of formats. Each `format` gives the
+codec of one format and the constructor of your type that holds what it
+reads, so your type is a union of its formats and a value always says which
+format it is in. A document is read in whichever format matches it, and a
+value is written in its own format: a value read in the new format is written
+back in the new format, with nothing lost. The schema is the `anyOf` of the
+formats' schemas, which is what a partner validates against.
 
-Removing a field runs in reverse, also in three releases: make it optional in
-every reader, then stop writing it, then drop it from the readers once no
-document still carries it. A rename is an addition followed by a removal. The
-schema stays closed on
+<!-- prettier-ignore-start -->
+
+<!-- snips: ../examples/src/examples/format_change.gleam#formats -->
+```gleam
+/// The first format, which release 1 reads and writes.
+pub type V1 {
+  V1(id: String)
+}
+
+/// The format with the note.
+pub type V2 {
+  V2(id: String, note: String)
+}
+
+/// What release 2 holds: a value in one of the formats it reads.
+pub type Record {
+  RecordV1(V1)
+  RecordV2(V2)
+}
+
+pub fn record_codec() -> Codec(Record) {
+  codec.formats({
+    use v1 <- codec.format(v1_codec(), RecordV1)
+    use v2 <- codec.format(v2_codec(), RecordV2)
+    codec.format_of(fn(record) {
+      case record {
+        RecordV1(record) -> v1(record)
+        RecordV2(record) -> v2(record)
+      }
+    })
+  })
+}
+
+fn v1_codec() -> Codec(V1) {
+  use id <- codec.field("id", codec.string(), get: fn(r: V1) { r.id })
+  codec.success(V1(id:))
+}
+
+fn v2_codec() -> Codec(V2) {
+  use id <- codec.field("id", codec.string(), get: fn(r: V2) { r.id })
+  use note <- codec.field("note", codec.string(), get: fn(r: V2) { r.note })
+  codec.success(V2(id:, note:))
+}
+
+```
+
+<!-- prettier-ignore-end -->
+
+A new value is written in the format of the constructor that built it, so
+which format a release writes is the constructor it builds new values with:
+
+<!-- prettier-ignore-start -->
+
+<!-- snips: ../examples/src/examples/format_change.gleam#new-value -->
+```gleam
+/// Release 2 builds a new record in the format release 1 reads.
+pub fn new_record(id: String) -> Record {
+  RecordV1(V1(id:))
+}
+
+```
+
+<!-- prettier-ignore-end -->
+
+Add a field in three releases:
+
+1. The current format: `v1_codec()` alone.
+2. Readers first: `codec.formats` over `{v1, v2}`, building new values as
+   `RecordV1`. It writes v1 for new values and v2 for a value it read in v2.
+   Publish this schema to every reader.
+3. Writers: build new values as `RecordV2`. Documents written now validate
+   against the second release's schema, and a second-release service that
+   reads and writes one back keeps the field.
+
+Removing a field and renaming one run the same steps in reverse order of
+formats: the readers first read the format without the field (or with the new
+name), then the writers build values in it, and a later release drops the old
+format once no document is still in it.
+
+No document may match two formats, so a document always says which format it
+is in: two formats that can match the same document, such as v1 beside a v2
+whose new field is optional, are the definition mistake `OverlappingFormats`.
+Make the new field required in the new format. The schema stays closed on
 purpose: one precise contract shared by the schema, the decoder and
 `contract`, so a reader never silently drops data it does not know.
+
+Do not mark the field `optional_field` with a getter that always returns
+`None` to read it without writing it. That codec reads the field and drops it
+when it writes the record back, so a service of the reading release that
+reads a document of the writing release and writes it back deletes the field.
 
 ## Generator gaps
 
@@ -470,6 +555,8 @@ records the change.
 
 - [`examples/src/examples/child_codecs.gleam`](../examples/src/examples/child_codecs.gleam):
   rule 1, both forms, with their equal conversions.
+- [`examples/src/examples/format_change.gleam`](../examples/src/examples/format_change.gleam):
+  a record that gains a field, read in both formats by one codec.
 - [`examples/src/examples/runtime_enum.gleam`](../examples/src/examples/runtime_enum.gleam):
   rule 2, with `codec.check` for labels from data.
 - [`examples/test/copy_cost_test.gleam`](../examples/test/copy_cost_test.gleam):

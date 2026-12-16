@@ -5,8 +5,10 @@
 //// (`from_schema`), or from a Draft 2020-12 schema document (`load` for a
 //// parsed `Value`, `parse` for text). A document must stay inside the finite
 //// profile that codecs describe: closed objects, pairs, lists, nullable
-//// values, bounded integers and numbers, string enums, tagged unions and
-//// any value (`{}`, or the boolean schema `true`).
+//// values, bounded integers and numbers, string enums, tagged unions, format
+//// sets (an `anyOf` of alternatives no value matches two of, as
+//// `codec.formats` describes) and any value (`{}`, or the boolean schema
+//// `true`).
 //// Objects require explicit `properties`, `required`, and
 //// `additionalProperties: false`. Profile restrictions return
 //// `UnsupportedDocument`, including default-open objects and one-sided numeric
@@ -100,6 +102,7 @@ type Plan {
   PlanIntegerRange(minimum: Int, maximum: Int)
   PlanNumberRange(minimum: Number, maximum: Number)
   PlanAny
+  PlanFormats(formats: List(Plan))
 }
 
 type PlanProperty {
@@ -148,6 +151,7 @@ fn plan(schema: Tree) -> Plan {
     tree.NumberRangeSchema(minimum, maximum) ->
       PlanNumberRange(minimum, maximum)
     tree.AnySchema -> PlanAny
+    tree.FormatsSchema(formats) -> PlanFormats(list.map(formats, plan))
   }
 }
 
@@ -187,6 +191,7 @@ fn plan_tree(plan: Plan) -> Tree {
     PlanNumberRange(minimum, maximum) ->
       tree.NumberRangeSchema(minimum, maximum)
     PlanAny -> tree.AnySchema
+    PlanFormats(formats) -> tree.FormatsSchema(list.map(formats, plan_tree))
   }
 }
 
@@ -255,6 +260,9 @@ fn normalize(schema: Tree) -> Tree {
       })
       |> list.sort(fn(a, b) { string.compare(a.tag, b.tag) })
       |> tree.UnionSchema
+    // Formats keep their order, which is the order validation tries them in.
+    tree.FormatsSchema(formats) ->
+      tree.FormatsSchema(list.map(formats, normalize))
     other -> other
   }
 }
@@ -281,6 +289,15 @@ fn shape(schema: Tree) -> Tree {
           )
         }),
       )
+    // No document matches two formats, so their order does not change what
+    // the schema accepts.
+    tree.FormatsSchema(formats) ->
+      formats
+      |> list.map(shape)
+      |> list.sort(fn(a, b) {
+        string.compare(string.inspect(a), string.inspect(b))
+      })
+      |> tree.FormatsSchema
     other -> other
   }
 }
@@ -510,6 +527,30 @@ fn validate_at(
     PlanNumberRange(_, _), _ -> invalid(path, codec.ExpectedNumber)
 
     PlanAny, _ -> Ok(Nil)
+
+    PlanFormats(formats), _ -> validate_formats(formats, item, path, [])
+  }
+}
+
+/// The first format that accepts `item`, or each format's failure, with
+/// paths from `item`, as codec decoding reports them.
+fn validate_formats(
+  formats: List(Plan),
+  item: Value,
+  path: List(PathSegment),
+  failures: List(DecodeError),
+) -> Result(Nil, ValidationError) {
+  case formats {
+    [] -> invalid(path, codec.NoMatchingFormat(list.reverse(failures)))
+    [format, ..rest] ->
+      case validate_at(format, item, []) {
+        Ok(Nil) -> Ok(Nil)
+        Error(ValidationError(failure_path, reason)) ->
+          validate_formats(rest, item, path, [
+            codec.DecodeError(failure_path, reason),
+            ..failures
+          ])
+      }
   }
 }
 
@@ -1001,7 +1042,7 @@ fn parse_constrained(
   case list.key_find(members, "anyOf") {
     Ok(alternatives) -> {
       use Nil <- result.try(only_members(members, ["anyOf"], path))
-      parse_nullable(alternatives, at(path, Field("anyOf")))
+      parse_alternatives(alternatives, at(path, Field("anyOf")))
     }
     Error(Nil) -> {
       use kind <- result.try(required_member(members, "type", path))
@@ -1318,32 +1359,61 @@ fn parse_tuple(
   }
 }
 
-fn parse_nullable(
+/// `anyOf`: a nullable schema, which is a plain null schema and one other,
+/// or the formats of `codec.formats`, at least two, none of them null.
+fn parse_alternatives(
   alternatives: Value,
   path: List(PathSegment),
 ) -> Result(ParsedSchema, DocumentError) {
   case alternatives {
-    value.Array([left, right]) -> {
-      let left_path = at(path, Index(0))
-      let right_path = at(path, Index(1))
-      use left_members <- result.try(alternative_members(left, left_path))
-      use right_members <- result.try(alternative_members(right, right_path))
-      case is_null_schema(left_members), is_null_schema(right_members) {
-        True, False -> {
-          use parsed <- result.map(parse_schema(right, right_path))
+    value.Array([]) -> Error(malformed(path, InvalidNullableAlternatives))
+    value.Array([_]) -> Error(unsupported(path, ArbitraryUnion))
+    value.Array(items) -> {
+      let items =
+        list.index_map(items, fn(item, index) {
+          #(item, at(path, Index(index)))
+        })
+      use nulls <- result.try(
+        list.try_map(items, fn(pair) {
+          alternative_members(pair.0, pair.1) |> result.map(is_null_schema)
+        }),
+      )
+      case items, nulls {
+        [_, #(other, other_path)], [True, False]
+        | [#(other, other_path), _], [False, True]
+        -> {
+          use parsed <- result.map(parse_schema(other, other_path))
           ParsedSchema(tree.NullableSchema(parsed.schema), parsed.invariants)
         }
-        False, True -> {
-          use parsed <- result.map(parse_schema(left, left_path))
-          ParsedSchema(tree.NullableSchema(parsed.schema), parsed.invariants)
-        }
-        _, _ -> Error(unsupported(path, ArbitraryUnion))
+        _, _ ->
+          case list.contains(nulls, True) {
+            True -> Error(unsupported(path, ArbitraryUnion))
+            False -> parse_formats(items, path)
+          }
       }
     }
-    value.Array([]) -> Error(malformed(path, InvalidNullableAlternatives))
-    value.Array(_) -> Error(unsupported(path, ArbitraryUnion))
     _ -> Error(malformed(path, ExpectedArray))
   }
+}
+
+fn parse_formats(
+  items: List(#(Value, List(PathSegment))),
+  path: List(PathSegment),
+) -> Result(ParsedSchema, DocumentError) {
+  use parsed <- result.map(
+    list.try_map(items, fn(pair) { parse_schema(pair.0, pair.1) }),
+  )
+  let formats = list.map(parsed, fn(found) { found.schema })
+  let invariants = list.flat_map(parsed, fn(found) { found.invariants })
+  // Two formats a document can match together sit at the later one.
+  let overlap = case codec.validate_tree(tree.FormatsSchema(formats)) {
+    Error(codec.OverlappingFormats(_, second) as error) -> [
+      InvariantLocation(error, at(path, Index(second))),
+      ..invariants
+    ]
+    _ -> invariants
+  }
+  ParsedSchema(tree.FormatsSchema(formats), overlap)
 }
 
 /// The members used to recognise the null alternative. A boolean schema is

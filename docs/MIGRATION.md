@@ -212,6 +212,26 @@ Generated `encode_<name>` returns a `Value` and `encode_<name>_json` a
 `String`. Regenerate each checked-in module with the 4.0 generator and review
 the diff.
 
+### 10. Read a format change with `codec.formats`
+
+Not breaking for code that compiles: `codec.formats`, `codec.format` and
+`codec.format_of` are new ([ADR 0023](adr/0023-read-and-write-a-set-of-formats.md)).
+A codec that reads a field without writing it,
+`optional_field(name, c, get: fn(_) { None })`, drops the field when it writes
+a record back. Replace it with a format set over the old and the new format;
+the [codec practice guide](CODEC-PRACTICE.md#change-a-format-readers-first)
+shows the rollout. Three related changes can reach existing code:
+
+- `DefinitionError` gains `EmptyFormats` and `OverlappingFormats`, and
+  `Reason` gains `NoMatchingFormat`; an exhaustive `case` over
+  `DefinitionError` needs the new branches.
+- `contract.load` accepts an `anyOf` of at least two alternatives that no
+  value matches two of, which 3.x refused as `ArbitraryUnion`. An `anyOf`
+  whose alternatives can share a value is `InvalidDefinition(path,
+  OverlappingFormats(first, second))`.
+- `codec.view` returns `OtherSchema` for such a schema, as its evolution
+  policy provides.
+
 ## From 2.x to 3.0
 
 Change the dependency range to `>= 3.0.0 and < 4.0.0`, then run `gleam build

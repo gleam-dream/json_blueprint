@@ -1,8 +1,8 @@
 //// Each public combinator holds each of its inputs once (ADR 0018): built
 //// from inputs that share nothing, a codec copies at its in-heap size, apart
-//// from one reference per union variant, held by the variant and by its
+//// from one reference per union variant or format, held by it and by its
 //// tagging function. `copy_cost_coverage_check.py` fails when a public
-//// function of the package returning `Codec` or `Union` has no
+//// function of the package returning `Codec`, `Union` or `Formats` has no
 //// `*_holds_its_inputs_once_test` here (prefixed by its module outside
 //// `codec`). A combinator that takes a child codec gets one with captured
 //// state, so a child held twice shows. Flat size is a BEAM measure; on
@@ -216,6 +216,39 @@ pub fn unit_variant_holds_its_inputs_once_test() {
 
 pub fn match_holds_its_inputs_once_test() {
   held_once(codec.match(fn(_: Shape) { panic }), 0)
+}
+
+/// As in a union, one reference per format is held twice: by the format and
+/// by the function that `format_of` holds.
+pub fn formats_holds_its_inputs_once_test() {
+  held_once(
+    codec.formats({
+      use circle <- codec.format(stateful(), Circle)
+      use square <- codec.format(range_support.integer_between(0, 9), Square)
+      codec.format_of(fn(shape) {
+        case shape {
+          Circle(r) -> circle(r)
+          Square(s) -> square(s)
+          Empty -> circle(0)
+        }
+      })
+    }),
+    2 * reference_words(),
+  )
+}
+
+pub fn format_holds_its_inputs_once_test() {
+  held_once(
+    codec.formats({
+      use circle <- codec.format(stateful(), Circle)
+      codec.format_of(fn(_) { circle(1) })
+    }),
+    reference_words(),
+  )
+}
+
+pub fn format_of_holds_its_inputs_once_test() {
+  held_once(codec.format_of(fn(_: Shape) { panic }), 0)
 }
 
 pub fn map_holds_its_inputs_once_test() {

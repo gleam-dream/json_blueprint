@@ -26,6 +26,9 @@ pub type Tree {
   NumberRangeSchema(minimum: Number, maximum: Number)
   /// Any JSON value: `{}` in a document.
   AnySchema
+  /// The formats of `codec.formats`, at least two, which no document matches
+  /// together: `{"anyOf": formats}` in a document.
+  FormatsSchema(formats: List(Tree))
 }
 
 /// One property of an `ObjectSchema`.

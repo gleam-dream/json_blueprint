@@ -4,6 +4,7 @@
 import examples/child_codecs
 import examples/custom_types
 import examples/errors
+import examples/format_change
 import examples/gleam_json_bridge
 import examples/larger_inputs
 import examples/optional_fields
@@ -60,4 +61,8 @@ pub fn runtime_enum_test() {
 
 pub fn child_codecs_test() {
   let _ = child_codecs.demonstrate()
+}
+
+pub fn format_change_test() {
+  let _ = format_change.demonstrate()
 }

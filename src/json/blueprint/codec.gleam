@@ -63,7 +63,9 @@
 //// Objects are closed: an unknown field fails to decode. `optional_field`
 //// omits the field for `None`; wrap the inner codec in `nullable` to also
 //// accept `null`. `union` with `variant` and `unit_variant` describes a sum
-//// type as `{"tag": ..., "value": ...}`. `map` and `try_map` convert to your
+//// type as `{"tag": ..., "value": ...}`. `formats` reads several formats of
+//// one value and writes each value back in the format it was read in, so a
+//// format can change readers first while records stay closed. `map` and `try_map` convert to your
 //// own types, `custom` builds a codec from functions, and `value` passes any
 //// JSON through as a `Value`. `placeholder` gives a generic wrapper the
 //// value a codec describes itself with. A check across
@@ -193,7 +195,8 @@ pub opaque type Schema {
 /// `OtherSchema` branch whether to forward the document or reject the schema.
 /// A dedicated variant for a new kind is a breaking change and arrives only
 /// in a major release; until then a minor release may add a function that
-/// reads it. No current schema kind produces `OtherSchema`.
+/// reads it. A format set from `formats` is the one kind that produces
+/// `OtherSchema`, with its `{"anyOf": [...]}` object.
 ///
 /// Descriptions are annotations, not kinds: `view` looks through them and
 /// `description` reads them, so a described string is still a
@@ -284,6 +287,7 @@ fn view_tree(node: Tree) -> SchemaView {
         }),
       )
     tree.AnySchema -> AnySchema
+    tree.FormatsSchema(_) -> OtherSchema(tree_value(node))
   }
 }
 
@@ -379,6 +383,8 @@ fn rewrite(
           )
         }),
       )
+    tree.FormatsSchema(formats) ->
+      tree.FormatsSchema(list.map(formats, rewrite(_, label, describe)))
   }
 }
 
@@ -429,6 +435,12 @@ pub type DefinitionError {
   /// another `nullable` or `value()`, so `Some` of its `null` would decode
   /// as `None`.
   NestedNullable
+  /// `formats` lists no format.
+  EmptyFormats
+  /// A document can match the formats at positions `first` and `second` of
+  /// a `formats` list, counted from 0, so it would not say which format it
+  /// is in. Listing one format twice is the simplest case.
+  OverlappingFormats(first: Int, second: Int)
 }
 
 /// A step of the path from the root of a value to a failure.
@@ -466,6 +478,9 @@ pub type Reason {
   /// A message from `try_map`, the `decode` function of `integer_between`
   /// or `number_between`, or `decode_failure`.
   Custom(message: String)
+  /// The value is in none of the formats of `formats`: the failure of each
+  /// format, in the listed order, with paths from the value.
+  NoMatchingFormat(failures: List(DecodeError))
 }
 
 /// A decoding failure at `path`. Read fields by label.
@@ -2462,6 +2477,327 @@ fn decode_native_union(
   }
 }
 
+// --- formats -----------------------------------------------------------------
+
+/// The formats of a codec under construction; see `formats`.
+pub opaque type Formats(t) {
+  Formats(formats: List(Format(t)), select: fn(t) -> Tagged(t))
+}
+
+/// A format: a union variant without a tag. Its identity ties a value to it,
+/// and one closure holds its codec once.
+type Format(t) {
+  Format(token: Identity, ops: fn() -> VariantOps(t))
+}
+
+/// A codec over a set of formats: it reads a document in any format it
+/// lists and writes each value in the format the value is in, so a value
+/// read in one format is written back in that format, with nothing lost.
+/// Each `format` gives a codec and the constructor of your type that holds
+/// what it reads, and `format_of` maps each value to its format:
+///
+/// ```gleam
+/// codec.formats({
+///   use v1 <- codec.format(v1_codec(), NoteV1)
+///   use v2 <- codec.format(v2_codec(), NoteV2)
+///   codec.format_of(fn(note) {
+///     case note {
+///       NoteV1(note) -> v1(note)
+///       NoteV2(note) -> v2(note)
+///     }
+///   })
+/// })
+/// ```
+///
+/// Your type is a union of its formats, so a value names its format and
+/// cannot hold what its format does not write; a new value is written in
+/// the format of the constructor that built it. This is how a format
+/// changes readers first: one release reads the old and the new format and
+/// builds new values in the old one, and a later release builds them in
+/// the new one.
+///
+/// The JSON is the format's own, with no envelope, and the schema is
+/// `{"anyOf": [...]}` of the formats' schemas, in the listed order; a
+/// single format's schema is that format's. Decoding tries the formats in
+/// the listed order and keeps the first that reads the document. When none
+/// does, the failure is `NoMatchingFormat` with each format's failure.
+///
+/// No document may match two formats, so the format a document is in is
+/// never a matter of order. Formats that can match one document, such as a
+/// format listed twice or a record and the same record with an optional
+/// field more, are the definition mistake `OverlappingFormats`, and no
+/// formats at all is `EmptyFormats`. The check reads the formats' schemas
+/// and is exact except between an integer and a range of non-integer
+/// numbers, which it takes to overlap. A format built by `custom` without a
+/// schema cannot be checked; the format set then has no schema either, and
+/// the first listed format that reads a document wins.
+///
+/// As in `union`, `format_of` must return only what this set's `format`
+/// passes on; a value tagged by another `union` or `formats` panics when it
+/// is encoded.
+pub fn formats(formats: Formats(t)) -> Codec(t) {
+  let Formats(formats:, select:) = formats
+  operations(fn() {
+    let defect = formats_defect(formats)
+    Ops(
+      text_encode: None,
+      encode: fn(item) {
+        ensure(defect)
+        encode_format(formats, select(item))
+      },
+      decode: fn(raw) {
+        ensure(defect)
+        decode_formats(formats, fn(found) { found.ops().decode(raw) }, [])
+      },
+      native_decode: fn(raw) {
+        ensure(defect)
+        decode_formats(
+          formats,
+          fn(found) { found.ops().native_decode(raw) },
+          [],
+        )
+      },
+      definition: fn() {
+        case defect {
+          Some(error) -> Error(error)
+          None -> formats_schema(formats)
+        }
+      },
+      placeholder: fn() {
+        case formats {
+          [first, ..] -> first.ops().placeholder()
+          [] -> definition_panic(EmptyFormats)
+        }
+      },
+      fields: None,
+      accepts_null: list.any(formats, fn(found) {
+        case found.ops().definition() {
+          Ok(Some(schema)) -> tree_accepts_null(schema)
+          _ -> False
+        }
+      }),
+    )
+  })
+}
+
+/// A format of a format set: `codec` reads and writes it, and `construct`
+/// makes your value from what it reads. `next` receives the function that
+/// puts a value in this format, for use in `format_of`.
+pub fn format(
+  of codec: Codec(p),
+  construct construct: fn(p) -> t,
+  then next: fn(fn(p) -> Tagged(t)) -> Formats(t),
+) -> Formats(t) {
+  // As in `variant`, the function passed on holds only the token.
+  let token = new_identity()
+  let rest = next(fn(item) { Tagged(token, Some(coerce(item))) })
+  let found =
+    Format(token, fn() {
+      let format_ops = ops(codec)
+      VariantOps(
+        // `encode_format` checked the token, so the value is a `p`.
+        encode: fn(item) { format_ops.encode(coerce(item)) },
+        decode: fn(raw) { format_ops.decode(raw) |> result.map(construct) },
+        native_decode: fn(raw) {
+          format_ops.native_decode(raw) |> result.map(construct)
+        },
+        definition: format_ops.definition,
+        placeholder: fn() { construct(format_ops.placeholder()) },
+      )
+    })
+  Formats([found, ..rest.formats], rest.select)
+}
+
+/// The end of a format set: the function that gives each value's format,
+/// using the functions this set's `format` passed on.
+pub fn format_of(select: fn(t) -> Tagged(t)) -> Formats(t) {
+  Formats([], select)
+}
+
+fn encode_format(formats: List(Format(t)), tagged: Tagged(t)) -> Value {
+  let Tagged(token, payload) = tagged
+  case list.find(formats, fn(found) { found.token == token }), payload {
+    Ok(found), Some(item) -> found.ops().encode(item)
+    _, _ ->
+      panic as {
+        "json_blueprint: a codec.formats was given a value tagged by another "
+        <> "codec.union or codec.formats; in `format_of`, use only what this "
+        <> "set's `format` passes on"
+      }
+  }
+}
+
+fn decode_formats(
+  formats: List(Format(t)),
+  read: fn(Format(t)) -> Result(t, DecodeError),
+  failures: List(DecodeError),
+) -> Result(t, DecodeError) {
+  case formats {
+    [] -> fail(NoMatchingFormat(list.reverse(failures)))
+    [found, ..rest] ->
+      case read(found) {
+        Ok(item) -> Ok(item)
+        Error(failure) -> decode_formats(rest, read, [failure, ..failures])
+      }
+  }
+}
+
+/// The schemas of the formats, `None` when one has none.
+fn format_schemas(
+  formats: List(Format(t)),
+) -> Result(Option(List(Tree)), DefinitionError) {
+  use found <- result.map(
+    list.try_map(formats, fn(found) { found.ops().definition() }),
+  )
+  option.all(found)
+}
+
+fn formats_schema(
+  formats: List(Format(t)),
+) -> Result(Option(Tree), DefinitionError) {
+  use found <- result.map(format_schemas(formats))
+  case found {
+    Some([single]) -> Some(single)
+    Some(schemas) -> Some(tree.FormatsSchema(schemas))
+    None -> None
+  }
+}
+
+/// No formats, or two that can match one document. A format's own mistake
+/// is left to its schema, where `definition` reports it in order.
+fn formats_defect(formats: List(Format(t))) -> Option(DefinitionError) {
+  case formats, format_schemas(formats) {
+    [], _ -> Some(EmptyFormats)
+    _, Ok(Some(schemas)) ->
+      first_overlap(schemas, 0)
+      |> option.map(fn(pair) { OverlappingFormats(pair.0, pair.1) })
+    _, _ -> None
+  }
+}
+
+/// The positions of the first two schemas, in the listed order, that the
+/// disjointness check cannot keep apart.
+fn first_overlap(schemas: List(Tree), index: Int) -> Option(#(Int, Int)) {
+  case schemas {
+    [] -> None
+    [first, ..rest] -> {
+      let found =
+        list.index_map(rest, fn(other, offset) { #(other, offset) })
+        |> list.find(fn(pair) { !disjoint(first, pair.0) })
+      case found {
+        Ok(#(_, offset)) -> Some(#(index, index + 1 + offset))
+        Error(Nil) -> first_overlap(rest, index + 1)
+      }
+    }
+  }
+}
+
+/// Whether no JSON value matches both schemas. `False` when it cannot tell:
+/// only an integer schema against a number range with no integer in it is
+/// disjoint and still `False`.
+fn disjoint(left: Tree, right: Tree) -> Bool {
+  case left, right {
+    tree.DescribedSchema(_, inner), _ -> disjoint(inner, right)
+    _, tree.DescribedSchema(_, inner) -> disjoint(left, inner)
+    tree.AnySchema, _ | _, tree.AnySchema -> False
+    tree.FormatsSchema(formats), _ -> list.all(formats, disjoint(_, right))
+    _, tree.FormatsSchema(formats) -> list.all(formats, disjoint(left, _))
+    tree.NullableSchema(inner), _ ->
+      !tree_accepts_null(right) && disjoint(inner, right)
+    _, tree.NullableSchema(inner) ->
+      !tree_accepts_null(left) && disjoint(left, inner)
+    tree.UnionSchema(variants), _ ->
+      list.all(variants, fn(found) { disjoint(variant_object(found), right) })
+    _, tree.UnionSchema(variants) ->
+      list.all(variants, fn(found) { disjoint(left, variant_object(found)) })
+    tree.StringEnumSchema(labels), tree.StringEnumSchema(others) ->
+      !list.any(labels, list.contains(others, _))
+    tree.StringSchema, tree.StringSchema
+    | tree.StringSchema, tree.StringEnumSchema(_)
+    | tree.StringEnumSchema(_), tree.StringSchema
+    -> False
+    tree.BoolSchema, tree.BoolSchema -> False
+    tree.ListSchema(_), tree.ListSchema(_) -> False
+    tree.ListSchema(items), tree.PairSchema(first, second)
+    | tree.PairSchema(first, second), tree.ListSchema(items)
+    -> disjoint(items, first) || disjoint(items, second)
+    tree.PairSchema(first, second), tree.PairSchema(other_first, other_second)
+    -> disjoint(first, other_first) || disjoint(second, other_second)
+    tree.ObjectSchema(properties), tree.ObjectSchema(others) ->
+      objects_disjoint(properties, others)
+    _, _ ->
+      case number_interval(left), number_interval(right) {
+        Ok(#(lower, upper)), Ok(#(other_lower, other_upper)) ->
+          number.compare(upper, other_lower) == order.Lt
+          || number.compare(other_upper, lower) == order.Lt
+        _, _ -> kind(left) != kind(right)
+      }
+  }
+}
+
+/// Two closed objects share a document unless a member one requires is not
+/// a property of the other, or a member either requires has disjoint
+/// schemas: the members neither requires can be left out.
+fn objects_disjoint(
+  properties: List(tree.PropertySchema),
+  others: List(tree.PropertySchema),
+) -> Bool {
+  list.append(properties, others)
+  |> list.filter(fn(property) { property.required })
+  |> list.any(fn(property) {
+    let name = property.name
+    case
+      list.find(properties, fn(found) { found.name == name }),
+      list.find(others, fn(found) { found.name == name })
+    {
+      Ok(found), Ok(other) -> disjoint(found.schema, other.schema)
+      _, _ -> True
+    }
+  })
+}
+
+/// A union variant as the closed object it is in a document.
+fn variant_object(variant: tree.VariantSchema) -> Tree {
+  let tag =
+    tree.PropertySchema("tag", True, tree.StringEnumSchema([variant.tag]))
+  case variant.payload {
+    None -> tree.ObjectSchema([tag])
+    Some(payload) ->
+      tree.ObjectSchema([tag, tree.PropertySchema("value", True, payload)])
+  }
+}
+
+/// The bounds of a numeric range.
+fn number_interval(node: Tree) -> Result(#(Number, Number), Nil) {
+  case node {
+    tree.NumberRangeSchema(minimum, maximum) -> Ok(#(minimum, maximum))
+    tree.IntegerRangeSchema(minimum, maximum) ->
+      case number.from_int(minimum), number.from_int(maximum) {
+        Ok(lower), Ok(upper) -> Ok(#(lower, upper))
+        _, _ -> Error(Nil)
+      }
+    _ -> Error(Nil)
+  }
+}
+
+/// The JSON type a schema's values have, after descriptions, nullables,
+/// unions and format sets are taken apart by `disjoint`.
+fn kind(node: Tree) -> String {
+  case node {
+    tree.StringSchema | tree.StringEnumSchema(_) -> "string"
+    tree.IntSchema
+    | tree.NumberSchema
+    | tree.IntegerRangeSchema(_, _)
+    | tree.NumberRangeSchema(_, _) -> "number"
+    tree.BoolSchema -> "boolean"
+    tree.ListSchema(_) | tree.PairSchema(_, _) -> "array"
+    tree.ObjectSchema(_) | tree.UnionSchema(_) -> "object"
+    tree.NullableSchema(_) -> "nullable"
+    tree.DescribedSchema(_, inner) -> kind(inner)
+    tree.AnySchema | tree.FormatsSchema(_) -> "any"
+  }
+}
+
 // --- mapping -----------------------------------------------------------------
 
 /// Convert a codec to another type with total conversions in both
@@ -2591,6 +2927,7 @@ fn tree_accepts_null(node: Tree) -> Bool {
   case node {
     tree.DescribedSchema(_, inner) -> tree_accepts_null(inner)
     tree.NullableSchema(_) | tree.AnySchema -> True
+    tree.FormatsSchema(formats) -> list.any(formats, tree_accepts_null)
     _ -> False
   }
 }
@@ -2650,6 +2987,14 @@ pub fn validate_tree(schema: Tree) -> Result(Nil, DefinitionError) {
         order.Gt -> Error(ReversedNumberBounds(minimum, maximum))
         _ -> Ok(Nil)
       }
+    tree.FormatsSchema([]) -> Error(EmptyFormats)
+    tree.FormatsSchema(formats) -> {
+      use Nil <- result.try(list.try_each(formats, validate_tree))
+      case first_overlap(formats, 0) {
+        Some(#(first, second)) -> Error(OverlappingFormats(first, second))
+        None -> Ok(Nil)
+      }
+    }
   }
 }
 
@@ -2728,6 +3073,18 @@ fn describe_reason(reason: Reason) -> String {
       <> number.to_string(maximum)
     Custom("") -> "custom validation failed"
     Custom(message) -> message
+    NoMatchingFormat(failures) ->
+      "in none of the formats ("
+      <> {
+        list.index_map(failures, fn(failure, index) {
+          "format "
+          <> int.to_string(index)
+          <> ": "
+          <> describe_decode_error(failure)
+        })
+        |> string.join("; ")
+      }
+      <> ")"
   }
 }
 
@@ -2778,6 +3135,13 @@ pub fn describe_definition_error(error: DefinitionError) -> String {
     NestedNullable ->
       "nullable wraps a codec whose JSON can already be null, such as "
       <> "another nullable or value()"
+    EmptyFormats -> "formats lists no format"
+    OverlappingFormats(first, second) ->
+      "formats "
+      <> int.to_string(first)
+      <> " and "
+      <> int.to_string(second)
+      <> " can match the same document"
   }
 }
 
@@ -2854,6 +3218,8 @@ fn tree_value(schema: Tree) -> Value {
         #("maximum", value.Number(maximum)),
       ])
     tree.AnySchema -> value.Object([])
+    tree.FormatsSchema(formats) ->
+      value.Object([#("anyOf", value.Array(list.map(formats, tree_value)))])
   }
 }
 

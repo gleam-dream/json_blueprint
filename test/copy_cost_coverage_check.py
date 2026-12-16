@@ -1,4 +1,5 @@
-"""Every public function of the package that returns a Codec or a Union has a
+"""Every public function of the package that returns a Codec, a Union or a
+Formats has a
 `<name>_holds_its_inputs_once_test` in codec_input_once_test.gleam (ADR 0018),
 the name prefixed by its module outside json/blueprint/codec, such as
 `contract_value_codec`.
@@ -22,7 +23,7 @@ for module, contents in interface["modules"].items():
         if (
             returned.get("kind") == "named"
             and returned.get("module") == "json/blueprint/codec"
-            and returned.get("name") in ("Codec", "Union")
+            and returned.get("name") in ("Codec", "Union", "Formats")
         ):
             prefix = (
                 ""
