@@ -119,7 +119,5 @@ fn status_label(
     materialize_fixtures.Processing -> Ok("processing")
     materialize_fixtures.ShippedQuoted -> Ok("shipped\n\r\f\t\"quoted\"")
     materialize_fixtures.DeliveredUnicode -> Ok("delivered 🚀 fn")
-    materialize_fixtures.Unmapped ->
-      Error(codec.EncodeError([codec.Field("status")], codec.UnknownEnumValue))
   }
 }

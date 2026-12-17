@@ -5,8 +5,10 @@
 //// (`from_schema`), or from a Draft 2020-12 schema document (`load` for a
 //// parsed `Value`, `parse` for text). A document must stay inside the finite
 //// profile that codecs describe: closed objects, pairs, lists, nullable
-//// values, bounded integers and numbers, string enums, tagged unions and
-//// any value (`{}`, or the boolean schema `true`).
+//// values, bounded integers and numbers, string enums, tagged unions, format
+//// sets (an `anyOf` of alternatives no value matches two of, as
+//// `codec.formats` describes) and any value (`{}`, or the boolean schema
+//// `true`).
 //// Objects require explicit `properties`, `required`, and
 //// `additionalProperties: false`. Profile restrictions return
 //// `UnsupportedDocument`, including default-open objects and one-sided numeric
@@ -24,9 +26,9 @@
 //// same `codec.Reason` vocabulary as decoding. `decode` decodes a validated
 //// value with a codec whose schema matches the contract, and fails with
 //// `ContractMismatch` otherwise; `decoder` does that match once for many
-//// values. `value_codec` is a `Codec(Value)` that
-//// validates while encoding and decoding, for passing schema-checked JSON
-//// through without changing its representation.
+//// values. `value_codec` is a `Codec(ValidatedValue)` that validates while
+//// decoding and writes a validated value unchanged, for passing
+//// schema-checked JSON through without changing its representation.
 ////
 //// Use this module when a schema arrives at runtime, such as a tool schema
 //// from a remote server. To decode JSON text with a known codec,
@@ -100,6 +102,7 @@ type Plan {
   PlanIntegerRange(minimum: Int, maximum: Int)
   PlanNumberRange(minimum: Number, maximum: Number)
   PlanAny
+  PlanFormats(formats: List(Plan))
 }
 
 type PlanProperty {
@@ -148,6 +151,7 @@ fn plan(schema: Tree) -> Plan {
     tree.NumberRangeSchema(minimum, maximum) ->
       PlanNumberRange(minimum, maximum)
     tree.AnySchema -> PlanAny
+    tree.FormatsSchema(formats) -> PlanFormats(list.map(formats, plan))
   }
 }
 
@@ -187,6 +191,7 @@ fn plan_tree(plan: Plan) -> Tree {
     PlanNumberRange(minimum, maximum) ->
       tree.NumberRangeSchema(minimum, maximum)
     PlanAny -> tree.AnySchema
+    PlanFormats(formats) -> tree.FormatsSchema(list.map(formats, plan_tree))
   }
 }
 
@@ -255,6 +260,9 @@ fn normalize(schema: Tree) -> Tree {
       })
       |> list.sort(fn(a, b) { string.compare(a.tag, b.tag) })
       |> tree.UnionSchema
+    // Formats keep their order, which is the order validation tries them in.
+    tree.FormatsSchema(formats) ->
+      tree.FormatsSchema(list.map(formats, normalize))
     other -> other
   }
 }
@@ -281,6 +289,15 @@ fn shape(schema: Tree) -> Tree {
           )
         }),
       )
+    // No document matches two formats, so their order does not change what
+    // the schema accepts.
+    tree.FormatsSchema(formats) ->
+      formats
+      |> list.map(shape)
+      |> list.sort(fn(a, b) {
+        string.compare(string.inspect(a), string.inspect(b))
+      })
+      |> tree.FormatsSchema
     other -> other
   }
 }
@@ -362,36 +379,52 @@ pub fn decoder(
   }
 }
 
-/// A `Codec(Value)` with the contract's schema. Encoding and decoding validate
-/// against that contract. Successful conversion returns the value unchanged;
-/// failure retains the first validation path and reason in `EncodeError` or
-/// `DecodeError`. Enclosing fields and lists prepend their paths as usual.
+/// A `Codec(ValidatedValue)` with the contract's schema. Decoding validates
+/// against the contract, and a failure keeps the first validation path and
+/// reason in `DecodeError`; enclosing fields and lists prepend their paths
+/// as usual. Encoding writes a validated value unchanged: build one with
+/// `validate`, which is where a value the contract refuses is reported, and
+/// read it with `value`.
 ///
-/// Validation checks structure and supported value constraints on each call,
-/// including exact numbers beyond native Int/Float representation. It adds
-/// no independent resource limits. Typed and generated codecs keep their own
-/// encoding checks; this adapter does not add a validation pass to them.
-pub fn value_codec(contract: Contract) -> Codec(Value) {
+/// A value validated against this contract, or another of the same
+/// structure, is written as it is. One validated against a different schema
+/// is validated again against this one, and a refusal is an `EncodeError`
+/// with the validation path and reason.
+///
+/// Validation checks structure and supported value constraints on each
+/// call, including exact numbers beyond native Int/Float representation. It
+/// adds no independent resource limits. Typed and generated codecs do not
+/// gain a validation pass.
+pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
   // One stored closure holds the contract; its encode, decode and schema are
   // built from it when the codec is used.
   use <- codec.deferred
+  let tree = plan_tree(contract.plan)
   codec.custom(
-    encode: fn(raw) {
-      case validate(contract, raw) {
-        Ok(validated) -> Ok(validated.value)
-        Error(ValidationError(path, reason)) ->
-          Error(codec.EncodeError(path, reason))
+    encode: fn(validated: ValidatedValue) {
+      // A value validated by this very contract holds the same plan term,
+      // which equality settles without walking it.
+      case
+        validated.plan == contract.plan
+        || shape(plan_tree(validated.plan)) == shape(tree)
+      {
+        True -> Ok(validated.value)
+        False ->
+          validate(contract, validated.value)
+          |> result.map(fn(_) { validated.value })
+          |> result.map_error(fn(error) {
+            codec.EncodeError(error.path, error.reason)
+          })
       }
     },
     decode: fn(raw) {
-      case validate(contract, raw) {
-        Ok(validated) -> Ok(validated.value)
-        Error(ValidationError(path, reason)) ->
-          Error(codec.DecodeError(path, reason))
-      }
+      validate(contract, raw)
+      |> result.map_error(fn(error) {
+        codec.DecodeError(error.path, error.reason)
+      })
     },
-    schema: Some(codec.from_tree(plan_tree(contract.plan))),
-    placeholder: value.Null,
+    schema: Some(codec.from_tree(tree)),
+    placeholder: ValidatedValue(value.Null, contract.plan),
   )
 }
 
@@ -489,6 +522,30 @@ fn validate_at(
     PlanNumberRange(_, _), _ -> invalid(path, codec.ExpectedNumber)
 
     PlanAny, _ -> Ok(Nil)
+
+    PlanFormats(formats), _ -> validate_formats(formats, item, path, [])
+  }
+}
+
+/// The first format that accepts `item`, or each format's failure, with
+/// paths from `item`, as codec decoding reports them.
+fn validate_formats(
+  formats: List(Plan),
+  item: Value,
+  path: List(PathSegment),
+  failures: List(DecodeError),
+) -> Result(Nil, ValidationError) {
+  case formats {
+    [] -> invalid(path, codec.NoMatchingFormat(list.reverse(failures)))
+    [format, ..rest] ->
+      case validate_at(format, item, []) {
+        Ok(Nil) -> Ok(Nil)
+        Error(ValidationError(failure_path, reason)) ->
+          validate_formats(rest, item, path, [
+            codec.DecodeError(failure_path, reason),
+            ..failures
+          ])
+      }
   }
 }
 
@@ -980,7 +1037,7 @@ fn parse_constrained(
   case list.key_find(members, "anyOf") {
     Ok(alternatives) -> {
       use Nil <- result.try(only_members(members, ["anyOf"], path))
-      parse_nullable(alternatives, at(path, Field("anyOf")))
+      parse_alternatives(alternatives, at(path, Field("anyOf")))
     }
     Error(Nil) -> {
       use kind <- result.try(required_member(members, "type", path))
@@ -1297,32 +1354,61 @@ fn parse_tuple(
   }
 }
 
-fn parse_nullable(
+/// `anyOf`: a nullable schema, which is a plain null schema and one other,
+/// or the formats of `codec.formats`, at least two, none of them null.
+fn parse_alternatives(
   alternatives: Value,
   path: List(PathSegment),
 ) -> Result(ParsedSchema, DocumentError) {
   case alternatives {
-    value.Array([left, right]) -> {
-      let left_path = at(path, Index(0))
-      let right_path = at(path, Index(1))
-      use left_members <- result.try(alternative_members(left, left_path))
-      use right_members <- result.try(alternative_members(right, right_path))
-      case is_null_schema(left_members), is_null_schema(right_members) {
-        True, False -> {
-          use parsed <- result.map(parse_schema(right, right_path))
+    value.Array([]) -> Error(malformed(path, InvalidNullableAlternatives))
+    value.Array([_]) -> Error(unsupported(path, ArbitraryUnion))
+    value.Array(items) -> {
+      let items =
+        list.index_map(items, fn(item, index) {
+          #(item, at(path, Index(index)))
+        })
+      use nulls <- result.try(
+        list.try_map(items, fn(pair) {
+          alternative_members(pair.0, pair.1) |> result.map(is_null_schema)
+        }),
+      )
+      case items, nulls {
+        [_, #(other, other_path)], [True, False]
+        | [#(other, other_path), _], [False, True]
+        -> {
+          use parsed <- result.map(parse_schema(other, other_path))
           ParsedSchema(tree.NullableSchema(parsed.schema), parsed.invariants)
         }
-        False, True -> {
-          use parsed <- result.map(parse_schema(left, left_path))
-          ParsedSchema(tree.NullableSchema(parsed.schema), parsed.invariants)
-        }
-        _, _ -> Error(unsupported(path, ArbitraryUnion))
+        _, _ ->
+          case list.contains(nulls, True) {
+            True -> Error(unsupported(path, ArbitraryUnion))
+            False -> parse_formats(items, path)
+          }
       }
     }
-    value.Array([]) -> Error(malformed(path, InvalidNullableAlternatives))
-    value.Array(_) -> Error(unsupported(path, ArbitraryUnion))
     _ -> Error(malformed(path, ExpectedArray))
   }
+}
+
+fn parse_formats(
+  items: List(#(Value, List(PathSegment))),
+  path: List(PathSegment),
+) -> Result(ParsedSchema, DocumentError) {
+  use parsed <- result.map(
+    list.try_map(items, fn(pair) { parse_schema(pair.0, pair.1) }),
+  )
+  let formats = list.map(parsed, fn(found) { found.schema })
+  let invariants = list.flat_map(parsed, fn(found) { found.invariants })
+  // Two formats a document can match together sit at the later one.
+  let overlap = case codec.validate_tree(tree.FormatsSchema(formats)) {
+    Error(codec.OverlappingFormats(_, second) as error) -> [
+      InvariantLocation(error, at(path, Index(second))),
+      ..invariants
+    ]
+    _ -> invariants
+  }
+  ParsedSchema(tree.FormatsSchema(formats), overlap)
 }
 
 /// The members used to recognise the null alternative. A boolean schema is

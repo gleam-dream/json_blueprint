@@ -190,7 +190,7 @@ pub fn native_integer_projection_is_distinct_from_schema_acceptance_test() {
   let candidate =
     value.Object([
       #("decimal", value.Number(fixture.decimal("1e1000"))),
-      #("integer", value.Number(fixture.decimal("1e30"))),
+      #("integer", value.Number(fixture.decimal("1e900"))),
     ])
   contract.validate(fixture.loaded("numbers"), candidate)
   |> result.is_ok

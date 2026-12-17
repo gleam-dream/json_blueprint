@@ -14,6 +14,7 @@ import json/blueprint/contract
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value.{type Value}
+import value_codec_support
 
 fn int_num(n: Int) -> number.Number {
   let assert Ok(num) = number.from_int(n)
@@ -825,7 +826,7 @@ fn limit_contract() -> contract.Contract {
 }
 
 pub fn value_codec_validates_on_decode_test() {
-  let payload = contract.value_codec(limit_contract())
+  let payload = value_codec_support.raw(limit_contract())
   let good = object([#("limit", int_value(3))])
 
   codec.decode(payload, good) |> should.equal(Ok(good))
@@ -861,7 +862,7 @@ pub fn value_codec_has_the_contract_schema_test() {
   // A value validated by the contract decodes through `contract.decode`
   let good = object([#("limit", int_value(3))])
   let assert Ok(validated) = contract.validate(remote, good)
-  contract.decode(payload, validated) |> should.equal(Ok(good))
+  contract.decode(payload, validated) |> should.equal(Ok(validated))
 
   // The schema appears inside the schema of codecs built from it
   let envelope = {
@@ -882,7 +883,7 @@ pub fn value_codec_has_the_contract_schema_test() {
 }
 
 pub fn value_codec_error_paths_test() {
-  let payload = contract.value_codec(limit_contract())
+  let payload = value_codec_support.raw(limit_contract())
   let envelope = {
     use id <- codec.field("id", codec.int(), get: fn(e) { e.0 })
     use body <- codec.field("body", payload, get: fn(e) { e.1 })

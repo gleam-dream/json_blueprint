@@ -16,7 +16,7 @@ fn exact(token: String) -> number.Number {
 fn example() -> schema_feature.Feature {
   schema_feature.Feature(
     True,
-    #(schema_feature.FeaturePairFirst, Some(Some(12))),
+    #(schema_feature.FeaturePairFirst, Some(12)),
     exact("1e1500"),
     None,
     "native",
@@ -55,21 +55,6 @@ pub fn generated_native_records_preserve_wire_names_descriptions_and_bounds_test
         exact("1e1500"),
         exact("1.0000000000000000000001e1500"),
       ),
-    )),
-  )
-}
-
-pub fn repeated_nullable_preserves_inner_null_encoding_failure_test() {
-  let native =
-    schema_feature.Feature(..example(), pair: #(
-      schema_feature.FeaturePairFirst,
-      Some(None),
-    ))
-  codec.encode(schema_feature.feature_codec(), native)
-  |> should.equal(
-    Error(codec.EncodeError(
-      [codec.Field("pair"), codec.Index(1)],
-      codec.NullInsideNullable,
     )),
   )
 }

@@ -609,7 +609,7 @@ fn leaf_cases() -> List(String) {
     case_line("nullable null inside", fn() {
       encoded(codec.encode_json(codec.nullable(codec.value()), Some(value.Null)))
     }),
-    // The reason differs by target (24 digits, or the JavaScript safe range).
+    // The reason differs by target (800 digits, or the JavaScript safe range).
     case_line("int too long", fn() {
       case codec.encode_json(codec.int(), too_long()) {
         Ok(_) -> "ok"
@@ -619,11 +619,9 @@ fn leaf_cases() -> List(String) {
     case_line("float out of range", fn() {
       decoded(codec.decode_json(codec.float(), "1e400"), float.to_string)
     }),
+    // `int()` reads at most 800 digits; an exponent counts as digits.
     case_line("int digits", fn() {
-      decoded(
-        codec.decode_json(codec.int(), "1234567890123456789012345"),
-        int.to_string,
-      )
+      decoded(codec.decode_json(codec.int(), "1e800"), int.to_string)
     }),
     case_line("int spelling", fn() {
       decoded(codec.decode_json(codec.int(), "1.2e1"), int.to_string)
@@ -641,7 +639,7 @@ fn leaf_cases() -> List(String) {
 }
 
 fn too_long() -> Int {
-  let assert Ok(found) = int.parse("1234567890123456789012345")
+  let assert Ok(found) = int.parse("1" <> string.repeat("0", 800))
   found
 }
 

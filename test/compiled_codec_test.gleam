@@ -1,5 +1,6 @@
 import generated/option_codec
 import generated/order_codec
+import gleam/bit_array
 import gleam/dynamic/decode
 import gleam/json
 import gleam/list
@@ -54,16 +55,22 @@ pub fn custom_codec_retains_the_known_schema_test() {
 @target(erlang)
 pub fn generated_integer_digit_boundary_matches_runtime_test() {
   let runtime = materialize_fixtures.build_order_codec()
-  let largest = 999_999_999_999_999_999_999_999
+  let assert Ok(nines) =
+    number.parse(string.repeat("9", 800), number.default_limits())
+  let assert Ok(largest) = number.to_int(nines, 800)
   list.each([largest, -largest], fn(count) {
     let order =
       materialize_fixtures.Order(..sample_order(), items: [#("item", count)])
     let assert Ok(encoded) = order_codec.encode_order(order)
     codec.encode(runtime, order) |> should.equal(Ok(encoded))
     order_codec.decode_order(encoded) |> should.equal(Ok(order))
+    // Past 50 digits the runtime text writes an integer with an exponent and
+    // the generated text without one; each reads back as the same order.
     let assert Ok(text) = order_codec.encode_order_json(order)
-    codec.encode_json(runtime, order) |> should.equal(Ok(text))
+    let assert Ok(runtime_text) = codec.encode_json(runtime, order)
     order_codec.decode_order_json(text) |> should.equal(Ok(order))
+    order_codec.decode_order_json(runtime_text) |> should.equal(Ok(order))
+    codec.decode_json(runtime, text) |> should.equal(Ok(order))
   })
   list.each([largest + 1, -largest - 1], fn(count) {
     let order =
@@ -187,17 +194,6 @@ pub fn generated_nested_codec_matches_runtime_errors_test() {
   |> should.equal(codec.encode(runtime, outside_range))
   order_codec.encode_order_json(outside_range)
   |> should.equal(codec.encode_json(runtime, outside_range))
-
-  let unknown_status =
-    materialize_fixtures.Order(..order, status: materialize_fixtures.Unmapped)
-  codec.encode(runtime, unknown_status)
-  |> should.equal(Error(EncodeError([Field("status")], codec.UnknownEnumValue)))
-  order_codec.encode_order(unknown_status)
-  |> should.equal(codec.encode(runtime, unknown_status))
-  codec.encode(generated, unknown_status)
-  |> should.equal(codec.encode(runtime, unknown_status))
-  order_codec.encode_order_json(unknown_status)
-  |> should.equal(codec.encode_json(runtime, unknown_status))
 }
 
 pub fn generated_codec_reports_every_decode_reason_like_runtime_test() {
@@ -338,10 +334,13 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   |> should.equal(codec.schema(wrapped(runtime)))
   codec.encode(
     wrapped(generated),
-    materialize_fixtures.Order(..order, status: materialize_fixtures.Unmapped),
+    materialize_fixtures.Order(..order, order_id: 0),
   )
   |> should.equal(
-    Error(EncodeError([Field("order"), Field("status")], codec.UnknownEnumValue)),
+    Error(EncodeError(
+      [Field("order"), Field("order_id")],
+      codec.IntegerOutsideRange(1, 999_999),
+    )),
   )
 }
 
@@ -407,13 +406,14 @@ pub fn generated_json_rejects_text_above_one_mebibyte_test() {
   let fitting =
     order_json_with_note(string.repeat(
       "a",
-      one_mebibyte - string.byte_size(base),
+      one_mebibyte - bit_array.byte_size(bit_array.from_string(base)),
     ))
-  string.byte_size(fitting) |> should.equal(one_mebibyte)
+  bit_array.byte_size(bit_array.from_string(fitting))
+  |> should.equal(one_mebibyte)
   let oversized =
     order_json_with_note(string.repeat(
       "a",
-      one_mebibyte - string.byte_size(base) + 1,
+      one_mebibyte - bit_array.byte_size(bit_array.from_string(base)) + 1,
     ))
 
   order_codec.decode_order_json(fitting) |> should.be_ok

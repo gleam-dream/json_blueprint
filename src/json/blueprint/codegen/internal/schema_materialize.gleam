@@ -296,6 +296,8 @@ fn emit_tree(
       )
     tree.NumberRangeSchema(_, _) ->
       Error(UnsupportedConstructor(path, "NumberRangeSchema"))
+    tree.FormatsSchema(_) ->
+      Error(UnsupportedConstructor(path, "FormatsSchema"))
   }
 }
 

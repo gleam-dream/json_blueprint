@@ -1,19 +1,17 @@
 # JSON Blueprint
 
-> **Version 3.0.0 is a breaking release.** Read the
+> **Version 4.0.0 is a breaking release.** Read the
 > [migration guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/MIGRATION.md)
-> before upgrading from 2.x or 1.x.
+> before upgrading from 3.x or earlier.
 >
-> - Every text decoder now refuses input nested deeper than 128 levels (and
->   larger than 1 MiB) by default. Raise the bound with `value.with_max_depth`,
->   or use `value.unlimited()` for trusted text.
-> - The 1.x modules `json/blueprint` and `json/blueprint/schema` are removed.
->   Use codecs.
-> - Generated codecs no longer export `decode_<name>_json_native`. Call
->   `decode_<name>_json` and regenerate checked-in modules.
-> - `contract.parse` now accepts and ignores annotation keywords such as
->   `title` and `default`.
-> - Dependents move their range to `>= 3.0.0 and < 4.0.0`.
+> - `contract.value_codec` is a `Codec(ValidatedValue)`: encoding writes a
+>   value validated by `contract.validate`.
+> - A `nullable` around a codec that can write `null`, such as another
+>   `nullable` or `value()`, is a definition mistake, `NestedNullable`.
+> - `DefinitionError` gains `NestedNullable`, `EmptyFormats` and
+>   `OverlappingFormats`; generated enum encoders match every constructor.
+> - Encoding still returns a `Result`, as in 3.x.
+> - Dependents move their range to `>= 4.0.0 and < 5.0.0`.
 
 [![CI](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml)
 [![json_blueprint on Hex](https://img.shields.io/hexpm/v/json_blueprint?label=Hex%3A%20json_blueprint)](https://hex.pm/packages/json_blueprint)
@@ -82,15 +80,15 @@ acceptance, while a `Codec(a)` owns conversion to and from an application type.
 
 ## Installation
 
-Install JSON Blueprint 3 from Hex:
+Install JSON Blueprint 4 from Hex:
 
 ```sh
-gleam add json_blueprint@3
+gleam add json_blueprint@4
 ```
 
 The 1.x `json/blueprint` and `json/blueprint/schema` modules are removed in
 3.0; 2.x releases still include them. Before upgrading an existing
-application from 2.x or 1.x, follow the
+application from 3.x or earlier, follow the
 [migration guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/MIGRATION.md).
 
 ## Choosing a codec
@@ -238,8 +236,10 @@ and numbers, string enums, tagged unions, and any JSON value. It refuses other
 schema forms instead of silently dropping constraints; this is not general
 JSON Schema validation. See the [oracle and its limits](https://github.com/gleam-dream/json_blueprint/blob/main/docs/ORACLE.md).
 
-`codec.int()` accepts at most 24 digits and, on JavaScript, must stay within the
-safe integer range. Use `codec.number()` for larger exact values.
+`codec.int()` reads and writes integers of at most 800 digits, counting the
+exponent, and, on JavaScript, only integers within the safe range; encoding an
+`Int` outside that domain returns an encode error. Use `codec.number()` for
+larger exact values.
 `codec.decoder` inherits the parser's precision, duplicate-key, and resource
 behavior.
 
@@ -354,7 +354,7 @@ From the repository root, `nix develop --command sh scripts/benchmark.sh` runs t
 
 - The separate `json/blueprint/codegen/schema` module accepts an admitted closed-object `codec.Schema` and explicit module and root names. Its `compile` function returns the same `GeneratedModule` source record as the typed-definition generator.
 - A generated schema module exports native root and nested record types plus one root codec accessor. Applications use ordinary `codec.encode`, `codec.decode`, and their strict text counterparts with that codec.
-- Supported children include closed records, strings, booleans, native integers and integer ranges, exact numbers and number ranges, lists, pairs, nullable values, and optional properties. Constraints and descriptions survive generation; supported structure is checked by Gleam on outbound native values while ordinary codecs check value constraints.
+- Supported children include closed records, strings, booleans, native integers and integer ranges, exact numbers and number ranges, lists, pairs, nullable values, and optional properties. Constraints and descriptions survive generation; supported structure is checked by Gleam on outbound native values while ordinary codecs check value constraints. A nullable directly inside a nullable is refused.
 - Wire names are preserved. Native names are deterministic; invalid names, name collisions, and unsupported shapes return typed failures with logical schema locations instead of partial source.
 - Enums, tagged unions, unconstrained values, shared or recursive definitions, and non-object roots are outside this generation slice. Runtime-schema admission does not imply generation support.
 - The [separate order consumer](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/README.md) demonstrates the complete workflow, including a schema file, development-only generation task, committed output, application-owned policy, recovery, both runtime targets, and freshly generated-code integration tests. Its production package depends only on JSON Blueprint and compiled source.

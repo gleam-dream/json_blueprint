@@ -6,6 +6,7 @@
 import examples/child_codecs
 import examples/custom_types
 import examples/errors
+import examples/format_change
 import examples/gleam_json_bridge
 import examples/larger_inputs
 import examples/optional_fields
@@ -29,6 +30,7 @@ pub fn main() -> Nil {
     #("runtime_enum", runtime_enum.demonstrate()),
     #("child_codecs", child_codecs.demonstrate()),
     #("schema_inspection", schema_inspection.demonstrate()),
+    #("format_change", format_change.demonstrate()),
   ]
   |> list_each
 }

@@ -394,6 +394,115 @@ multiple of `erts_debug:size/1`, or a fixed step per nesting layer or label.
 The [examples copy-cost test](../examples/test/copy_cost_test.gleam)
 applies this check to the examples above.
 
+## Change a format readers first
+
+A record codec is a closed object: its schema says
+`"additionalProperties": false`, its decoder refuses an unknown member, and
+`contract` validates the same way. A reader that has not learned a new format
+therefore refuses a document in it. Every codec reads every format it ever
+wrote and writes the latest one, and a format changes readers first: give
+every reader, including a partner that validates against your published
+schema, a release that reads the new format before any writer ships it.
+
+`codec.formats` is one codec over a set of formats. Each `format` gives the
+codec of one format and the constructor of your type that holds what it
+reads, so your type is a union of its formats and a value always says which
+format it is in. A document is read in whichever format matches it, and a
+value is written in its own format: a value read in the new format is written
+back in the new format, with nothing lost. The schema is the `anyOf` of the
+formats' schemas, which is what a partner validates against.
+
+<!-- prettier-ignore-start -->
+
+<!-- snips: ../examples/src/examples/format_change.gleam#formats -->
+```gleam
+/// The first format, which release 1 reads and writes.
+pub type V1 {
+  V1(id: String)
+}
+
+/// The format with the note.
+pub type V2 {
+  V2(id: String, note: String)
+}
+
+/// What release 2 holds: a value in one of the formats it reads.
+pub type Record {
+  RecordV1(V1)
+  RecordV2(V2)
+}
+
+pub fn record_codec() -> Codec(Record) {
+  codec.formats({
+    use v1 <- codec.format(v1_codec(), RecordV1)
+    use v2 <- codec.format(v2_codec(), RecordV2)
+    codec.format_of(fn(record) {
+      case record {
+        RecordV1(record) -> v1(record)
+        RecordV2(record) -> v2(record)
+      }
+    })
+  })
+}
+
+fn v1_codec() -> Codec(V1) {
+  use id <- codec.field("id", codec.string(), get: fn(r: V1) { r.id })
+  codec.success(V1(id:))
+}
+
+fn v2_codec() -> Codec(V2) {
+  use id <- codec.field("id", codec.string(), get: fn(r: V2) { r.id })
+  use note <- codec.field("note", codec.string(), get: fn(r: V2) { r.note })
+  codec.success(V2(id:, note:))
+}
+
+```
+
+<!-- prettier-ignore-end -->
+
+A new value is written in the format of the constructor that built it, so
+which format a release writes is the constructor it builds new values with:
+
+<!-- prettier-ignore-start -->
+
+<!-- snips: ../examples/src/examples/format_change.gleam#new-value -->
+```gleam
+/// Release 2 builds a new record in the format release 1 reads.
+pub fn new_record(id: String) -> Record {
+  RecordV1(V1(id:))
+}
+
+```
+
+<!-- prettier-ignore-end -->
+
+Add a field in three releases:
+
+1. The current format: `v1_codec()` alone.
+2. Readers first: `codec.formats` over `{v1, v2}`, building new values as
+   `RecordV1`. It writes v1 for new values and v2 for a value it read in v2.
+   Publish this schema to every reader.
+3. Writers: build new values as `RecordV2`. Documents written now validate
+   against the second release's schema, and a second-release service that
+   reads and writes one back keeps the field.
+
+Removing a field and renaming one run the same steps in reverse order of
+formats: the readers first read the format without the field (or with the new
+name), then the writers build values in it, and a later release drops the old
+format once no document is still in it.
+
+No document may match two formats, so a document always says which format it
+is in: two formats that can match the same document, such as v1 beside a v2
+whose new field is optional, are the definition mistake `OverlappingFormats`.
+Make the new field required in the new format. The schema stays closed on
+purpose: one precise contract shared by the schema, the decoder and
+`contract`, so a reader never silently drops data it does not know.
+
+Do not mark the field `optional_field` with a getter that always returns
+`None` to read it without writing it. That codec reads the field and drops it
+when it writes the record back, so a service of the reading release that
+reads a document of the writing release and writes it back deletes the field.
+
 ## Generator gaps
 
 The typed-definition generator (`json/blueprint/codegen`) compiles strings,
@@ -422,13 +531,11 @@ Generated modules have these costs:
 - They import `gleam/json` and `gleam/dynamic`, so the consuming package must
   depend on `gleam_json` directly. Without that dependency the build emits a
   transitive-dependency warning.
-- Up to 2.1.1, an enum definition that names every constructor of its type
-  produces `Unreachable pattern` warnings in the generated encoders, which
-  fails a build with `--warnings-as-errors`. The generator on `main` compares
-  enum values by equality and emits no warning; regenerate the module once a
-  release includes that change. Until then, build the package that holds the
-  generated module without `--warnings-as-errors`, or accept the two warnings
-  per enum.
+- A generated enum encoder is a `case` over the constructors the definition
+  lists, with no catch-all. A definition that leaves
+  out a constructor of its type produces a module that does not compile; list
+  every constructor. Up to 2.1.1, a definition that named every constructor
+  produced `Unreachable pattern` warnings instead.
 
 The schema-driven generator binds each child codec with `let` before its field
 chain, the form that rule 1 forbids on 2.1.x. There its order codec copies in
@@ -446,6 +553,8 @@ records the change.
 
 - [`examples/src/examples/child_codecs.gleam`](../examples/src/examples/child_codecs.gleam):
   rule 1, both forms, with their equal conversions.
+- [`examples/src/examples/format_change.gleam`](../examples/src/examples/format_change.gleam):
+  a record that gains a field, read in both formats by one codec.
 - [`examples/src/examples/runtime_enum.gleam`](../examples/src/examples/runtime_enum.gleam):
   rule 2, with `codec.check` for labels from data.
 - [`examples/test/copy_cost_test.gleam`](../examples/test/copy_cost_test.gleam):

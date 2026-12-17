@@ -16,7 +16,7 @@ fn feature_pair_first_codec() -> codec.Codec(FeaturePairFirst) {
 pub type Feature {
   Feature(
     field_1_id: Bool,
-    pair: #(FeaturePairFirst, Option(Option(Int))),
+    pair: #(FeaturePairFirst, Option(Int)),
     range: Number,
     type_: Option(String),
     wire_x: String,
@@ -30,10 +30,7 @@ pub fn feature_codec() -> codec.Codec(Feature) {
     {
       let codec_0 = codec.bool()
       let codec_1 =
-        codec.pair(
-          feature_pair_first_codec(),
-          codec.nullable(codec.nullable(codec.int())),
-        )
+        codec.pair(feature_pair_first_codec(), codec.nullable(codec.int()))
       let codec_2 =
         codec.number_between(
           result.lazy_unwrap(

@@ -599,7 +599,7 @@ pub fn string_enum(
                   <> type_name
                   <> ") -> Result(value.Value, codec.EncodeError) {\n  case item {\n"
                   <> string.join(encoder_arms, "\n")
-                  <> "\n    _ -> generated.unknown_enum_value()\n  }\n}",
+                  <> "\n  }\n}",
                 "fn "
                   <> prefix
                   <> "_decode(raw: value.Value) -> Result("
@@ -615,7 +615,7 @@ pub fn string_enum(
                   <> type_name
                   <> ") -> Result(json.Json, codec.EncodeError) {\n  case item {\n"
                   <> string.join(native_encoder_arms, "\n")
-                  <> "\n    _ -> generated.unknown_enum_value()\n  }\n}",
+                  <> "\n  }\n}",
                 emit_decoder(
                   prefix,
                   "" <> type_name <> "",
@@ -1463,11 +1463,10 @@ fn is_digit(ch: String) -> Bool {
   }
 }
 
-// Encoder arms compare by equality, as the runtime `codec.string_enum` does,
-// instead of matching constructors. The generator cannot know whether the
-// variants name every constructor, so the closing catch-all must stay; a
-// guarded arm keeps it reachable for the compiler, and an enumeration that
-// names every constructor compiles without an unreachable-pattern warning.
+// Encoder arms match constructors, with no catch-all: the compiler checks
+// that the variants name every constructor of the type, so a definition
+// that misses one fails to compile where the generated module is compiled,
+// instead of returning `UnknownEnumValue` when a value reaches it.
 fn emit_enum_encoder_arms(
   variants: List(EnumVariant(a)),
   acc: List(String),
@@ -1477,7 +1476,7 @@ fn emit_enum_encoder_arms(
     [EnumVariant(label, _, reference), ..rest] -> {
       let expression = normalize_reference_unchecked(reference)
       emit_enum_encoder_arms(rest, [
-        "    _ if item == "
+        "    "
           <> expression
           <> " -> Ok(value.String("
           <> schema_materialize.escape_string_literal(label)
@@ -1517,7 +1516,7 @@ fn emit_native_enum_encoder_arms(
     [EnumVariant(label, _, reference), ..rest] -> {
       let expression = normalize_reference_unchecked(reference)
       emit_native_enum_encoder_arms(rest, [
-        "    _ if item == "
+        "    "
           <> expression
           <> " -> Ok(json.string("
           <> schema_materialize.escape_string_literal(label)

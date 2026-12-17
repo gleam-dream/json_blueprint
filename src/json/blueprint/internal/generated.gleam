@@ -66,10 +66,6 @@ fn at_decode(
 
 // --- errors for generated enum arms -------------------------------------------
 
-pub fn unknown_enum_value() -> Result(a, EncodeError) {
-  refuse(codec.UnknownEnumValue)
-}
-
 pub fn unknown_enum_label() -> Result(a, DecodeError) {
   fail(codec.UnknownEnumLabel)
 }
@@ -104,7 +100,7 @@ pub fn encode_int(item: Int) -> Result(Value, EncodeError) {
 }
 
 fn check_int_digits(item: Int) -> Result(Nil, EncodeError) {
-  case digit_count(item) <= 24 {
+  case digit_count(item) <= native.int_digits {
     True -> Ok(Nil)
     False -> refuse(codec.ExpectedInt)
   }
@@ -121,11 +117,11 @@ fn encode_safe_int(item: Int) -> Result(Value, EncodeError) {
   }
 }
 
-/// The same 24-digit projection as `codec.int()`.
+/// The same projection as `codec.int()`, of at most 800 digits.
 pub fn decode_int(raw: Value) -> Result(Int, DecodeError) {
   case raw {
     value.Number(item) ->
-      number.to_int(item, 24)
+      number.to_int(item, native.int_digits)
       |> result.replace_error(DecodeError([], codec.ExpectedInt))
     _ -> fail(codec.ExpectedInt)
   }

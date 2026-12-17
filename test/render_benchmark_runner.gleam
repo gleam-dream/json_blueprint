@@ -2,6 +2,7 @@
 //// Run with `gleam run -m render_benchmark_runner --target erlang|javascript`.
 //// Each case prints the median and range of five timed runs.
 
+import gleam/bit_array
 import gleam/int
 import gleam/io
 import gleam/list
@@ -49,7 +50,7 @@ fn wide_object(count: Int) -> value.Value {
 
 fn timed(item: value.Value) -> Int {
   let start = monotonic_nanos()
-  consume(string.byte_size(value.to_string(item)))
+  consume(bit_array.byte_size(bit_array.from_string(value.to_string(item))))
   monotonic_nanos() - start
 }
 

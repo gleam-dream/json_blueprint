@@ -65,7 +65,7 @@ pub fn invalid_encoding_parity_test() {
   let runtime = fixtures.build_order_codec()
   let generated = order_codec.order_codec()
   list.each([0, 1, 999_999, 1_000_000], fn(id) {
-    list.each([fixtures.Pending, fixtures.Unmapped], fn(status) {
+    list.each([fixtures.Pending, fixtures.DeliveredUnicode], fn(status) {
       list.each([None, Some(None), Some(Some("雪\n"))], fn(note) {
         let item = fixtures.Order(id, [#("x", 1)], note, True, status)
         let expected = codec.encode(runtime, item)

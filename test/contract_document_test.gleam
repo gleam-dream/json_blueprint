@@ -201,12 +201,13 @@ pub fn document_unsupported_keywords_test() {
     )),
   )
 
-  // Untagged unions and unbounded arrays
-  contract.load(doc("\"anyOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]"))
+  // Untagged unions whose alternatives can share a value, and unbounded
+  // arrays. Disjoint alternatives are the formats of `codec.formats`.
+  contract.load(doc("\"anyOf\":[{\"type\":\"integer\"},{\"type\":\"number\"}]"))
   |> should.equal(
-    Error(contract.UnsupportedDocument(
-      [Field("anyOf")],
-      contract.ArbitraryUnion,
+    Error(contract.InvalidDefinition(
+      [Field("anyOf"), Index(1)],
+      codec.OverlappingFormats(0, 1),
     )),
   )
   contract.load(doc("\"type\":\"array\""))

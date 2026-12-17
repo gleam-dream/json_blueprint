@@ -17,6 +17,7 @@
   (slug: "term-contract-match", title: [Contract match], body: [Equality of finite schema structure after normalization and removal of descriptions.]),
   (slug: "term-record-builder", title: [Record builder], body: [A continuation-based codec definition that binds decoded fields by name and ends with a native record constructor. Each field also supplies its native getter.]),
   (slug: "term-tagged-union", title: [Tagged union], body: [A closed object sum selected by a string tag, with a payload exactly when that selected variant declares one.]),
+  (slug: "term-format-set", title: [Format set], body: [One codec over several wire formats of a value, none of which can match a document another matches. It reads a document in the format that matches it and writes a value in that value's own format; its schema is the anyOf of the formats' schemas.]),
   (slug: "term-definition-error", title: [Definition error], body: [A contradiction in a codec definition, distinct from invalid input or unavailable schema.]),
   (slug: "term-native-projection", title: [Native projection], body: [A checked conversion of an exact number into a target's Int or Float representation. Wire acceptance and successful projection are separate facts.]),
   (slug: "term-oracle-corpus", title: [Oracle corpus], body: [The frozen manifest of finite-profile cases with stable identifiers, expected schemas, and instances. An independent checker compares package output with a Draft 2020-12 validator, and a missing, extra, repeated, or replaced case fails.]),

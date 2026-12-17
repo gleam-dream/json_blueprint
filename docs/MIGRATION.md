@@ -1,15 +1,101 @@
-# Migrating to JSON Blueprint 3.0
+# Migrating to JSON Blueprint 4.0
 
-JSON Blueprint 3.0 is a breaking release. Every text decoder now refuses input
-nested deeper than 128 levels unless you raise the bound, the 1.x decoder and
-schema modules are removed, and generated codecs no longer export
-`decode_<name>_json_native`. This guide has two parts: [from 2.x](#from-2x-to-30)
-for applications on a 2.x release, and [from 1.x](#from-1x), which maps each
-removed 1.x function to its codec replacement.
+JSON Blueprint 4.0 is a breaking release. Encoding still returns a `Result`, as
+in 3.x; the breaks are a few definition mistakes that 4.0 refuses where a codec
+is defined instead of when a value reaches them, and `contract.value_codec`,
+which now encodes validated values. This guide has three parts:
+[from 3.x](#from-3x-to-40) for applications on a 3.x release,
+[from 2.x](#from-2x-to-30), and [from 1.x](#from-1x), which maps each removed
+1.x function to its codec replacement. An application on 2.x applies the 3.0
+steps, then the 4.0 steps.
 
 The 1.x part compares published 1.7.1 with the current codec API. It does not
 claim complete equivalence for every 1.x schema, error path, or numeric
 boundary.
+
+## From 3.x to 4.0
+
+Change the dependency range to `>= 4.0.0 and < 5.0.0`, then run `gleam build
+--warnings-as-errors` and `gleam test` on every target. The compiler finds the
+changes in sections 1 and 3; the tests find those in sections 2 and 4.
+[ADR 0024](adr/0024-keep-encoding-fallible.md) records why encoding stays
+fallible and which checks moved to where a codec is defined.
+
+### 1. `contract.value_codec` encodes validated values
+
+`contract.value_codec(contract)` is a `Codec(ValidatedValue)`. Decoding
+validates as before and returns the `ValidatedValue`; encoding writes a value
+validated against this contract, or one of the same structure, unchanged and
+without a second pass. Validate before building what you encode, and read the
+`Value` back with `contract.value(validated)`.
+
+```gleam
+// 3.x
+codec.encode(contract.value_codec(schema), raw)
+// -> Error(EncodeError(path, reason)) when raw broke the schema
+
+// 4.0
+case contract.validate(schema, raw) {
+  Ok(validated) -> codec.encode(contract.value_codec(schema), validated)
+  Error(contract.ValidationError(path, reason)) ->
+    Error(codec.EncodeError(path, reason))
+}
+```
+
+A value validated against a contract of another schema is validated again
+against this one, and a refusal is an `EncodeError` with the first path and
+reason, as 3.x returned for every value.
+
+### 2. A `nullable` around a codec that can write `null` is a definition mistake
+
+`Some(None)` and `None` of `nullable(nullable(c))` both write `null`, so 3.x
+accepted the codec and returned `NullInsideNullable` when a value encoded
+`Some(None)`. In 4.0 `nullable` around a codec whose JSON can already be `null`
+(another `nullable`, `value()`, a format set with a nullable format, or a
+`custom` codec whose schema admits `null`) is the definition error
+`NestedNullable`: `check` returns it and first use panics, like every other
+definition mistake. Keep absence and `null` apart with
+`optional_field(name, nullable(c), ..)`, which is unchanged. The schema
+generator refuses a nested nullable with `UnsupportedShape(path,
+NestedNullable)`.
+
+A `custom` codec with no schema cannot be checked where it is defined; if it
+writes `null` inside a `nullable`, encoding still returns `NullInsideNullable`.
+
+### 3. `DefinitionError` and `UnsupportedKind` gain variants
+
+`codec.DefinitionError` gains `NestedNullable`, `EmptyFormats` and
+`OverlappingFormats(first, second)`, and `codegen/schema.UnsupportedKind` gains
+`NestedNullable`. An exhaustive `case` over either needs the new branches.
+
+### 4. Generated enum encoders match every constructor
+
+A generated enum encoder is a `case` over the listed constructors with no
+catch-all. In 3.x a definition that left out a constructor generated a
+catch-all that returned `UnknownEnumValue` when a value reached it; in 4.0 the
+generated module does not compile until the definition lists every
+constructor. Regenerate each checked-in module with the 4.0 generator and
+review the diff.
+
+### Not breaking
+
+- `codec.formats`, `codec.format` and `codec.format_of` read and write a set of
+  formats ([ADR 0023](adr/0023-read-and-write-a-set-of-formats.md)). A codec
+  that reads a field without writing it,
+  `optional_field(name, c, get: fn(_) { None })`, drops the field when it writes
+  a record back. Replace it with a format set over the old and the new format;
+  the [codec practice guide](CODEC-PRACTICE.md#change-a-format-readers-first)
+  shows the rollout. `Reason` gains `NoMatchingFormat`, which its
+  documentation allows in a minor release. `contract.load` accepts an `anyOf`
+  of at least two alternatives that no value matches two of, which 3.x refused
+  as `ArbitraryUnion`; an `anyOf` whose alternatives can share a value is
+  `InvalidDefinition(path, OverlappingFormats(first, second))`. `codec.view`
+  returns `OtherSchema` for such a schema, as its evolution policy provides.
+- `codec.int()` reads and writes integers of up to 800 digits, counting the
+  exponent, where 3.x stopped at 24. On Erlang, an `Int` of 25 to 800 digits
+  that 3.x refused to encode with `ExpectedInt` now encodes, and a document
+  holding one now decodes. JavaScript is unchanged.
+- No encode error or its description holds the value it refused.
 
 ## From 2.x to 3.0
 
@@ -89,11 +175,11 @@ no longer cost time quadratic in size or breadth. No result changes.
 
 ## Update the dependency
 
-Update the application to JSON Blueprint 3 from Hex and retain the resolved
+Update the application to JSON Blueprint 4 from Hex and retain the resolved
 version in `manifest.toml`:
 
 ```sh
-gleam add json_blueprint@3
+gleam add json_blueprint@4
 gleam build --warnings-as-errors
 gleam test
 ```
@@ -219,9 +305,10 @@ host capacity and return `RuntimeCapacityExceeded`; the byte limit is not a
 memory or stack quota. User callback exceptions remain owned by the caller.
 Valid surrogate pairs and the literal replacement character remain accepted.
 
-`codec.int()` supports at most 24 digits in both directions and requires safe
-integers on JavaScript. Encoding a longer Erlang integer returns `ExpectedInt`;
-`integer_between` retains its separate bound-derived digit allowance.
+`codec.int()` reads and writes at most 800 digits, counting the exponent, and
+requires safe integers on JavaScript; encoding an `Int` outside that domain
+returns `ExpectedInt` or `UnsafeInteger`. `integer_between` retains its separate
+bound-derived digit allowance when decoding.
 Use `codec.number()` and the exact `Number` operations for values
 that must retain mathematical JSON precision. Treat projection into native
 `Int` or `Float` as a separate operation that can fail or round. Use

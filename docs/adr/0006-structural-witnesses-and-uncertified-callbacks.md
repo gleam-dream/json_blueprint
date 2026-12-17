@@ -10,6 +10,8 @@
 
 ## Accepted encoding contract, 2026-10-08
 
+- **Status.** Superseded by [ADR-0024](0024-keep-encoding-fallible.md#adr-0024), after [ADR-0022](0022-make-encoding-total.md#adr-0022): `contract.value_codec` is a `Codec(ValidatedValue)`, and encoding writes a witness of its own contract's shape without validating again. A witness of another schema is validated again, and a refusal is an `EncodeError` with the first validation path and reason.
+
 - **Decision.** `contract.value_codec` enforces its finite contract on encoding and decoding. A successful conversion returns the original immutable `Value`. A failed encoding returns `EncodeError` with the first validation path and reason. Enclosing codecs retain their normal path prefixes.
 - **Rationale.** The type `Value` establishes a JSON alternative, not compliance with a particular contract. Structural checks remain necessary even when a schema has no value refinements. The adapter already advertises a specific schema, so callers should not need a separate validation step before encoding through it.
 - **Scope.** This rule applies only to the contract-backed dynamic adapter. Typed and generated codecs retain their existing checks during encoding. No universal schema-validation pass, validation switch, identity registry, or new witness adapter is introduced. Exact number validation does not require native numeric projection. Schema evidence still does not certify custom callbacks or business policy.
