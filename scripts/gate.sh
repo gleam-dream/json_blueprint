@@ -27,8 +27,8 @@ gleam test --target=javascript
 node test/unsupported_runtime_check.mjs
 node test/source_text_oracle_check.mjs
 
-# Compile freshly regenerated typed and schema fixtures without modifying the
-# committed fixtures used by the parity tests above.
+# Regenerate the typed and schema fixtures in a copy, compile them, and require
+# the committed fixtures used by the parity tests above to match them.
 generation_work="$native_output/generation"
 mkdir "$generation_work"
 cp -R src test gleam.toml manifest.toml "$generation_work/"
@@ -36,9 +36,14 @@ cp -R src test gleam.toml manifest.toml "$generation_work/"
   cd "$generation_work"
   gleam run -m compiled_codec_runner
   gleam run -m schema_codegen_runner
+  gleam format test/generated
   gleam build --target=erlang --warnings-as-errors
   gleam build --target=javascript --warnings-as-errors
 )
+if ! diff -ru test/generated "$generation_work/test/generated"; then
+  echo "test/generated is stale: run the two generators, then gleam format test/generated" >&2
+  exit 1
+fi
 
 echo "== examples"
 (
