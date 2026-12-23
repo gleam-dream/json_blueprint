@@ -2,6 +2,7 @@
 
 <a id="adr-0010"></a>
 
+- **Status.** Superseded in part by [ADR-0026](0026-keep-benchmark-summaries-only.md#adr-0026): the tree keeps summaries only, without provenance.
 - **Decision.** Benchmarks are observations of named local checkouts. No timing threshold enters a test gate, and no published performance claim derives from them. [BENCHMARKS.md](../BENCHMARKS.md) retains each capture as a dated section with its method, environment, summary tables and limits; the summaries and provenance stay beside it under `docs/benchmarks/` as non-markdown data. A summary holds every VM median and its range, so raw per-run logs are not retained in the tree and remain in repository history at commit `c79211d`. The document and the [oracle](../ORACLE.md) cross-link, and the README and AGENTS.md link both.
 - **Rationale.** Timings depend on machine, runtime, garbage collection and scheduling, so a threshold would fail for reasons unrelated to behavior. A finding that justified a design choice must stay readable, with its method and limits next to its numbers, after the capture directory is superseded. A dated document that labels every figure an observation does not claim currency. Semantic acceptance and cost are separate questions with separate evidence.
 - **Alternatives.** A timing ceiling in the gate turns host variance into failures. Recording findings only in decision records drops the method and comparison tables a later capture needs to stay comparable. Discarding the findings loses the cost evidence behind ADR-0006, ADR-0008 and ADR-0009.

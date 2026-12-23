@@ -46,9 +46,7 @@ fixtures remain maintained separately.
   Every timed call sends its result to an observable sink; sink and loop cost stay
   in both sides of a comparison.
 - Before and after captures run in fixed order, all baseline VMs first, with the
-  same harness, runtime flags, inputs and iteration settings. Provenance manifests
-  identify every measured source file by SHA-256 and retain dirty status, lockfile
-  hashes and machine and runtime metadata.
+  same harness, runtime flags, inputs and iteration settings.
 - Fixture tests check values, preserve encoded text and locate invalid bounds on
   every benchmark VM before timing. Compiler and semantic evidence stay separate
   from timing observations.
@@ -619,6 +617,6 @@ again.
   tail latency, capacity, browser behavior or concurrency.
 - A timing observation is never an acceptance test. Behavior is judged by the
   [oracle](ORACLE.md) and the package gate.
-- To reconstruct a baseline, use an isolated checkout of the baseline commit, copy
-  the retained harness and runner into their current paths and apply
-  [the formatting-only runner patch](benchmarks/contract-encoding-2026-10-08/before/runner-formatting.patch).
+- Provenance, raw results and the runner patch of the 2026-10-08 captures are in
+  repository history at commit `3346cd6`, under `docs/benchmarks/`
+  ([ADR 0026](adr/0026-keep-benchmark-summaries-only.md)).
