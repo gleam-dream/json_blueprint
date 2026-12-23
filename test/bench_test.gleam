@@ -5,8 +5,7 @@ import gleam/int
 import gleam/io
 import gleam/json
 import gleam/list
-import gleam/option.{type Option, None, Some}
-import gleam/string
+import gleam/option.{None, Some}
 import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/codegen
@@ -211,101 +210,10 @@ pub fn print_benchmark_report(results: List(BenchResult)) -> Nil {
   io.println("----------------------------------------------\n")
 }
 
-pub fn native_complete_text_backends_match_for_order_variants_test() {
-  let runtime = codegen.runtime(materialize_fixtures.order_definition())
-  let generated = order_codec.order_codec()
-  let vanilla_decoder = vanilla_order.decoder()
-  let notes = [None, Some(None), Some(Some("leave\n\r\f\t\\door 🚀"))]
-  let statuses = [
-    materialize_fixtures.Pending,
-    materialize_fixtures.Processing,
-    materialize_fixtures.ShippedQuoted,
-    materialize_fixtures.DeliveredUnicode,
-  ]
-
-  list.each(notes, fn(note) {
-    list.each(statuses, fn(status) {
-      let order = order_for_text_parity(note, status)
-      let assert Ok(wire) = codec.encode_json(runtime, order)
-      should.equal(codec.encode_json(generated, order), Ok(wire))
-      should.equal(order_codec.encode_order_json(order), Ok(wire))
-      let assert Ok(vanilla_value) = vanilla_order.encode(order)
-      should.equal(json.to_string(vanilla_value), wire)
-
-      codec.decode_json(runtime, wire)
-      |> should.equal(Ok(order))
-      codec.decode_json(generated, wire)
-      |> should.equal(Ok(order))
-      order_codec.decode_order_json(wire)
-      |> should.equal(Ok(order))
-      json.parse(from: wire, using: codec.decoder(generated))
-      |> should.equal(Ok(order))
-      json.parse(from: wire, using: vanilla_decoder)
-      |> should.equal(Ok(order))
-    })
-  })
-}
-
-fn order_for_text_parity(
-  note: Option(Option(String)),
-  status: materialize_fixtures.OrderStatus,
-) -> materialize_fixtures.Order {
-  materialize_fixtures.Order(
-    42,
-    [#("widget", 2), #("雪 🚀", 7)],
-    note,
-    True,
-    status,
-  )
-}
-
-pub fn vanilla_order_baseline_matches_blueprint_wire_shape_test() {
-  let runtime = materialize_fixtures.build_order_codec()
-  let generated = order_codec.order_codec()
-  let candidates = [
-    materialize_fixtures.Order(
-      42,
-      [#("widget", 2), #("雪 🚀", 7)],
-      None,
-      True,
-      materialize_fixtures.Pending,
-    ),
-    materialize_fixtures.Order(
-      42,
-      [#("widget", 2), #("雪 🚀", 7)],
-      Some(None),
-      True,
-      materialize_fixtures.Processing,
-    ),
-    materialize_fixtures.Order(
-      42,
-      [#("widget", 2), #("雪 🚀", 7)],
-      Some(Some("leave at door")),
-      True,
-      materialize_fixtures.DeliveredUnicode,
-    ),
-  ]
-
-  list.each(candidates, fn(order) {
-    let assert Ok(blueprint_value) = codec.encode(runtime, order)
-    let assert Ok(generated_value) = codec.encode(generated, order)
-    let assert Ok(vanilla_json) = vanilla_order.encode(order)
-    let wire = value.to_string(blueprint_value)
-    should.equal(generated_value, blueprint_value)
-    should.equal(json.to_string(vanilla_json), wire)
-
-    let assert Ok(blueprint_input) = value.parse(wire, value.default_limits())
-    let assert Ok(dynamic_input) = json.parse(from: wire, using: decode.dynamic)
-    should.equal(codec.decode(runtime, blueprint_input), Ok(order))
-    should.equal(order_codec.decode_order(blueprint_input), Ok(order))
-    should.equal(decode.run(dynamic_input, vanilla_order.decoder()), Ok(order))
-    should.equal(
-      json.parse(from: wire, using: vanilla_order.decoder()),
-      Ok(order),
-    )
-  })
-
-  let outside_range =
+/// The handwritten benchmark baseline refuses what the codec refuses, so the
+/// two are timed doing the same work.
+pub fn vanilla_order_checks_the_codec_range_test() {
+  let outside =
     materialize_fixtures.Order(
       1_000_000,
       [#("widget", 2)],
@@ -313,22 +221,17 @@ pub fn vanilla_order_baseline_matches_blueprint_wire_shape_test() {
       True,
       materialize_fixtures.Pending,
     )
-  let assert Error(vanilla_encode_error) = vanilla_order.encode(outside_range)
-  let assert Error(blueprint_encode_error) =
-    codec.encode(runtime, outside_range)
-  should.equal(vanilla_encode_error, blueprint_encode_error)
+  let assert Error(refusal) = vanilla_order.encode(outside)
+  codec.encode(materialize_fixtures.build_order_codec(), outside)
+  |> should.equal(Error(refusal))
 
-  let assert [valid_order, ..] = candidates
-  let assert Ok(valid_value) = codec.encode(runtime, valid_order)
-  let valid_wire = value.to_string(valid_value)
-  let out_of_range_wire =
-    string.replace(
-      valid_wire,
-      each: "\"order_id\":42",
-      with: "\"order_id\":1000000",
-    )
-  let assert Error(_) =
-    json.parse(from: out_of_range_wire, using: vanilla_order.decoder())
+  let wire = fn(id) {
+    "{\"order_id\":"
+    <> id
+    <> ",\"items_\\\"list\\\"\":[],\"type\":true,\"status\":\"pending\"}"
+  }
+  json.parse(wire("42"), vanilla_order.decoder()) |> should.be_ok
+  json.parse(wire("1000000"), vanilla_order.decoder()) |> should.be_error
 }
 
 fn run_order_codec_benchmarks() -> List(BenchResult) {

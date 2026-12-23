@@ -3,7 +3,9 @@ import generated/dynamic_codec
 import generated/mapped_field_codec
 import generated/mapping_codec
 import generated/named_codec
+import generated/option_codec
 import generated/plain_optional_codec
+import generated/unicode_codec
 import generated_emitter_fixtures
 import generated_mapping_fixtures
 import gleam/dynamic
@@ -15,6 +17,8 @@ import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/codegen
 import json/blueprint/value
+import option_fixtures
+import unicode_codegen_fixtures
 
 pub fn generated_names_and_types_test() {
   named_codec.decode_named_json("42") |> should.equal(Ok(42))
@@ -63,6 +67,18 @@ pub fn generated_fixtures_match_current_emitter_test() {
     "generated/mapping_codec",
     "mapping",
     mapping_codec.generated_fingerprint,
+  )
+  check_fingerprint(
+    option_fixtures.definition(),
+    "generated/option_codec",
+    "option",
+    option_codec.generated_fingerprint,
+  )
+  check_fingerprint(
+    unicode_codegen_fixtures.definition(),
+    "generated/unicode_codec",
+    "unicode",
+    unicode_codec.generated_fingerprint,
   )
 }
 
