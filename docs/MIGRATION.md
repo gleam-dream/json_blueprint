@@ -43,26 +43,17 @@ fails.
 
 A test that compared fingerprints, such as `generated_codec_test` in the
 `extractor` application of Oversight, now compares texts. The generator's raw
-output is not formatted, so it never equals the committed file: run
-`gleam format` on it first. In a check script, with your own generator module
-and path:
+output is not formatted, so it never equals the committed file: the generated
+side must go through `gleam format` first. Copy
+[`check-generated.sh`](../examples/codegen/check-generated.sh), which does this
+and leaves the committed files as they were, and run it with your own generator
+module and files:
 
 ```sh
-gleam run -m generate_codecs
-gleam format src/extractor/generated
-git diff --exit-code -- src/extractor/generated
+sh check-generated.sh generate_codecs src/extractor/generated/document_job_codec.gleam
 ```
 
-This writes over the committed files, so run it on a clean checkout. To leave
-them alone, write the raw output elsewhere and format it on the way:
-
-```sh
-gleam format --stdin < raw.gleam > formatted.gleam
-diff formatted.gleam src/extractor/generated/document_job_codec.gleam
-```
-
-Either way also finds an edit to the committed file, which the fingerprint
-missed. If the application used `gleam_crypto` only through this package, add it
+It also finds an edit to the committed file, which the fingerprint missed. If the application used `gleam_crypto` only through this package, add it
 to its own `gleam.toml`.
 
 ### 2. Errors that were never returned are removed

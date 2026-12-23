@@ -314,9 +314,10 @@ pub fn example() {
   using generated functions need JSON Blueprint and generated source.
 - `compile(module_path, name, definition)` returns the module source. Write
   it under `src/` and run `gleam format` on it. To check that a committed module
-  is current, let a script generate it again, format it and compare the texts,
-  as the [schema consumer check](https://github.com/gleam-dream/json_blueprint/blob/main/scripts/check-schema-consumer.sh)
-  does here. Generation does not write files or start a process.
+  is current, format the newly generated side before you compare:
+  [`check-generated.sh`](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/check-generated.sh)
+  does this, and you can copy it. Generation does not write files or start a
+  process.
 - A generated module exports `encode_<name>`, `decode_<name>`,
   `encode_<name>_json`, `decode_<name>_json` (the strict parser with the
   default limits), `<name>_schema()` and `<name>_codec()`.

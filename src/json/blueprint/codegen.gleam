@@ -10,14 +10,15 @@
 //// under `src/` and formats with `gleam format`. A definition mistake, such as
 //// a property named twice, is a `CompileError`.
 ////
-//// The content is not formatted, so a test cannot compare it with the
-//// committed file as it is. To check that a committed module is current, let a
-//// script generate it again, format it, and compare the texts:
+//// The content is not formatted and the committed file is, so comparing the
+//// two directly always reports a difference. To check that a committed module
+//// is current, generate it again, run `gleam format` on the generated side,
+//// and then compare. The script
+//// [`check-generated.sh`](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/check-generated.sh)
+//// does this and can be copied into your package:
 ////
 //// ```sh
-//// gleam run -m my_generator
-//// gleam format src/generated
-//// git diff --exit-code -- src/generated
+//// sh check-generated.sh my_generator src/generated/names_codec.gleam
 //// ```
 ////
 //// Generated modules call `json/blueprint/internal/generated`, whose names

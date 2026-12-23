@@ -17,6 +17,8 @@ gleam test --target erlang
 gleam test --target javascript
 ```
 
+To check a committed module instead of writing it, run `sh check-generated.sh generate_export_job src/jobs/export_job_codec.gleam`. It formats what the generator writes, compares it with the committed file and puts that file back. Copy the script to check generated modules in your own package.
+
 From the repository root in the same shell, `sh scripts/check-schema-consumer.sh` regenerates to a temporary directory, uses that fresh source in a disposable consumer, regenerates the export job codec there and compares it with the committed module, tests both targets, and builds production output without development dependencies. `SCHEMA_OUTPUT` selects the output directory of the generation task.
 
 `python3 scripts/schema_generation_benchmark.py --output /tmp/schema-generation-results` captures CPU and allocation for 1, 25, and 100 items across three fresh VMs per target; the method and retained results are in [docs/BENCHMARKS.md](../../docs/BENCHMARKS.md#schema-driven-generation-2026-10-08).
