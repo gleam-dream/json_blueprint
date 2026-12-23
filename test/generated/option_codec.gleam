@@ -7,9 +7,6 @@ import json/blueprint/internal/native
 import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
-pub const generated_fingerprint: String =
-  "1400AC56C70DB929731D024E16CCBD8320A1F1B3"
-
 const option_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
     [

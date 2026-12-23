@@ -20,7 +20,7 @@ pub fn codegen_description_preserves_runtime_and_generated_schema_test() {
   codec.view(schema) |> should.equal(codec.StringSchema)
   let assert Ok(compiled) =
     codegen.compile("generated/described_name", "described_name", definition)
-  let codegen.GeneratedModule(_, content, _) = compiled
+  let codegen.GeneratedModule(_, content) = compiled
   string.contains(
     content,
     "schema_tree.DescribedSchema(\"A quoted \\\"name\\\"\", schema_tree.StringSchema)",

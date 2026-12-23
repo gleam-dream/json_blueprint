@@ -12,7 +12,7 @@ pub fn example() {
   let assert Ok(["a", "b"]) =
     codec.decode_json(codegen.runtime(names_definition()), "[\"a\",\"b\"]")
   // In a build task: write `content` to "src/" <> path.
-  let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) =
+  let assert Ok(codegen.GeneratedModule(path:, content:)) =
     codegen.compile("generated/names_codec", "names", names_definition())
   #(path, content)
 }

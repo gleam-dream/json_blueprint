@@ -82,7 +82,7 @@ fn write_generated(
 ) -> Result(String, String) {
   case codegen.compile(module_path, name, definition) {
     Error(_) -> Error("Failed to compile fixture codec " <> name)
-    Ok(codegen.GeneratedModule(path, content, _)) ->
+    Ok(codegen.GeneratedModule(path, content)) ->
       case write_file("test/" <> path, content) {
         Ok(Nil) -> Ok(path)
         Error(error) -> Error("Failed to write generated codec: " <> error)

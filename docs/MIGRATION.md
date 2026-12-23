@@ -13,6 +13,43 @@ The 1.x part compares published 1.7.1 with the current codec API. It does not
 claim complete equivalence for every 1.x schema, error path, or numeric
 boundary.
 
+## From 4.x to the next major version
+
+Not released yet. The compiler finds every change in this section.
+
+### 1. Generated modules have no fingerprint
+
+`codegen.GeneratedModule` holds `path` and `content` only, and a regenerated
+module no longer has the `generated_fingerprint` constant. Modules that 4.x
+generated keep compiling.
+
+```gleam
+// 4.x
+let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) = ..
+
+// next
+let assert Ok(codegen.GeneratedModule(path:, content:)) = ..
+```
+
+A test that compares fingerprints, such as `generated_codec_test` in the
+`extractor` application of Oversight, compares the generated text instead:
+generate the module, run `gleam format` on it, and require it to equal the
+checked-in file. This also finds an edit to the checked-in file, which the
+fingerprint missed. If the application used `gleam_crypto` only through this
+package, add it to its own `gleam.toml`.
+
+### 2. Errors that were never returned are removed
+
+Delete the branches that name them:
+
+| Type | Removed variants |
+| --- | --- |
+| `value.ParseReason` | `UnexpectedCharacter`, `UnexpectedEndOfInput`, `UnterminatedString`, `InvalidEscape`, `InvalidUnicodeEscape`, `TrailingContent`; malformed text is `NativeSyntax` |
+| `contract.MalformedReason` | `MissingKeyword`, `UndeclaredRequiredName`, `IncompleteIntegerRange`, `IncompleteNumberRange`, `ExpectedObjectSchema`, `ExpectedClosedTag`; an absent keyword is `UnsupportedDocument` |
+| `number.FloatProjectionError` | `InvalidFloatCandidate` |
+| `codegen.CompileError` | `DuplicateSchemaAccessor` |
+| `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
+
 ## From 3.x to 4.0
 
 Change the dependency range to `>= 4.0.0 and < 5.0.0`, then run `gleam build

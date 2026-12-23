@@ -8,9 +8,6 @@ import json/blueprint/internal/native
 import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
-pub const generated_fingerprint: String =
-  "53FC7A52E058046559FC7F2345D70ABD4914E2E9"
-
 const export_job_schema_value: schema_tree.Tree =
   schema_tree.DescribedSchema(
     "A data export queued for a worker",

@@ -398,10 +398,8 @@ pub fn codec_generation_is_deterministic_test() {
     codegen.compile("generated/order_codec", "order", definition)
   let assert Ok(second) =
     codegen.compile("generated/order_codec", "order", definition)
-  let codegen.GeneratedModule(first_path, first_content, first_fingerprint) =
-    first
-  let codegen.GeneratedModule(second_path, second_content, second_fingerprint) =
-    second
+  let codegen.GeneratedModule(first_path, first_content) = first
+  let codegen.GeneratedModule(second_path, second_content) = second
 
   first_path
   |> should.equal("generated/order_codec.gleam")
@@ -409,10 +407,6 @@ pub fn codec_generation_is_deterministic_test() {
   |> should.equal(second_path)
   first_content
   |> should.equal(second_content)
-  first_fingerprint
-  |> should.equal(second_fingerprint)
-  first_fingerprint
-  |> should.equal(order_codec.generated_fingerprint)
 
   let contains = fn(needle) { string.contains(first_content, needle) }
   contains("const order_compiled_inner_property_names: List(String)")
@@ -440,7 +434,7 @@ pub fn codec_generation_is_deterministic_test() {
 
   let assert Ok(integer_definition) =
     codegen.compile("generated/integer", "integer", codegen.int())
-  let codegen.GeneratedModule(_, integer_content, _) = integer_definition
+  let codegen.GeneratedModule(_, integer_content) = integer_definition
   integer_content
   |> string.contains("generated.encode_native_int(item)")
   |> should.be_true
@@ -517,7 +511,7 @@ pub fn named_mapping_references_are_trusted_metadata_test() {
   let assert Ok(definition) = codegen.imap(codegen.string(), "String", mapping)
   let assert Ok(generated) =
     codegen.compile("generated/mismatched_mapping", "item", definition)
-  let codegen.GeneratedModule(_, content, _) = generated
+  let codegen.GeneratedModule(_, content) = generated
 
   codec.decode(codegen.runtime(definition), value.String("mixed"))
   |> should.equal(Ok("mixed"))
@@ -544,7 +538,7 @@ pub fn optional_definitions_decode_absent_as_none_test() {
     Ok(tree.ObjectSchema([tree.PropertySchema("count", False, tree.IntSchema)])),
   )
 
-  let assert Ok(codegen.GeneratedModule(_, content, _)) =
+  let assert Ok(codegen.GeneratedModule(_, content)) =
     codegen.compile("generated/count", "count", definition)
   content
   |> string.contains(
@@ -585,7 +579,7 @@ pub fn nullable_definitions_are_options_test() {
   codec.schema(runtime)
   |> should.equal(codec.schema(codec.nullable(codec.int())))
 
-  let assert Ok(codegen.GeneratedModule(_, content, _)) =
+  let assert Ok(codegen.GeneratedModule(_, content)) =
     codegen.compile("generated/maybe", "maybe", definition)
   content
   |> string.contains(
@@ -603,7 +597,7 @@ pub fn integer_between_definitions_are_total_test() {
 
   let single = codegen.integer_between(-7, -7)
   codec.decode_json(codegen.runtime(single), "-7") |> should.equal(Ok(-7))
-  let assert Ok(codegen.GeneratedModule(_, content, _)) =
+  let assert Ok(codegen.GeneratedModule(_, content)) =
     codegen.compile("generated/single", "single", single)
   content
   |> string.contains("generated.decode_integer_between(-7, -7, raw)")

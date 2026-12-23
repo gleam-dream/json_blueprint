@@ -1,13 +1,9 @@
 // Caller names, output types, and wire names remain data during source emission.
 import generated/dynamic_codec
 import generated/mapped_field_codec
-import generated/mapping_codec
 import generated/named_codec
-import generated/option_codec
 import generated/plain_optional_codec
-import generated/unicode_codec
 import generated_emitter_fixtures
-import generated_mapping_fixtures
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/list
@@ -17,8 +13,6 @@ import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/codegen
 import json/blueprint/value
-import option_fixtures
-import unicode_codegen_fixtures
 
 pub fn generated_names_and_types_test() {
   named_codec.decode_named_json("42") |> should.equal(Ok(42))
@@ -34,63 +28,6 @@ pub fn generated_names_and_types_test() {
   let assert Ok(wire) = codec.encode_json(runtime, Some("test"))
   codec.encode_json(generated, Some("test")) |> should.equal(Ok(wire))
   codec.decode_json(generated, wire) |> should.equal(Ok(Some("test")))
-}
-
-// The retained fixtures must exercise the current emitter, not stale source.
-pub fn generated_fixtures_match_current_emitter_test() {
-  check_fingerprint(
-    generated_emitter_fixtures.mapped_field_definition(),
-    "generated/mapped_field_codec",
-    "mapped_field",
-    mapped_field_codec.generated_fingerprint,
-  )
-  check_fingerprint(
-    generated_emitter_fixtures.dynamic_definition(),
-    "generated/dynamic_codec",
-    "dynamic",
-    dynamic_codec.generated_fingerprint,
-  )
-  check_fingerprint(
-    generated_emitter_fixtures.named_definition(),
-    "generated/named_codec",
-    "named",
-    named_codec.generated_fingerprint,
-  )
-  check_fingerprint(
-    generated_emitter_fixtures.optional_definition(),
-    "generated/plain_optional_codec",
-    "plain_optional",
-    plain_optional_codec.generated_fingerprint,
-  )
-  check_fingerprint(
-    generated_mapping_fixtures.definition(),
-    "generated/mapping_codec",
-    "mapping",
-    mapping_codec.generated_fingerprint,
-  )
-  check_fingerprint(
-    option_fixtures.definition(),
-    "generated/option_codec",
-    "option",
-    option_codec.generated_fingerprint,
-  )
-  check_fingerprint(
-    unicode_codegen_fixtures.definition(),
-    "generated/unicode_codec",
-    "unicode",
-    unicode_codec.generated_fingerprint,
-  )
-}
-
-fn check_fingerprint(
-  definition: codegen.Definition(a),
-  module_path: String,
-  name: String,
-  fingerprint: String,
-) -> Nil {
-  let assert Ok(codegen.GeneratedModule(_, _, actual)) =
-    codegen.compile(module_path, name, definition)
-  actual |> should.equal(fingerprint)
 }
 
 // Generated codecs are complete values, not continuation record builders.

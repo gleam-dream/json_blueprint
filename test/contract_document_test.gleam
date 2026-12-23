@@ -650,12 +650,8 @@ pub fn parse_schema_text_test() {
 
 pub fn parse_schema_text_errors_test() {
   // Invalid JSON
-  case contract.parse("{\"$schema\":", value.default_limits()) {
-    Error(contract.InvalidJson(value.ParseError(_, value.UnexpectedEndOfInput)))
-    | Error(contract.InvalidJson(value.ParseError(_, value.NativeSyntax))) ->
-      Nil
-    other -> panic as { "expected end of input, got " <> string.inspect(other) }
-  }
+  let assert Error(contract.InvalidJson(value.ParseError(_, value.NativeSyntax))) =
+    contract.parse("{\"$schema\":", value.default_limits())
 
   // Duplicate keys are a parse error, not a document error
   case

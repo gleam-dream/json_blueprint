@@ -4,8 +4,7 @@ import gleam/string
 import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/codegen/internal/schema_materialize.{
-  DuplicateAccessor, InvalidAccessorName, SchemaExport, UnknownSchema,
-  UnsupportedConstructor,
+  InvalidAccessorName, SchemaExport, UnknownSchema, UnsupportedConstructor,
 }
 import json/blueprint/internal/schema_tree as tree
 import materialize_fixtures
@@ -171,7 +170,9 @@ pub fn duplicate_accessor_rejected_test() {
   ]
 
   schema_materialize.materialize("generated/catalog", exports)
-  |> should.equal(Error(DuplicateAccessor("order_schema")))
+  |> should.equal(
+    Error(InvalidAccessorName("order_schema", "accessor name repeats")),
+  )
 }
 
 pub fn unknown_schema_from_codec_test() {

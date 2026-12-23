@@ -7,9 +7,6 @@ import json/blueprint/internal/native
 import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
-pub const generated_fingerprint: String =
-  "4561BAF3049392CF3A8BD09D1A79A94647CC2CE4"
-
 const mapping_schema_value: schema_tree.Tree =
   schema_tree.IntegerRangeSchema(1, 10)
 

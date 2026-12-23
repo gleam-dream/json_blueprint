@@ -7,9 +7,6 @@ import json/blueprint/internal/native
 import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
-pub const generated_fingerprint: String =
-  "684654DFCE8D433B611BB0D0405C02BEF1C343AF"
-
 const mapped_field_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
     [schema_tree.PropertySchema("value", True, schema_tree.IntSchema)],
