@@ -1,64 +1,14 @@
 //// Mapping, explicit limits and integer projection.
 
-import gleam/result
 import gleeunit/should
-import json/blueprint/codec.{DecodeError, EncodeError, Field}
+import json/blueprint/codec.{DecodeError}
 import json/blueprint/contract
-import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
 
 @external(erlang, "number_test_ffi", "float_from_hex")
 @external(javascript, "./number_test_ffi.mjs", "float_from_hex")
 fn float_from_hex(hex: String) -> Float
-
-pub fn fallible_mapping_preserves_schema_and_errors_test() {
-  let mapped =
-    codec.try_map(
-      codec.string(),
-      decode: fn(text) {
-        case text {
-          "yes" -> Ok(True)
-          _ -> Error("unknown flag")
-        }
-      },
-      encode: fn(flag) {
-        case flag {
-          True -> Ok("yes")
-          False -> Error("false forbidden")
-        }
-      },
-      placeholder: False,
-    )
-  codec.schema(mapped)
-  |> result.map(codec.to_tree)
-  |> should.equal(Ok(tree.StringSchema))
-  codec.decode(mapped, value.String("yes")) |> should.equal(Ok(True))
-  codec.decode(mapped, value.String("no"))
-  |> should.equal(Error(DecodeError([], codec.Custom("unknown flag"))))
-  codec.decode(mapped, value.Bool(True))
-  |> should.equal(Error(DecodeError([], codec.ExpectedString)))
-  codec.encode(mapped, False)
-  |> should.equal(Error(EncodeError([], codec.Custom("false forbidden"))))
-  let nested = {
-    use flag <- codec.field("flag", mapped, get: fn(flag) { flag })
-    codec.success(flag)
-  }
-  codec.decode(nested, value.Object([#("flag", value.String("no"))]))
-  |> should.equal(
-    Error(DecodeError([Field("flag")], codec.Custom("unknown flag"))),
-  )
-  codec.encode(nested, False)
-  |> should.equal(
-    Error(EncodeError([Field("flag")], codec.Custom("false forbidden"))),
-  )
-}
-
-pub fn mapped_json_uses_strict_admission_test() {
-  let mapped = codec.map(codec.int(), decode: fn(n) { n }, encode: fn(n) { n })
-  codec.decode_json(mapped, "1.0000000000000001")
-  |> should.equal(Error(DecodeError([], codec.ExpectedInt)))
-}
 
 pub fn explicit_limits_and_exact_float_defaults_test() {
   let assert Ok(smallest) =

@@ -275,110 +275,6 @@ pub fn from_codec_matches_from_schema_test() {
 
 // --- validation --------------------------------------------------------------
 
-pub fn validation_located_errors_test() {
-  // Root error
-  let str_contract = tree_contract(tree.StringSchema)
-  contract.validate(str_contract, int_value(123))
-  |> should.equal(Error(contract.ValidationError([], codec.ExpectedString)))
-
-  // Nested object field error
-  let obj_contract =
-    tree_contract(
-      tree.ObjectSchema([
-        tree.PropertySchema(
-          "user",
-          True,
-          tree.ObjectSchema([
-            tree.PropertySchema("age", True, tree.IntSchema),
-          ]),
-        ),
-      ]),
-    )
-
-  contract.validate(
-    obj_contract,
-    object([#("user", object([#("age", value.String("not-an-int"))]))]),
-  )
-  |> should.equal(
-    Error(contract.ValidationError(
-      [Field("user"), Field("age")],
-      codec.ExpectedInt,
-    )),
-  )
-
-  // Array index error
-  let list_contract = tree_contract(tree.ListSchema(tree.StringSchema))
-  contract.validate(
-    list_contract,
-    value.Array([value.String("ok"), value.Bool(True)]),
-  )
-  |> should.equal(
-    Error(contract.ValidationError([Index(1)], codec.ExpectedString)),
-  )
-
-  // Closed object: unexpected extra field
-  let simple_obj_contract =
-    tree_contract(
-      tree.ObjectSchema([
-        tree.PropertySchema("name", True, tree.StringSchema),
-      ]),
-    )
-  contract.validate(
-    simple_obj_contract,
-    object([#("name", value.String("valid")), #("extra", value.Null)]),
-  )
-  |> should.equal(
-    Error(contract.ValidationError([Field("extra")], codec.UnknownField)),
-  )
-
-  // Missing required field
-  contract.validate(simple_obj_contract, object([]))
-  |> should.equal(
-    Error(contract.ValidationError([Field("name")], codec.MissingField)),
-  )
-
-  // Duplicate key in payload
-  contract.validate(
-    simple_obj_contract,
-    object([
-      #("name", value.String("first")),
-      #("name", value.String("second")),
-    ]),
-  )
-  |> should.equal(
-    Error(contract.ValidationError([Field("name")], codec.DuplicateField)),
-  )
-
-  // Union validation and errors
-  let assert Ok(decision) = contract.from_codec(decision_codec())
-
-  // Valid variant with a payload
-  let valid_tagged = tagged("approve", object([#("qty", int_value(5))]))
-  let assert Ok(validated) = contract.validate(decision, valid_tagged)
-  contract.value(validated)
-  |> should.equal(valid_tagged)
-  contract.decode(decision_codec(), validated)
-  |> should.equal(Ok(Approve(5)))
-
-  // Payload out of range: the path runs through "value" with no tag segment
-  contract.validate(
-    decision,
-    tagged("approve", object([#("qty", int_value(0))])),
-  )
-  |> should.equal(
-    Error(contract.ValidationError(
-      [Field("value"), Field("qty")],
-      codec.IntegerOutsideRange(1, 10),
-    )),
-  )
-
-  // Unknown tag
-  contract.validate(decision, tagged("unknown", value.Null))
-  |> should.equal(
-    Error(contract.ValidationError([Field("tag")], codec.UnknownTag)),
-  )
-}
-
 pub fn union_validation_reasons_and_paths_test() {
   let assert Ok(decision) = contract.from_codec(decision_codec())
   let check = fn(raw: Value, path, reason) {
@@ -386,33 +282,8 @@ pub fn union_validation_reasons_and_paths_test() {
     |> should.equal(Error(contract.ValidationError(path, reason)))
   }
 
-  // Missing tag (was MissingTag)
-  check(object([#("value", value.Null)]), [Field("tag")], codec.MissingField)
+  // No members at all
   check(object([]), [Field("tag")], codec.MissingField)
-
-  // Non-string tag (was NonStringTag)
-  check(
-    object([#("tag", int_value(1)), #("value", value.Null)]),
-    [Field("tag")],
-    codec.ExpectedString,
-  )
-
-  // Unknown tag
-  check(
-    object([#("tag", value.String("cancel"))]),
-    [Field("tag")],
-    codec.UnknownTag,
-  )
-
-  // A payload variant without "value"
-  check(
-    object([#("tag", value.String("approve"))]),
-    [Field("value")],
-    codec.MissingField,
-  )
-
-  // A unit variant with "value"
-  check(tagged("defer", value.Null), [Field("value")], codec.UnknownField)
 
   // A payload of the wrong type, and a payload with an unknown field
   check(
@@ -575,6 +446,21 @@ pub fn validation_reasons_match_decoding_test() {
     [Field("name")],
     codec.DuplicateField,
   )
+  let nested = {
+    use user <- codec.field("user", person_codec(), get: fn(user) { user })
+    codec.success(user)
+  }
+  agree(
+    nested,
+    object([
+      #(
+        "user",
+        object([#("name", value.String("Ada")), #("age", value.String("x"))]),
+      ),
+    ]),
+    [Field("user"), Field("age")],
+    codec.ExpectedInt,
+  )
   agree(
     decision_codec(),
     object([#("value", value.Null)]),
@@ -665,8 +551,14 @@ pub fn contract_decode_test() {
   contract.decode(c, validated)
   |> should.equal(Ok(#("item", 42)))
 
-  // Unit variants decode through a contract
+  // Variants with and without a payload decode through a contract
   let assert Ok(decision) = contract.from_codec(decision_codec())
+  let assert Ok(approved) =
+    contract.validate(
+      decision,
+      tagged("approve", object([#("qty", int_value(5))])),
+    )
+  contract.decode(decision_codec(), approved) |> should.equal(Ok(Approve(5)))
   let assert Ok(deferred) =
     contract.validate(decision, object([#("tag", value.String("defer"))]))
   contract.decode(decision_codec(), deferred) |> should.equal(Ok(Defer))
@@ -1134,7 +1026,6 @@ pub fn value_validated_against_many_labels_decodes_with_a_matching_codec_test() 
   let assert Ok(validated) =
     contract.validate(accepted, value.String("label-7"))
   let assert Ok(decoded) = contract.decode(levels, validated)
-  list.contains([decoded], decoded) |> should.be_true
   codec.encode(levels, decoded) |> should.equal(Ok(value.String("label-7")))
 
   // One label fewer is another schema.

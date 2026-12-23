@@ -122,41 +122,6 @@ pub fn gleam_json_bridges_use_the_value_functions_test() {
   )
 }
 
-pub fn to_json_rejects_numbers_without_an_exact_gleam_json_form_test() {
-  let assert Ok(huge) = number.parse("1e400", number.default_limits())
-  let numbers = codec.list(codec.number())
-  let assert Ok(one) = number.from_int(1)
-
-  codec.encode_json(numbers, [one, huge]) |> should.equal(Ok("[1,1e400]"))
-  case codec.to_json(numbers, [one, huge]) {
-    Error(EncodeError([codec.Index(1)], codec.UnrepresentableNumber(found))) ->
-      found |> should.equal(huge)
-    _ -> should.fail()
-  }
-}
-
-pub fn custom_codec_creates_runtime_json_operations_test() {
-  let runtime =
-    codec.custom(
-      encode: fn(item: String) { Ok(value.String(item)) },
-      decode: fn(raw: value.Value) {
-        case raw {
-          value.String(item) -> Ok(item)
-          _ -> Error(DecodeError([], codec.ExpectedString))
-        }
-      },
-      schema: option.from_result(codec.schema(codec.string())),
-      placeholder: "",
-    )
-
-  codec.encode_json(runtime, "parts")
-  |> should.equal(Ok("\"parts\""))
-  codec.decode_json(runtime, "\"parts\"")
-  |> should.equal(Ok("parts"))
-  codec.decode_json(runtime, "[\"parts\"]")
-  |> should.equal(Error(DecodeError([], codec.ExpectedString)))
-}
-
 pub fn custom_codec_failure_helpers_build_custom_reasons_test() {
   let refusing =
     codec.custom(

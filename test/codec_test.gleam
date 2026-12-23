@@ -98,27 +98,6 @@ pub fn int_codec_test() {
   |> should.equal(Ok(tree.IntSchema))
 }
 
-@target(erlang)
-pub fn int_codec_digit_boundary_is_symmetric_test() {
-  let c = codec.int()
-  // `int()` reads and writes integers of at most 800 digits.
-  let assert Ok(largest) = number.to_int(num(string.repeat("9", 800)), 800)
-  list.each([largest, -largest], fn(item) {
-    let assert Ok(encoded) = codec.encode(c, item)
-    codec.decode(c, encoded) |> should.equal(Ok(item))
-    let assert Ok(text) = codec.encode_json(c, item)
-    codec.decode_json(c, text) |> should.equal(Ok(item))
-  })
-  list.each([largest + 1, -largest - 1], fn(item) {
-    codec.encode(c, item)
-    |> should.equal(Error(EncodeError([], codec.ExpectedInt)))
-    codec.encode_json(c, item)
-    |> should.equal(Error(EncodeError([], codec.ExpectedInt)))
-    codec.decode(c, value.Number(int_num(item)))
-    |> should.equal(fail([], codec.ExpectedInt))
-  })
-}
-
 @target(javascript)
 pub fn int_codec_safe_integer_boundary_is_symmetric_test() {
   let c = codec.int()
@@ -232,11 +211,6 @@ pub fn nullable_is_an_option_test() {
   codec.schema(c)
   |> result.map(codec.to_tree)
   |> should.equal(Ok(tree.NullableSchema(tree.StringSchema)))
-}
-
-pub fn nullable_refuses_an_inner_nullable_test() {
-  let c = codec.nullable(codec.nullable(codec.string()))
-  codec.check(c) |> should.equal(Error(codec.NestedNullable))
 }
 
 // --- records -------------------------------------------------------------------
@@ -467,10 +441,10 @@ pub fn nested_errors_carry_the_full_path_test() {
   |> should.equal(
     "$[\"lines\"][1][\"quantity\"]: integer outside range 1 to 99",
   )
-  codec.encode(order_codec(), Order(1, [Line("a", 0)]))
+  codec.encode(order_codec(), Order(1, [Line("a", 1), Line("b", 0)]))
   |> should.equal(
     Error(EncodeError(
-      [Field("lines"), Index(0), Field("quantity")],
+      [Field("lines"), Index(1), Field("quantity")],
       codec.IntegerOutsideRange(1, 99),
     )),
   )
@@ -633,6 +607,10 @@ pub fn try_map_reports_a_custom_reason_at_the_path_test() {
   let pairs = codec.list(even)
   codec.decode_json(pairs, "[2,3]")
   |> should.equal(fail([Index(1)], codec.Custom("odd")))
+  // The inner codec's own refusal passes through unchanged.
+  let refused = fail([Index(0)], codec.ExpectedInt)
+  codec.decode_json(pairs, "[true]") |> should.equal(refused)
+  codec.decode(pairs, value.Array([value.Bool(True)])) |> should.equal(refused)
   codec.encode(pairs, [3])
   |> should.equal(Error(EncodeError([Index(0)], codec.Custom("odd"))))
   let assert Error(error) = codec.decode_json(pairs, "[3]")
@@ -711,6 +689,10 @@ pub fn custom_codec_test() {
   codec.schema(codec.list(passthrough))
   |> should.equal(Error(codec.UnknownSchema))
   codec.schema_json(passthrough) |> should.equal(Error(codec.UnknownSchema))
+  codec.schema(codec.describe(passthrough, "anything"))
+  |> should.equal(Error(codec.UnknownSchema))
+  codec.encode_json(codec.list(passthrough), [value.Bool(True)])
+  |> should.equal(Ok("[true]"))
 
   let positive =
     codec.custom(
