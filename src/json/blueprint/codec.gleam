@@ -1928,12 +1928,6 @@ fn repeated_in_few(names: List(String), seen: List(String)) -> Option(String) {
   }
 }
 
-/// The first name listed twice, as a mistake.
-@internal
-pub fn repeated_among(names: List(String)) -> Option(DefinitionError) {
-  first_repeated(names, set.new()) |> option.map(DuplicateFieldName)
-}
-
 fn encode_members(
   members: List(MemberOps(r)),
   item: r,
