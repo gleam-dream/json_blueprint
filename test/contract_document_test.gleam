@@ -883,7 +883,6 @@ pub fn document_errors_deep_in_a_schema_keep_root_to_leaf_paths_test() {
       contract.UnsupportedSchemaForm,
     )),
   )
-  // A definition mistake is located after the whole document has loaded.
   load([
     #("type", value.String("string")),
     #("enum", value.Array([value.String("a"), value.String("a")])),
@@ -918,9 +917,10 @@ pub fn document_nullable_takes_any_supported_inner_schema_test() {
     contract.load(doc(
       "\"anyOf\":[{\"type\":\"null\"},{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"boolean\"}]}]",
     ))
+  // The outer null adds nothing, so the contract is the inner nullable.
   contract.schema(nested)
   |> codec.to_tree
-  |> should.equal(tree.NullableSchema(tree.NullableSchema(tree.BoolSchema)))
+  |> should.equal(tree.NullableSchema(tree.BoolSchema))
 
   // Two null alternatives are not a nullable schema.
   contract.load(doc("\"anyOf\":[{\"type\":\"null\"},{\"type\":\"null\"}]"))
@@ -936,9 +936,7 @@ pub fn document_nullable_takes_a_boolean_schema_alternative_test() {
   // `true` is the any schema, as it is at the top level.
   let assert Ok(any_inner) =
     contract.load(doc("\"anyOf\":[{\"type\":\"null\"},true]"))
-  contract.schema(any_inner)
-  |> codec.to_tree
-  |> should.equal(tree.NullableSchema(tree.AnySchema))
+  contract.schema(any_inner) |> codec.to_tree |> should.equal(tree.AnySchema)
 
   // `false` stays refused, at the alternative's own path.
   contract.load(doc("\"anyOf\":[false,{\"type\":\"null\"}]"))
@@ -948,4 +946,86 @@ pub fn document_nullable_takes_a_boolean_schema_alternative_test() {
       contract.UnsupportedSchemaForm,
     )),
   )
+}
+
+/// A document's null alternative beside a schema that already accepts null
+/// adds nothing. The contract is the inner schema, which a codec can define.
+pub fn a_null_beside_a_schema_that_accepts_null_adds_nothing_test() {
+  let null = "{\"type\":\"null\"}"
+  let text = "{\"type\":\"string\"}"
+  let any_of = fn(items) { "{\"anyOf\":[" <> string.join(items, ",") <> "]}" }
+  let nullable_text = any_of([null, text])
+  let formats = any_of([nullable_text, "{\"type\":\"integer\"}"])
+  use inner <- list.each([
+    nullable_text,
+    "{}",
+    formats,
+    any_of([null, nullable_text]),
+  ])
+  let load = fn(schema) {
+    let assert Ok(found) =
+      contract.load(doc("\"type\":\"array\",\"items\":" <> schema))
+    found
+  }
+  assert contract.same_schema(load(any_of([null, inner])), load(inner))
+}
+
+/// The outer description describes the whole, so it is the one kept.
+pub fn a_collapsed_nullable_keeps_the_outer_description_test() {
+  let assert Ok(found) =
+    contract.load(doc(
+      "\"description\":\"outer\",\"anyOf\":[{\"type\":\"null\"},"
+      <> "{\"description\":\"inner\",\"anyOf\":[{\"type\":\"null\"},{\"type\":\"boolean\"}]}]",
+    ))
+  assert codec.to_tree(contract.schema(found))
+    == tree.DescribedSchema("outer", tree.NullableSchema(tree.BoolSchema))
+}
+
+pub fn a_nested_format_overlap_is_located_where_it_is_test() {
+  let overlap = "{\"anyOf\":[{\"type\":\"integer\"},{\"type\":\"number\"}]}"
+  assert contract.load(doc(
+      "\"anyOf\":[{\"type\":\"string\"},{\"type\":\"array\",\"items\":"
+      <> overlap
+      <> "}]",
+    ))
+    == Error(contract.InvalidDefinition(
+      [Field("anyOf"), Index(1), Field("items"), Field("anyOf"), Index(1)],
+      codec.OverlappingFormats(0, 1),
+    ))
+}
+
+/// Mistakes are reported in document order, whatever their kind.
+pub fn the_first_mistake_in_the_document_is_reported_test() {
+  let empty_enum = "{\"type\":\"string\",\"enum\":[]}"
+  let unsupported = "{\"type\":\"file\"}"
+  let pair = fn(first, second) {
+    contract.load(doc(
+      "\"type\":\"array\",\"minItems\":2,\"maxItems\":2,\"prefixItems\":["
+      <> first
+      <> ","
+      <> second
+      <> "]",
+    ))
+  }
+  assert pair(empty_enum, unsupported)
+    == Error(contract.InvalidDefinition(
+      [Field("prefixItems"), Index(0), Field("enum")],
+      codec.EmptyEnum,
+    ))
+  assert pair(unsupported, empty_enum)
+    == Error(contract.UnsupportedDocument(
+      [Field("prefixItems"), Index(0)],
+      contract.UnsupportedSchemaForm,
+    ))
+}
+
+/// The same path reads the same in a document error and a codec error.
+pub fn names_are_escaped_in_document_errors_test() {
+  let assert Error(error) =
+    contract.load(doc(
+      "\"type\":\"object\",\"properties\":{\"a\\\"]b\":{\"type\":\"file\"}},"
+      <> "\"required\":[],\"additionalProperties\":false",
+    ))
+  assert contract.describe_document_error(error)
+    == "$[\"properties\"][\"a\\\"]b\"]: unsupported schema form"
 }
