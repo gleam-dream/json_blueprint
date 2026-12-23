@@ -256,7 +256,7 @@ which Node 24 includes as
 [`fca511adc5`](https://github.com/nodejs/node/commit/fca511adc5). Other programs
 built on V8, such as Chrome and Deno, were not checked.
 
-JSON Blueprint cannot detect or repair a wrong key. If Node also loses the
+JSON Blueprint does not detect or repair a wrong key. If Node also loses the
 source text of a number under such a key, parsing returns `UnsupportedRuntime`.
 
 ## Schema support
