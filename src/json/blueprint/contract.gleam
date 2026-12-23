@@ -1395,7 +1395,7 @@ fn parse_formats(
     list.try_map(items, fn(pair) { parse_schema(pair.0, pair.1) }),
   )
   // Two formats a document can match together sit at the later one.
-  case codec.first_overlap(formats, 0) {
+  case codec.first_overlap(list.map(formats, Some), 0) {
     Some(#(first, second)) ->
       Error(contradiction(
         at(path, Index(second)),

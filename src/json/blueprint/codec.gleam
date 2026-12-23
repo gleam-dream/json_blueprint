@@ -2289,18 +2289,30 @@ type Format(t) {
 /// formats at all is `EmptyFormats`. The check reads the formats' schemas
 /// and is exact except between an integer and a range of non-integer
 /// numbers, which it takes to overlap. A format built by `custom` without a
-/// schema cannot be checked; the format set then has no schema either, and
-/// the first listed format that reads a document wins.
+/// schema cannot be compared with the others; the format set then has no
+/// schema either, and the first listed format that reads a document wins.
+///
+/// The check runs once, when the set is built, and costs about as much as
+/// describing every format. Keep the codec instead of building it for each
+/// conversion, also when the set is inside a union or a record.
 ///
 /// As in `union`, `format_of` must return only what this set's `format`
 /// passes on; a value tagged by another `union` or `formats` panics when it
 /// is encoded.
 pub fn formats(formats: Formats(t)) -> Codec(t) {
   let Formats(formats:, select:) = formats
+  // Checked here, once: a schema comparison on every use costs more than the
+  // conversion itself.
+  let definitions = format_definitions(formats)
+  let defect = formats_defect(definitions)
+  let accepts_null =
+    list.any(definitions, fn(definition) {
+      case definition {
+        Ok(Some(schema)) -> tree_accepts_null(schema)
+        _ -> False
+      }
+    })
   operations(fn() {
-    let definitions = list.map(formats, fn(found) { found.ops().definition() })
-    let schemas = result.all(definitions) |> result.map(option.all)
-    let defect = formats_defect(formats, schemas)
     Ops(
       text_encode: None,
       encode: fn(item) {
@@ -2322,7 +2334,11 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
       definition: fn() {
         case defect {
           Some(error) -> Error(error)
-          None -> formats_schema(schemas)
+          None ->
+            format_definitions(formats)
+            |> result.all
+            |> result.map(option.all)
+            |> formats_schema
         }
       },
       placeholder: fn() {
@@ -2331,12 +2347,7 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
           [] -> definition_panic(EmptyFormats)
         }
       },
-      accepts_null: list.any(definitions, fn(definition) {
-        case definition {
-          Ok(Some(schema)) -> tree_accepts_null(schema)
-          _ -> False
-        }
-      }),
+      accepts_null:,
     )
   })
 }
@@ -2418,31 +2429,46 @@ fn formats_schema(
   }
 }
 
-/// No formats, or two that can match one document. A format's own mistake
-/// is left to its schema, where `definition` reports it in order.
-fn formats_defect(
+fn format_definitions(
   formats: List(Format(t)),
-  schemas: Result(Option(List(Tree)), DefinitionError),
+) -> List(Result(Option(Tree), DefinitionError)) {
+  list.map(formats, fn(found) { found.ops().definition() })
+}
+
+/// No formats, the first format's own mistake, or two formats that can match
+/// one document.
+fn formats_defect(
+  definitions: List(Result(Option(Tree), DefinitionError)),
 ) -> Option(DefinitionError) {
-  case formats, schemas {
+  case definitions, result.all(definitions) {
     [], _ -> Some(EmptyFormats)
-    _, Ok(Some(schemas)) ->
+    _, Error(error) -> Some(error)
+    _, Ok(schemas) ->
       first_overlap(schemas, 0)
       |> option.map(fn(pair) { OverlappingFormats(pair.0, pair.1) })
-    _, _ -> None
   }
 }
 
-/// The positions of the first two schemas, in the listed order, that the
-/// disjointness check cannot keep apart.
+/// The positions of the first two known schemas, in the listed order, that
+/// the disjointness check cannot keep apart. `None` is a format without a
+/// schema, which cannot be compared.
 @internal
-pub fn first_overlap(schemas: List(Tree), index: Int) -> Option(#(Int, Int)) {
+pub fn first_overlap(
+  schemas: List(Option(Tree)),
+  index: Int,
+) -> Option(#(Int, Int)) {
   case schemas {
     [] -> None
-    [first, ..rest] -> {
+    [None, ..rest] -> first_overlap(rest, index + 1)
+    [Some(first), ..rest] -> {
       let found =
         list.index_map(rest, fn(other, offset) { #(other, offset) })
-        |> list.find(fn(pair) { !disjoint(first, pair.0) })
+        |> list.find(fn(pair) {
+          case pair.0 {
+            Some(other) -> !disjoint(first, other)
+            None -> False
+          }
+        })
       case found {
         Ok(#(_, offset)) -> Some(#(index, index + 1 + offset))
         Error(Nil) -> first_overlap(rest, index + 1)
@@ -2769,7 +2795,7 @@ pub fn validate_tree(schema: Tree) -> Result(Nil, DefinitionError) {
     tree.FormatsSchema([]) -> Error(EmptyFormats)
     tree.FormatsSchema(formats) -> {
       use Nil <- result.try(list.try_each(formats, validate_tree))
-      case first_overlap(formats, 0) {
+      case first_overlap(list.map(formats, Some), 0) {
         Some(#(first, second)) -> Error(OverlappingFormats(first, second))
         None -> Ok(Nil)
       }
