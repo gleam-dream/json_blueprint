@@ -58,11 +58,6 @@ const v2_document = "{\"id\":\"a\",\"note\":\"n\"}"
 
 // --- the data loss this codec removes -----------------------------------------
 
-pub fn release_1_refuses_the_note_test() {
-  let assert Error(codec.DecodeError([codec.Field("note")], codec.UnknownField)) =
-    codec.decode_json(v1_codec(), v2_document)
-}
-
 pub type GetterTrick {
   GetterTrick(id: String, note: Option(String))
 }

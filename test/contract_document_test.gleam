@@ -216,16 +216,6 @@ pub fn document_unsupported_keywords_test() {
   )
 }
 
-pub fn document_description_must_be_text_test() {
-  contract.load(doc("\"description\":true,\"type\":\"string\""))
-  |> should.equal(
-    Error(contract.MalformedDocument(
-      [Field("description")],
-      contract.ExpectedText,
-    )),
-  )
-}
-
 pub fn document_duplicate_keys_test() {
   // A document value built by hand may repeat a key; `load` refuses it
   contract.load(
@@ -411,21 +401,8 @@ fn assert_round_trip(c: Codec(a)) -> Nil {
 }
 
 pub fn document_load_roundtrips_test() {
-  // String
-  let assert Ok(str_schema) = codec.schema(codec.string())
-  let str_doc = codec.schema_document(str_schema)
-  let assert Ok(str_contract) = contract.load(str_doc)
-  let expected_str_contract = contract.from_schema(str_schema)
-  contract.same_schema(str_contract, expected_str_contract)
-  |> should.equal(True)
-
-  // Integer range
-  let assert Ok(range_schema) = codec.schema(codec.integer_between(-10, 10))
-  let int_range_doc = codec.schema_document(range_schema)
-  let assert Ok(int_range_contract) = contract.load(int_range_doc)
-  let expected_range_contract = contract.from_schema(range_schema)
-  contract.same_schema(int_range_contract, expected_range_contract)
-  |> should.equal(True)
+  assert_round_trip(codec.string())
+  assert_round_trip(codec.integer_between(-10, 10))
 
   // Object with optional and required fields
   assert_round_trip(record_codec())

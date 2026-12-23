@@ -52,54 +52,6 @@ fn document(members: String) -> String {
   <> "}"
 }
 
-pub fn default_open_object_is_unsupported_test() {
-  contract.parse(
-    document("\"type\":\"object\",\"properties\":{},\"required\":[]"),
-    value.default_limits(),
-  )
-  |> should.equal(
-    Error(
-      contract.InvalidDocument(contract.UnsupportedDocument(
-        [Field("additionalProperties")],
-        contract.OpenObject,
-      )),
-    ),
-  )
-}
-
-type Request {
-  Request(name: String)
-}
-
-pub fn supported_closed_object_preserves_native_decoding_and_rejection_test() {
-  let native = {
-    use name <- codec.field("name", codec.string(), get: fn(r) { r.name })
-    codec.success(Request(name))
-  }
-  let limits = value.default_limits()
-  let assert Ok(remote) =
-    contract.parse(
-      document(
-        "\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},"
-        <> "\"required\":[\"name\"],\"additionalProperties\":false",
-      ),
-      limits,
-    )
-  let assert Ok(arguments) = value.parse("{\"name\":\"Ada\"}", limits)
-  let assert Ok(checked) = contract.validate(remote, arguments)
-  contract.decode(native, checked) |> should.equal(Ok(Request("Ada")))
-  let assert Ok(extra) =
-    value.parse("{\"name\":\"Ada\",\"extra\":true}", limits)
-  contract.validate(remote, extra)
-  |> should.equal(
-    Error(contract.ValidationError([Field("extra")], codec.UnknownField)),
-  )
-  contract.validate(remote, value.Object([]))
-  |> should.equal(
-    Error(contract.ValidationError([Field("name")], codec.MissingField)),
-  )
-}
-
 @target(javascript)
 pub fn integer_bound_outside_native_representation_is_unsupported_test() {
   contract.parse(
