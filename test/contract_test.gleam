@@ -14,7 +14,6 @@ import json/blueprint/contract
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value.{type Value}
-import value_codec_support
 
 fn int_num(n: Int) -> number.Number {
   let assert Ok(num) = number.from_int(n)
@@ -718,13 +717,14 @@ fn limit_contract() -> contract.Contract {
 }
 
 pub fn value_codec_validates_on_decode_test() {
-  let payload = value_codec_support.raw(limit_contract())
+  let payload = contract.value_codec(limit_contract())
   let good = object([#("limit", int_value(3))])
-
-  codec.decode(payload, good) |> should.equal(Ok(good))
+  let assert Ok(validated) = codec.decode(payload, good)
+  contract.value(validated) |> should.equal(good)
   let assert Ok(parsed) =
     value.parse("{\"note\":\"n\",\"limit\":10}", value.default_limits())
   codec.decode_json(payload, "{\"note\":\"n\",\"limit\":10}")
+  |> result.map(contract.value)
   |> should.equal(Ok(parsed))
 
   codec.decode(payload, object([#("limit", int_value(0))]))
@@ -739,8 +739,8 @@ pub fn value_codec_validates_on_decode_test() {
   |> should.equal(Error(codec.DecodeError([], codec.ExpectedObject)))
 
   // Encoding preserves a valid value.
-  codec.encode(payload, good) |> should.equal(Ok(good))
-  codec.encode_json(payload, good) |> should.equal(Ok("{\"limit\":3}"))
+  codec.encode(payload, validated) |> should.equal(Ok(good))
+  codec.encode_json(payload, validated) |> should.equal(Ok("{\"limit\":3}"))
 }
 
 pub fn value_codec_has_the_contract_schema_test() {
@@ -775,15 +775,16 @@ pub fn value_codec_has_the_contract_schema_test() {
 }
 
 pub fn value_codec_error_paths_test() {
-  let payload = value_codec_support.raw(limit_contract())
+  let payload = contract.value_codec(limit_contract())
   let envelope = {
     use id <- codec.field("id", codec.int(), get: fn(e) { e.0 })
     use body <- codec.field("body", payload, get: fn(e) { e.1 })
     codec.success(#(id, body))
   }
 
-  codec.decode_json(envelope, "{\"id\":1,\"body\":{\"limit\":2}}")
-  |> should.equal(Ok(#(1, object([#("limit", int_value(2))]))))
+  let assert Ok(#(1, body)) =
+    codec.decode_json(envelope, "{\"id\":1,\"body\":{\"limit\":2}}")
+  contract.value(body) |> should.equal(object([#("limit", int_value(2))]))
   codec.decode_json(envelope, "{\"id\":1,\"body\":{\"limit\":0}}")
   |> should.equal(
     Error(codec.DecodeError(

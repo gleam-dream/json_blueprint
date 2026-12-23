@@ -10,7 +10,6 @@ import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures as fixtures
-import value_codec_support
 import vanilla_order
 
 // Deterministic varied values exercise the law across independently authored,
@@ -39,7 +38,7 @@ pub fn generated_codec_roundtrip_and_schema_laws_test() {
 
     let assert Ok(witness) = contract.validate(loaded, encoded)
     contract.value(witness) |> should.equal(encoded)
-    codec.encode(value_codec_support.raw(loaded), encoded)
+    codec.encode(contract.value_codec(loaded), witness)
     |> should.equal(Ok(encoded))
     list.each([handwritten, interpreted, compiled], fn(current) {
       codec.encode(current, candidate) |> should.equal(Ok(encoded))
@@ -102,8 +101,6 @@ pub fn generated_codec_rejects_single_fault_mutations_test() {
     list.each(mutations, fn(mutation) {
       let #(invalid, expected) = mutation
       contract.validate(schema_contract, invalid) |> should.be_error
-      codec.encode(value_codec_support.raw(schema_contract), invalid)
-      |> should.be_error
       list.each([handwritten, compiled], fn(current) {
         codec.decode(current, invalid) |> should.equal(Error(expected))
         codec.decode_json(current, value.to_string(invalid))
