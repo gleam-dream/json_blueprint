@@ -119,7 +119,9 @@ gaps.
 ## Define a codec
 
 This record codec makes a field required or optional, then uses the same
-definition to decode, encode, and publish the schema.
+definition to decode, encode, and publish the schema. `use <- codec.record` is
+the first line of each JSON object with fixed fields; without it the block is no
+codec and does not compile.
 
 <!-- prettier-ignore-start -->
 

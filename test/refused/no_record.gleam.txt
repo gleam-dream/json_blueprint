@@ -1,0 +1,13 @@
+//// expect: Expected type:
+//// A block without `use <- codec.record` is not a codec.
+import json/blueprint/codec.{type Codec}
+
+pub type User {
+  User(name: String, age: Int)
+}
+
+pub fn user_codec() -> Codec(User) {
+  use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
+  use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
+  codec.build(fn(row) { User(name: name(row), age: age(row)) })
+}
