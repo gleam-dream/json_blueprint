@@ -648,14 +648,16 @@ pub fn written_exponents_beyond_js_range_remain_exact_test() {
 /// JavaScript ran out of stack from 10,000 digits, far below the byte limit.
 pub fn long_numbers_are_read_exactly_test() {
   let digits = string.repeat("7", 200_000)
-  use token <- list.each([
-    digits,
-    "0." <> digits,
-    "1e" <> string.repeat("0", 200_000) <> "1",
+  let mantissa = "7." <> string.repeat("7", 199_999)
+  use #(token, written) <- list.each([
+    #(digits, mantissa <> "e199999"),
+    #("0." <> digits, mantissa <> "e-1"),
+    #("1e" <> string.repeat("0", 200_000) <> "1", "1e1"),
   ])
   let limits = number.limits(300_000, 300_000, 300_000)
   let assert Ok(exact) = number.parse(token, limits)
+  // A plain comparison, so a failure does not print 200,000 digits.
+  let same = number.to_string(exact) == written
+  assert same
   assert codec.decode_json(codec.number(), token) == Ok(exact)
-  let assert Ok(read_back) = number.parse(number.to_string(exact), limits)
-  assert read_back == exact
 }
