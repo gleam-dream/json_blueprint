@@ -1,6 +1,8 @@
+import gleam/list
 import gleam/order
 import gleam/string
 import gleeunit/should
+import json/blueprint/codec
 import json/blueprint/number
 
 @external(erlang, "number_test_ffi", "float_from_hex")
@@ -641,4 +643,19 @@ pub fn written_exponents_beyond_js_range_remain_exact_test() {
   number.to_string(positive) |> should.equal("1e9007199254740991")
   let assert Ok(magnitude) = number.parse("12e9007199254740990", limits)
   number.to_string(magnitude) |> should.equal("1.2e9007199254740991")
+}
+
+/// JavaScript ran out of stack from 10,000 digits, far below the byte limit.
+pub fn long_numbers_are_read_exactly_test() {
+  let digits = string.repeat("7", 200_000)
+  use token <- list.each([
+    digits,
+    "0." <> digits,
+    "1e" <> string.repeat("0", 200_000) <> "1",
+  ])
+  let limits = number.limits(300_000, 300_000, 300_000)
+  let assert Ok(exact) = number.parse(token, limits)
+  assert codec.decode_json(codec.number(), token) == Ok(exact)
+  let assert Ok(read_back) = number.parse(number.to_string(exact), limits)
+  assert read_back == exact
 }
