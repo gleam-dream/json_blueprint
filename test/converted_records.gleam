@@ -129,3 +129,20 @@ pub fn new_codec() -> Codec(Kind) {
   use name <- codec.field("name", codec.string(), get: fn(k: Kind) { k.name })
   codec.build(fn(row) { Kind(name(row)) })
 }
+
+/// One record converted by hand, with a statement between its fields, beside
+/// one that is not.
+pub fn mixed() -> #(Codec(Kind), Codec(Kind)) {
+  let new = {
+    use <- codec.record
+    use name <- codec.field("name", codec.string(), get: fn(k: Kind) { k.name })
+    assert 1 + 1 == 2
+    codec.build(fn(row) { Kind(name(row)) })
+  }
+  let old = {
+    use <- codec.record
+    use name <- codec.field("name", codec.string(), get: fn(k: Kind) { k.name })
+    codec.build(fn(row) { Kind(name(row)) })
+  }
+  #(new, old)
+}

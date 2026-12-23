@@ -9,9 +9,9 @@ with a gleam.toml. Run it on a clean checkout, then run `gleam format` and
 call, so that both sides change.
 
 It writes all files or none. When a record needs a person, it names the file,
-the line and the reason, writes nothing and exits 1: convert that function by
-hand and run it again, because a function that already uses `codec.record` is
-left alone. docs/MIGRATION.md says what is left to do by hand.
+the line and the reason, writes nothing and exits 1: convert that record by
+hand and run it again, because a record already in the new form is left alone.
+docs/MIGRATION.md says what is left to do by hand.
 
     use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
     codec.success(User(name:))
@@ -36,7 +36,7 @@ class ByHand(Exception):
 
 
 class AlreadyConverted(Exception):
-    """This block ends in `build`."""
+    """This block opens with `record` or ends in `build`."""
 
 
 # --- reading Gleam text ------------------------------------------------------
@@ -222,7 +222,10 @@ class Conversion:
             close = part.find("\n}\n") + 3
             function = part[:close] if close > 2 else ""
             signature = part[: part.find("{\n")]
-            if re.search(rf"\b{codec}\.(record\b|Record\(|Row\()", function):
+            has_old_record = re.search(rf"\b{codec}\.success\(", function)
+            if not has_old_record and re.search(
+                rf"\b{codec}\.(record\b|Record\(|Row\()", function
+            ):
                 if f"{codec}.Row(" in signature:
                     name = re.match(r"(?:pub )?fn (\w+)", part)[1]
                     self.helpers.add(f"{file.module}.{name}")
@@ -380,6 +383,11 @@ class Block:
         ]
         indent = indentation(lines)
         starts = statement_starts(body, indent)
+        if any(
+            re.match(rf"use <- {self.codec}\.record\b", body[start:])
+            for start in starts
+        ):
+            raise AlreadyConverted
         steps = [
             i for i, start in enumerate(starts) if self.is_field_step(body[start:])
         ]
