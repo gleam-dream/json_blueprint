@@ -91,7 +91,7 @@
         [Optional object property], [Option(a)], [None omits the property; Some encodes through its child codec],
       ))
       #points(
-        [Optional nullable properties use Option(Option(a)). None means missing, Some(None) means explicit null, and Some(Some(value)) means present non-null data. A nullable directly inside a nullable is refused with UnsupportedShape at its location, as the ordinary codec refuses it. #adr(24)],
+        [Optional nullable properties use Option(Option(a)). None means missing, Some(None) means explicit null, and Some(Some(value)) means present non-null data. No admitted schema holds a nullable directly inside a nullable: codec definition refuses it, and document loading reads it as the inner nullable. #adr(24) #adr(25)],
         [Schema descriptions and exact numeric bounds survive generation. Object properties are sorted by Unicode codepoint order of their original wire names before traversal and source emission, so input property order does not select names, layout, or the fingerprint.],
         [Native Int bounds retain the ordinary codec's target-specific limits. A bound admitted on Erlang may exceed JavaScript's safe-integer range; generated source must be checked on each intended target, where warnings-as-errors compilation and codec definition validation refuse unsafe integer bounds. Exact Number bounds remain independent of native Int and Float representation.],
         [String enums, tagged unions, AnySchema, future OtherSchema, and every unsupported root produce located generation failures. Admitting a schema for runtime validation does not imply admitting it for native generation.],

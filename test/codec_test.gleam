@@ -739,6 +739,20 @@ pub fn check_reports_definition_mistakes_test() {
     codec.success(#(a, b))
   }
   codec.check(repeated) |> should.equal(Error(codec.DuplicateFieldName("a")))
+  let both_optional = {
+    use a <- codec.optional_field("a", codec.int(), get: fn(p) { p.0 })
+    use b <- codec.optional_field("a", codec.int(), get: fn(p) { p.1 })
+    codec.success(#(a, b))
+  }
+  codec.check(both_optional)
+  |> should.equal(Error(codec.DuplicateFieldName("a")))
+  let one_optional = {
+    use a <- codec.optional_field("a", codec.int(), get: fn(p) { p.0 })
+    use b <- codec.field("a", codec.int(), get: fn(p) { p.1 })
+    codec.success(#(a, b))
+  }
+  codec.check(one_optional)
+  |> should.equal(Error(codec.DuplicateFieldName("a")))
   let not_record = {
     use a <- codec.field("a", codec.string(), get: fn(s) { s })
     codec.string() |> codec.map(fn(_) { a }, fn(s) { s })
