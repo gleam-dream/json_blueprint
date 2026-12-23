@@ -614,7 +614,7 @@ pub fn integer_between_definitions_are_total_test() {
 
 @target(javascript)
 pub fn integer_between_unsafe_bounds_stop_test() {
-  let bound = 9_007_199_254_740_992
+  let bound = max_safe_integer + 1
   stopping.with(
     fn() { codegen.integer_between(0, bound) },
     codec.UnsafeIntegerBound(bound),

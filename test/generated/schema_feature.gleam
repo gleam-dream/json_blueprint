@@ -10,7 +10,10 @@ pub type FeaturePairFirst {
 }
 
 fn feature_pair_first_codec() -> codec.Codec(FeaturePairFirst) {
-  { codec.record(fn() { codec.build(fn(_) { FeaturePairFirst }) }) }
+  {
+    use <- codec.record
+    codec.build(fn(_) { FeaturePairFirst })
+  }
 }
 
 pub type Feature {

@@ -7,5 +7,8 @@ pub type Empty {
 }
 
 pub fn empty_codec() -> codec.Codec(Empty) {
-  { codec.record(fn() { codec.build(fn(_) { Empty }) }) }
+  {
+    use <- codec.record
+    codec.build(fn(_) { Empty })
+  }
 }
