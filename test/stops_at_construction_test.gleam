@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/string
 import json/blueprint/codec.{type Codec}
+import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
 
@@ -209,4 +210,19 @@ pub fn the_schema_finds_a_bad_record_behind_an_unknown_schema_test() {
       })
     })
   stops(fn() { codec.schema(set) }, because)
+}
+
+/// Text that is not JSON is refused before the record is opened.
+pub fn a_wrong_record_is_not_opened_for_text_that_is_not_json_test() {
+  let assert Error(codec.DecodeError([], codec.InvalidJson(_))) =
+    codec.decode_json(repeated(), "{")
+}
+
+/// A library that asks for the schema of a type that contains itself gets an
+/// error it can handle.
+pub fn a_recursive_codec_answers_that_it_has_no_schema_test() {
+  let tree = codec.list(codec.recursive(fn() { codec.int() }))
+  assert codec.schema(tree) == Error(codec.UnknownSchema)
+  assert codec.schema_json(tree) == Error(codec.UnknownSchema)
+  let assert Error(codec.UnknownSchema) = contract.from_codec(tree)
 }

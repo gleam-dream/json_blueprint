@@ -194,9 +194,31 @@ could stay hidden behind an empty list or an absent field.
 - **To find a mistake in the source**, ask for the schema in a test:
   `codec.schema(user_codec())`. A record's block runs only when the codec is
   used, so a repeated field name, or a wrong enum inside the block, stops the
-  program at the first use of the record, whatever the document. `schema`
-  reads the whole codec, also past a part without a schema, but not inside
-  `codec.recursive`.
+  program at the first use of the record. `schema` reads the whole codec, also
+  past a part without a schema, but not inside `codec.recursive`.
+
+What a caller sees at each call. "Stops" is a panic whose message begins with
+`json_blueprint: invalid codec definition:` and names the mistake. It is never
+an error value.
+
+| Call | A record with a mistake inside | A sound codec that holds `codec.recursive` |
+| --- | --- | --- |
+| Making the codec, or a `list` of it | Nothing | Nothing |
+| `decode_json`, text that is not JSON or is over the limits | `Error(DecodeError)`; the record is not opened | The same |
+| `decode_json`, any other document, and `decode` | Stops, also when the document is wrong | The value or `Error(DecodeError)` |
+| `encode`, `encode_json` | Stops, also when the value is wrong | The text or `Error(EncodeError)` |
+| `schema`, `schema_json`, `contract.from_codec` | Stops | `Error(UnknownSchema)` |
+
+Two mistakes can wait longer. One inside a union variant's record stops when
+that variant or the schema is used. One inside `codec.recursive` stops when a
+value reaches it, and `schema` does not find it.
+
+**For a library that takes a codec to define a tool:** ask for the schema when
+the tool is defined. `Error(UnknownSchema)` is an answer to handle: the codec
+converts values but cannot describe them, so refuse the tool with your own
+error. A stop at that point is a mistake in the program's source, found before
+any call. A tool whose labels come from data does not stop there if its author
+used `codec.try_string_enum`.
 
 A `codec.custom` that writes `null` and has no schema still fails when it
 encodes inside a `nullable`.

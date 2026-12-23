@@ -88,8 +88,9 @@
 //// A definition written wrongly, such as a field named twice or an enum label
 //// repeated, panics with a message naming the field or label in the call that
 //// makes it. A record is the exception: its block runs when the codec is
-//// used, so a mistake inside it panics at the first use, whatever the
-//// document. Ask for the `schema` of each codec in a test to find those.
+//// used, so a mistake inside it panics at the first `decode`, `encode` or
+//// `schema`, whatever the JSON holds. Ask for the `schema` of each codec in a
+//// test to find those.
 //// For labels and bounds known only when the program runs, such as labels
 //// loaded from a database, `try_string_enum`, `try_integer_between` and
 //// `try_number_between` return a `DefinitionError` instead.
@@ -389,7 +390,8 @@ pub fn to_tree(schema: Schema) -> Tree {
   schema.tree
 }
 
-/// A codec built by `custom` without a schema has none to describe.
+/// A codec that holds a `custom` without a schema, or a `recursive`, has none
+/// to describe. It still converts values.
 pub type SchemaError {
   UnknownSchema
 }
@@ -689,7 +691,12 @@ pub fn placeholder(codec: Codec(a)) -> a {
   ops(codec).placeholder()
 }
 
-/// The codec's schema.
+/// The codec's schema, or `Error(UnknownSchema)` for a codec that holds a
+/// `custom` without a schema or a `recursive`.
+///
+/// This opens every record of the codec, except inside a `recursive`, and
+/// panics on a mistake in one. A library that needs a schema, for a tool's
+/// input for example, asks for it when the tool is defined.
 pub fn schema(codec: Codec(a)) -> Result(Schema, SchemaError) {
   case ops(codec).definition() {
     Some(found) -> Ok(Schema(found))
