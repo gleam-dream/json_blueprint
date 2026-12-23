@@ -68,7 +68,7 @@ pub opaque type Properties(r, a) {
     build: fn(fn(r) -> a, fn(a) -> codec.Codec(r)) -> codec.Codec(r),
     gleam_type: String,
     names: List(String),
-    lower: fn(String) -> LoweredProperties,
+    lower: fn(String) -> Lowered,
   )
 }
 
@@ -107,12 +107,11 @@ pub type CompileError {
   UnknownSchema(String)
 }
 
+/// The generated functions of one definition or group of properties. Each
+/// function is named `prefix` plus a suffix, which is how a parent calls it.
 type Lowered {
   Lowered(
-    encoder: String,
-    decoder: String,
-    native_encoder: String,
-    decoder_prefix: String,
+    prefix: String,
     native_supported: Bool,
     declarations: List(String),
     imports: List(String),
@@ -120,49 +119,125 @@ type Lowered {
   )
 }
 
-type LoweredProperties {
-  LoweredProperties(
-    encoder: String,
-    decoder: String,
-    native_encoder: String,
-    decoder_prefix: String,
-    native_supported: Bool,
-    declarations: List(String),
-    imports: List(String),
-    placeholder: String,
+/// What the four functions of one `Lowered` convert: a Gleam value of
+/// `gleam_type`, named `item` in the encoders, to and from a whole JSON value
+/// or, for properties, the members of an object.
+type Signature {
+  Signature(item: String, gleam_type: String, members: Bool)
+}
+
+/// The bodies of the four functions, by the suffix of their names.
+type Bodies {
+  Bodies(
+    encode: String,
+    decode: String,
+    native_encode: String,
+    strict_decode: String,
   )
 }
 
-// Generated decoders consume the evidence of the shared strict parser, the
-// one parser behind `codec.decode_json`. Types, helper names and child
-// references are selected before emission; caller references and wire
-// literals stay data.
-fn native_decoder_name(prefix: String) -> String {
-  prefix <> "_strict_decode"
+fn value_of(gleam_type: String) -> Signature {
+  Signature(item: "item", gleam_type:, members: False)
 }
 
-fn decoder_helper(operation: String) -> String {
-  "generated.decode_strict_" <> operation
+fn members_of(gleam_type: String) -> Signature {
+  Signature(item: "item", gleam_type:, members: True)
 }
 
-fn emit_decoder(
+/// Bodies that call the four `generated` helpers of one operation.
+/// `encode` and `decode` give a call's arguments from the suffix of the
+/// function it is in, so that a child is passed by the same suffix.
+///
+/// The strict decoders consume the evidence of the shared strict parser, the
+/// one parser behind `codec.decode_json`.
+fn helper_calls(
+  operation: String,
+  encode: fn(String) -> List(String),
+  decode: fn(String) -> List(String),
+) -> Bodies {
+  Bodies(
+    encode: helper_call("encode_" <> operation, encode("_encode")),
+    decode: helper_call("decode_" <> operation, decode("_decode")),
+    native_encode: helper_call(
+      "encode_native_" <> operation,
+      encode("_native_encode"),
+    ),
+    strict_decode: helper_call(
+      "decode_strict_" <> operation,
+      decode("_strict_decode"),
+    ),
+  )
+}
+
+fn helper_call(helper: String, arguments: List(String)) -> String {
+  "  generated." <> helper <> "(" <> string.join(arguments, ", ") <> ")"
+}
+
+/// Lower a definition after the children it calls. Types, helper names and
+/// child references are selected before emission; caller references and wire
+/// literals stay data.
+fn lower_with(
   prefix: String,
-  output_type: String,
-  fields: Bool,
-  body: String,
-) -> String {
-  let argument = case fields {
-    True -> "fields"
-    False -> "raw"
+  children: List(Lowered),
+  signature: Signature,
+  bodies: Bodies,
+  imports: List(String),
+  placeholder: String,
+) -> Lowered {
+  Lowered(
+    prefix:,
+    native_supported: list.all(children, fn(child) { child.native_supported }),
+    declarations: list.append(
+      list.flat_map(children, fn(child) { child.declarations }),
+      emit_functions(prefix, signature, bodies),
+    ),
+    imports: list.append(
+      imports,
+      list.flat_map(children, fn(child) { child.imports }),
+    ),
+    placeholder:,
+  )
+}
+
+fn emit_functions(
+  prefix: String,
+  signature: Signature,
+  bodies: Bodies,
+) -> List(String) {
+  let Signature(item:, gleam_type:, members:) = signature
+  let #(raw, wire) = case members {
+    True -> #("fields: ", fn(json) { "List(#(String, " <> json <> "))" })
+    False -> #("raw: ", fn(json) { json })
   }
-  "fn "
-  <> native_decoder_name(prefix)
-  <> "("
-  <> argument
-  <> ": native.Raw) -> Result("
-  <> output_type
-  <> ", codec.DecodeError) {\n"
-  <> body
+  let emit = fn(suffix, argument, output, error, body) {
+    "fn "
+    <> prefix
+    <> suffix
+    <> "("
+    <> argument
+    <> ") -> Result("
+    <> output
+    <> ", codec."
+    <> error
+    <> ") {\n"
+    <> body
+    <> "\n}"
+  }
+  let item = item <> ": " <> gleam_type
+  let value = wire("value.Value")
+  let json = wire("json.Json")
+  [
+    emit("_encode", item, value, "EncodeError", bodies.encode),
+    emit("_decode", raw <> value, gleam_type, "DecodeError", bodies.decode),
+    emit("_native_encode", item, json, "EncodeError", bodies.native_encode),
+    emit(
+      "_strict_decode",
+      raw <> "native.Raw",
+      gleam_type,
+      "DecodeError",
+      bodies.strict_decode,
+    ),
+  ]
 }
 
 pub fn named_mapping(
@@ -194,127 +269,44 @@ pub fn enum_variant(
 
 pub fn string() -> Definition(String) {
   Definition(codec.string(), "String", fn(prefix) {
-    Lowered(
-      encoder: prefix <> "_encode",
-      decoder: prefix <> "_decode",
-      native_encoder: prefix <> "_native_encode",
-      decoder_prefix: prefix,
-      native_supported: True,
-      declarations: [
-        "fn "
-          <> prefix
-          <> "_encode(item: String) -> Result(value.Value, codec.EncodeError) {\n"
-          <> "  generated.encode_string(item)\n}",
-        "fn "
-          <> prefix
-          <> "_decode(raw: value.Value) -> Result(String, codec.DecodeError) {\n"
-          <> "  generated.decode_string(raw)\n}",
-        "fn "
-          <> prefix
-          <> "_native_encode(item: String) -> Result(json.Json, codec.EncodeError) {\n"
-          <> "  Ok(json.string(item))\n}",
-        emit_decoder(
-          prefix,
-          "String",
-          False,
-          "  " <> decoder_helper("string") <> "(raw)\n}",
-        ),
-      ],
-      imports: [],
-      placeholder: "\"\"",
-    )
+    let bodies =
+      Bodies(
+        ..helper_calls("string", fn(_) { ["item"] }, fn(_) { ["raw"] }),
+        native_encode: "  Ok(json.string(item))",
+      )
+    lower_with(prefix, [], value_of("String"), bodies, [], "\"\"")
   })
 }
 
 pub fn int() -> Definition(Int) {
   Definition(codec.int(), "Int", fn(prefix) {
-    Lowered(
-      encoder: prefix <> "_encode",
-      decoder: prefix <> "_decode",
-      native_encoder: prefix <> "_native_encode",
-      decoder_prefix: prefix,
-      native_supported: True,
-      declarations: [
-        "fn "
-          <> prefix
-          <> "_encode(item: Int) -> Result(value.Value, codec.EncodeError) {\n"
-          <> "  generated.encode_int(item)\n}",
-        "fn "
-          <> prefix
-          <> "_decode(raw: value.Value) -> Result(Int, codec.DecodeError) {\n"
-          <> "  generated.decode_int(raw)\n}",
-        "fn "
-          <> prefix
-          <> "_native_encode(item: Int) -> Result(json.Json, codec.EncodeError) {\n"
-          <> "  generated.encode_native_int(item)\n}",
-        emit_decoder(
-          prefix,
-          "Int",
-          False,
-          "  " <> decoder_helper("int") <> "(raw)\n}",
-        ),
-      ],
-      imports: [],
-      placeholder: "0",
-    )
+    let bodies = helper_calls("int", fn(_) { ["item"] }, fn(_) { ["raw"] })
+    lower_with(prefix, [], value_of("Int"), bodies, [], "0")
   })
 }
 
+/// `compile` refuses a definition that contains this one, because
+/// `gleam/json` cannot write an exact number, so it declares no functions.
 pub fn number() -> Definition(number.Number) {
   Definition(codec.number(), "number.Number", fn(prefix) {
     Lowered(
-      encoder: prefix <> "_encode",
-      decoder: prefix <> "_decode",
-      native_encoder: prefix <> "_native_encode",
-      decoder_prefix: prefix,
+      prefix:,
       native_supported: False,
-      declarations: [
-        "fn "
-          <> prefix
-          <> "_encode(item: number.Number) -> Result(value.Value, codec.EncodeError) {\n"
-          <> "  generated.encode_number(item)\n}",
-        "fn "
-          <> prefix
-          <> "_decode(raw: value.Value) -> Result(number.Number, codec.DecodeError) {\n"
-          <> "  generated.decode_number(raw)\n}",
-      ],
-      imports: ["json/blueprint/number"],
-      placeholder: "generated.zero_number()",
+      declarations: [],
+      imports: [],
+      placeholder: "",
     )
   })
 }
 
 pub fn bool() -> Definition(Bool) {
   Definition(codec.bool(), "Bool", fn(prefix) {
-    Lowered(
-      encoder: prefix <> "_encode",
-      decoder: prefix <> "_decode",
-      native_encoder: prefix <> "_native_encode",
-      decoder_prefix: prefix,
-      native_supported: True,
-      declarations: [
-        "fn "
-          <> prefix
-          <> "_encode(item: Bool) -> Result(value.Value, codec.EncodeError) {\n"
-          <> "  generated.encode_bool(item)\n}",
-        "fn "
-          <> prefix
-          <> "_decode(raw: value.Value) -> Result(Bool, codec.DecodeError) {\n"
-          <> "  generated.decode_bool(raw)\n}",
-        "fn "
-          <> prefix
-          <> "_native_encode(item: Bool) -> Result(json.Json, codec.EncodeError) {\n"
-          <> "  Ok(json.bool(item))\n}",
-        emit_decoder(
-          prefix,
-          "Bool",
-          False,
-          "  " <> decoder_helper("bool") <> "(raw)\n}",
-        ),
-      ],
-      imports: [],
-      placeholder: "False",
-    )
+    let bodies =
+      Bodies(
+        ..helper_calls("bool", fn(_) { ["item"] }, fn(_) { ["raw"] }),
+        native_encode: "  Ok(json.bool(item))",
+      )
+    lower_with(prefix, [], value_of("Bool"), bodies, [], "False")
   })
 }
 
@@ -323,235 +315,71 @@ pub fn bool() -> Definition(Bool) {
 pub fn integer_between(min: Int, max: Int) -> Definition(Int) {
   let min_text = schema_materialize.format_int_literal(min)
   let max_text = schema_materialize.format_int_literal(max)
-  let bounds = min_text <> ", " <> max_text
   Definition(codec.integer_between(min, max), "Int", fn(prefix) {
-    Lowered(
-      encoder: prefix <> "_encode",
-      decoder: prefix <> "_decode",
-      native_encoder: prefix <> "_native_encode",
-      decoder_prefix: prefix,
-      native_supported: True,
-      declarations: [
-        "fn "
-          <> prefix
-          <> "_encode(item: Int) -> Result(value.Value, codec.EncodeError) {\n"
-          <> "  generated.encode_integer_between("
-          <> bounds
-          <> ", item)\n}",
-        "fn "
-          <> prefix
-          <> "_decode(raw: value.Value) -> Result(Int, codec.DecodeError) {\n"
-          <> "  generated.decode_integer_between("
-          <> bounds
-          <> ", raw)\n}",
-        "fn "
-          <> prefix
-          <> "_native_encode(item: Int) -> Result(json.Json, codec.EncodeError) {\n"
-          <> "  generated.encode_native_integer_between("
-          <> bounds
-          <> ", item)\n}",
-        emit_decoder(
-          prefix,
-          "Int",
-          False,
-          "  "
-            <> decoder_helper("integer_between")
-            <> "("
-            <> bounds
-            <> ", raw)\n}",
-        ),
-      ],
-      imports: [],
-      placeholder: min_text,
-    )
+    let bodies =
+      helper_calls(
+        "integer_between",
+        fn(_) { [min_text, max_text, "item"] },
+        fn(_) { [min_text, max_text, "raw"] },
+      )
+    lower_with(prefix, [], value_of("Int"), bodies, [], min_text)
   })
 }
 
 pub fn pair(left: Definition(a), right: Definition(b)) -> Definition(#(a, b)) {
   let Definition(left_codec, left_type, lower_left) = left
   let Definition(right_codec, right_type, lower_right) = right
-  Definition(
-    codec.pair(left_codec, right_codec),
-    "#(" <> left_type <> ", " <> right_type <> ")",
-    fn(prefix) {
-      let left_lowered = lower_left(prefix <> "_left")
-      let right_lowered = lower_right(prefix <> "_right")
-      Lowered(
-        encoder: prefix <> "_encode",
-        decoder: prefix <> "_decode",
-        native_encoder: prefix <> "_native_encode",
-        decoder_prefix: prefix,
-        native_supported: left_lowered.native_supported
-          && right_lowered.native_supported,
-        declarations: list.append(
-          left_lowered.declarations,
-          list.append(right_lowered.declarations, [
-            "fn "
-              <> prefix
-              <> "_encode(item: #("
-              <> left_type
-              <> ", "
-              <> right_type
-              <> ")) -> Result(value.Value, codec.EncodeError) {\n"
-              <> "  generated.encode_pair("
-              <> left_lowered.encoder
-              <> ", "
-              <> right_lowered.encoder
-              <> ", item)\n}",
-            "fn "
-              <> prefix
-              <> "_decode(raw: value.Value) -> Result(#("
-              <> left_type
-              <> ", "
-              <> right_type
-              <> "), codec.DecodeError) {\n  generated.decode_pair("
-              <> left_lowered.decoder
-              <> ", "
-              <> right_lowered.decoder
-              <> ", raw)\n}",
-            "fn "
-              <> prefix
-              <> "_native_encode(item: #("
-              <> left_type
-              <> ", "
-              <> right_type
-              <> ")) -> Result(json.Json, codec.EncodeError) {\n"
-              <> "  generated.encode_native_pair("
-              <> left_lowered.native_encoder
-              <> ", "
-              <> right_lowered.native_encoder
-              <> ", item)\n}",
-            emit_decoder(
-              prefix,
-              "#(" <> left_type <> ", " <> right_type <> ")",
-              False,
-              "  "
-                <> decoder_helper("pair")
-                <> "("
-                <> native_decoder_name(left_lowered.decoder_prefix)
-                <> ", "
-                <> native_decoder_name(right_lowered.decoder_prefix)
-                <> ", raw)\n}",
-            ),
-          ]),
-        ),
-        imports: list.append(left_lowered.imports, right_lowered.imports),
-        placeholder: "#("
-          <> left_lowered.placeholder
-          <> ", "
-          <> right_lowered.placeholder
-          <> ")",
+  let pair_type = tuple_text(left_type, right_type)
+  Definition(codec.pair(left_codec, right_codec), pair_type, fn(prefix) {
+    let left = lower_left(prefix <> "_left")
+    let right = lower_right(prefix <> "_right")
+    let bodies =
+      helper_calls(
+        "pair",
+        fn(suffix) { [left.prefix <> suffix, right.prefix <> suffix, "item"] },
+        fn(suffix) { [left.prefix <> suffix, right.prefix <> suffix, "raw"] },
       )
-    },
-  )
+    let placeholder = tuple_text(left.placeholder, right.placeholder)
+    let signature = value_of(pair_type)
+    lower_with(prefix, [left, right], signature, bodies, [], placeholder)
+  })
+}
+
+fn tuple_text(left: String, right: String) -> String {
+  "#(" <> left <> ", " <> right <> ")"
 }
 
 pub fn list(inner: Definition(a)) -> Definition(List(a)) {
   let Definition(inner_codec, inner_type, lower_inner) = inner
-  Definition(codec.list(inner_codec), "List(" <> inner_type <> ")", fn(prefix) {
-    let inner_lowered = lower_inner(prefix <> "_item")
-    Lowered(
-      encoder: prefix <> "_encode",
-      decoder: prefix <> "_decode",
-      native_encoder: prefix <> "_native_encode",
-      decoder_prefix: prefix,
-      native_supported: inner_lowered.native_supported,
-      declarations: list.append(inner_lowered.declarations, [
-        "fn "
-          <> prefix
-          <> "_encode(items: List("
-          <> inner_type
-          <> ")) -> Result(value.Value, codec.EncodeError) {\n"
-          <> "  generated.encode_list("
-          <> inner_lowered.encoder
-          <> ", items)\n}",
-        "fn "
-          <> prefix
-          <> "_decode(raw: value.Value) -> Result(List("
-          <> inner_type
-          <> "), codec.DecodeError) {\n"
-          <> "  generated.decode_list("
-          <> inner_lowered.decoder
-          <> ", raw)\n}",
-        "fn "
-          <> prefix
-          <> "_native_encode(items: List("
-          <> inner_type
-          <> ")) -> Result(json.Json, codec.EncodeError) {\n"
-          <> "  generated.encode_native_list("
-          <> inner_lowered.native_encoder
-          <> ", items)\n}",
-        emit_decoder(
-          prefix,
-          "List(" <> inner_type <> ")",
-          False,
-          "  "
-            <> decoder_helper("list")
-            <> "("
-            <> native_decoder_name(inner_lowered.decoder_prefix)
-            <> ", raw)\n}",
-        ),
-      ]),
-      imports: inner_lowered.imports,
-      placeholder: "[]",
-    )
+  let list_type = "List(" <> inner_type <> ")"
+  Definition(codec.list(inner_codec), list_type, fn(prefix) {
+    let inner = lower_inner(prefix <> "_item")
+    let bodies =
+      helper_calls(
+        "list",
+        fn(suffix) { [inner.prefix <> suffix, "items"] },
+        fn(suffix) { [inner.prefix <> suffix, "raw"] },
+      )
+    let signature = Signature(..value_of(list_type), item: "items")
+    lower_with(prefix, [inner], signature, bodies, [], "[]")
   })
 }
 
 pub fn nullable(inner: Definition(a)) -> Definition(Option(a)) {
   let Definition(inner_codec, inner_type, lower_inner) = inner
-  Definition(
-    codec.nullable(inner_codec),
-    "option.Option(" <> inner_type <> ")",
-    fn(prefix) {
-      let inner_lowered = lower_inner(prefix <> "_inner")
-      Lowered(
-        encoder: prefix <> "_encode",
-        decoder: prefix <> "_decode",
-        native_encoder: prefix <> "_native_encode",
-        decoder_prefix: prefix,
-        native_supported: inner_lowered.native_supported,
-        declarations: list.append(inner_lowered.declarations, [
-          "fn "
-            <> prefix
-            <> "_encode(item: option.Option("
-            <> inner_type
-            <> ")) -> Result(value.Value, codec.EncodeError) {\n"
-            <> "  generated.encode_nullable("
-            <> inner_lowered.encoder
-            <> ", item)\n}",
-          "fn "
-            <> prefix
-            <> "_decode(raw: value.Value) -> Result(option.Option("
-            <> inner_type
-            <> "), codec.DecodeError) {\n"
-            <> "  generated.decode_nullable("
-            <> inner_lowered.decoder
-            <> ", raw)\n}",
-          "fn "
-            <> prefix
-            <> "_native_encode(item: option.Option("
-            <> inner_type
-            <> ")) -> Result(json.Json, codec.EncodeError) {\n"
-            <> "  generated.encode_native_nullable("
-            <> inner_lowered.native_encoder
-            <> ", item)\n}",
-          emit_decoder(
-            prefix,
-            "option.Option(" <> inner_type <> ")",
-            False,
-            "  "
-              <> decoder_helper("nullable")
-              <> "("
-              <> native_decoder_name(inner_lowered.decoder_prefix)
-              <> ", raw)\n}",
-          ),
-        ]),
-        imports: ["gleam/option", ..inner_lowered.imports],
-        placeholder: "option.None",
+  let option_type = "option.Option(" <> inner_type <> ")"
+  Definition(codec.nullable(inner_codec), option_type, fn(prefix) {
+    let inner = lower_inner(prefix <> "_inner")
+    let bodies =
+      helper_calls(
+        "nullable",
+        fn(suffix) { [inner.prefix <> suffix, "item"] },
+        fn(suffix) { [inner.prefix <> suffix, "raw"] },
       )
-    },
-  )
+    let imports = ["gleam/option"]
+    let signature = value_of(option_type)
+    lower_with(prefix, [inner], signature, bodies, imports, "option.None")
+  })
 }
 
 pub fn string_enum(
@@ -572,69 +400,50 @@ pub fn string_enum(
           normalize_reference_unchecked(reference)
         [] -> "panic"
       }
-      {
-        Ok(
-          Definition(runtime_codec, type_name, fn(prefix) {
-            let encoder_arms = emit_enum_encoder_arms(variants, [])
-            let decoder_arms = emit_enum_decoder_arms(variants, [])
-            let native_encoder_arms =
-              emit_native_enum_encoder_arms(variants, [])
-            let native_decoder_arms =
-              emit_native_enum_decoder_arms(variants, [])
-            let imports =
-              list.map(variants, fn(variant) {
-                let EnumVariant(_, _, reference) = variant
-                reference_module_unchecked(reference)
-              })
-            Lowered(
-              encoder: prefix <> "_encode",
-              decoder: prefix <> "_decode",
-              native_encoder: prefix <> "_native_encode",
-              decoder_prefix: prefix,
-              native_supported: True,
-              declarations: [
-                "fn "
-                  <> prefix
-                  <> "_encode(item: "
-                  <> type_name
-                  <> ") -> Result(value.Value, codec.EncodeError) {\n  case item {\n"
-                  <> string.join(encoder_arms, "\n")
-                  <> "\n  }\n}",
-                "fn "
-                  <> prefix
-                  <> "_decode(raw: value.Value) -> Result("
-                  <> type_name
-                  <> ", codec.DecodeError) {\n  case raw {\n"
-                  <> "    value.String(label) -> case label {\n"
-                  <> string.join(decoder_arms, "\n")
-                  <> "\n      _ -> generated.unknown_enum_label()\n    }\n"
-                  <> "    _ -> generated.expected_string()\n  }\n}",
-                "fn "
-                  <> prefix
-                  <> "_native_encode(item: "
-                  <> type_name
-                  <> ") -> Result(json.Json, codec.EncodeError) {\n  case item {\n"
-                  <> string.join(native_encoder_arms, "\n")
-                  <> "\n  }\n}",
-                emit_decoder(
-                  prefix,
-                  "" <> type_name <> "",
-                  False,
-                  "  case "
-                    <> decoder_helper("string")
-                    <> "(raw) {\n"
-                    <> "    Error(error) -> Error(error)\n"
-                    <> "    Ok(label) -> case label {\n"
-                    <> string.join(native_decoder_arms, "\n")
-                    <> "\n      _ -> generated.unknown_enum_label()\n    }\n  }\n}",
-                ),
-              ],
-              imports:,
-              placeholder:,
+      Ok(
+        Definition(runtime_codec, type_name, fn(prefix) {
+          let encoder_arms = fn(constructor) {
+            use label, reference <- emit_enum_arms(variants)
+            "    "
+            <> reference
+            <> " -> Ok("
+            <> constructor
+            <> "("
+            <> label
+            <> "))"
+          }
+          let decoder_arms = {
+            use label, reference <- emit_enum_arms(variants)
+            "      " <> label <> " -> Ok(" <> reference <> ")"
+          }
+          let label_case =
+            "case label {\n"
+            <> decoder_arms
+            <> "\n      _ -> generated.unknown_enum_label()\n    }\n"
+          let bodies =
+            Bodies(
+              encode: "  case item {\n"
+                <> encoder_arms("value.String")
+                <> "\n  }",
+              decode: "  case raw {\n    value.String(label) -> "
+                <> label_case
+                <> "    _ -> generated.expected_string()\n  }",
+              native_encode: "  case item {\n"
+                <> encoder_arms("json.string")
+                <> "\n  }",
+              strict_decode: "  case generated.decode_strict_string(raw) {\n"
+                <> "    Error(error) -> Error(error)\n    Ok(label) -> "
+                <> label_case
+                <> "  }",
             )
-          }),
-        )
-      }
+          let imports =
+            list.map(variants, fn(variant) {
+              reference_module_unchecked(variant.reference)
+            })
+          let signature = value_of(type_name)
+          lower_with(prefix, [], signature, bodies, imports, placeholder)
+        }),
+      )
     }
   }
 }
@@ -647,61 +456,16 @@ pub fn required(name: String, inner: Definition(a)) -> Properties(r, a) {
     gleam_type: inner_type,
     names: [name],
     lower: fn(prefix) {
-      let inner_lowered = lower_inner(prefix <> "_value")
+      let inner = lower_inner(prefix <> "_value")
       let quoted = schema_materialize.escape_string_literal(name)
-      LoweredProperties(
-        encoder: prefix <> "_encode",
-        decoder: prefix <> "_decode",
-        native_encoder: prefix <> "_native_encode",
-        decoder_prefix: prefix,
-        native_supported: inner_lowered.native_supported,
-        declarations: list.append(inner_lowered.declarations, [
-          "fn "
-            <> prefix
-            <> "_encode(item: "
-            <> inner_type
-            <> ") -> Result(List(#(String, value.Value)), codec.EncodeError) {\n"
-            <> "  generated.encode_required("
-            <> quoted
-            <> ", "
-            <> inner_lowered.encoder
-            <> ", item)\n}",
-          "fn "
-            <> prefix
-            <> "_decode(fields: List(#(String, value.Value))) -> Result("
-            <> inner_type
-            <> ", codec.DecodeError) {\n"
-            <> "  generated.decode_required("
-            <> quoted
-            <> ", fields, "
-            <> inner_lowered.decoder
-            <> ")\n}",
-          "fn "
-            <> prefix
-            <> "_native_encode(item: "
-            <> inner_type
-            <> ") -> Result(List(#(String, json.Json)), codec.EncodeError) {\n"
-            <> "  generated.encode_native_required("
-            <> quoted
-            <> ", "
-            <> inner_lowered.native_encoder
-            <> ", item)\n}",
-          emit_decoder(
-            prefix,
-            "" <> inner_type <> "",
-            True,
-            "  "
-              <> decoder_helper("required")
-              <> "("
-              <> quoted
-              <> ", fields, "
-              <> native_decoder_name(inner_lowered.decoder_prefix)
-              <> ")\n}",
-          ),
-        ]),
-        imports: inner_lowered.imports,
-        placeholder: inner_lowered.placeholder,
-      )
+      let bodies =
+        helper_calls(
+          "required",
+          fn(suffix) { [quoted, inner.prefix <> suffix, "item"] },
+          fn(suffix) { [quoted, "fields", inner.prefix <> suffix] },
+        )
+      let signature = members_of(inner_type)
+      lower_with(prefix, [inner], signature, bodies, [], inner.placeholder)
     },
   )
 }
@@ -722,61 +486,17 @@ pub fn optional(
     gleam_type: optional_type,
     names: [name],
     lower: fn(prefix) {
-      let inner_lowered = lower_inner(prefix <> "_value")
+      let inner = lower_inner(prefix <> "_value")
       let quoted = schema_materialize.escape_string_literal(name)
-      LoweredProperties(
-        encoder: prefix <> "_encode",
-        decoder: prefix <> "_decode",
-        native_encoder: prefix <> "_native_encode",
-        decoder_prefix: prefix,
-        native_supported: inner_lowered.native_supported,
-        declarations: list.append(inner_lowered.declarations, [
-          "fn "
-            <> prefix
-            <> "_encode(item: "
-            <> optional_type
-            <> ") -> Result(List(#(String, value.Value)), codec.EncodeError) {\n"
-            <> "  generated.encode_optional("
-            <> quoted
-            <> ", "
-            <> inner_lowered.encoder
-            <> ", item)\n}",
-          "fn "
-            <> prefix
-            <> "_decode(fields: List(#(String, value.Value))) -> Result("
-            <> optional_type
-            <> ", codec.DecodeError) {\n"
-            <> "  generated.decode_optional("
-            <> quoted
-            <> ", fields, "
-            <> inner_lowered.decoder
-            <> ")\n}",
-          "fn "
-            <> prefix
-            <> "_native_encode(item: "
-            <> optional_type
-            <> ") -> Result(List(#(String, json.Json)), codec.EncodeError) {\n"
-            <> "  generated.encode_native_optional("
-            <> quoted
-            <> ", "
-            <> inner_lowered.native_encoder
-            <> ", item)\n}",
-          emit_decoder(
-            prefix,
-            "" <> optional_type <> "",
-            True,
-            "  "
-              <> decoder_helper("optional")
-              <> "("
-              <> quoted
-              <> ", fields, "
-              <> native_decoder_name(inner_lowered.decoder_prefix)
-              <> ")\n}",
-          ),
-        ]),
-        imports: ["gleam/option", ..inner_lowered.imports],
-        placeholder: "option.None",
-      )
+      let bodies =
+        helper_calls(
+          "optional",
+          fn(suffix) { [quoted, inner.prefix <> suffix, "item"] },
+          fn(suffix) { [quoted, "fields", inner.prefix <> suffix] },
+        )
+      let imports = ["gleam/option"]
+      let signature = members_of(optional_type)
+      lower_with(prefix, [inner], signature, bodies, imports, "option.None")
     },
   )
 }
@@ -789,7 +509,7 @@ pub fn combine(
 ) -> Properties(r, #(a, b)) {
   let Properties(build_left, left_type, left_names, lower_left) = left
   let Properties(build_right, right_type, right_names, lower_right) = right
-  let pair_type = "#(" <> left_type <> ", " <> right_type <> ")"
+  let pair_type = tuple_text(left_type, right_type)
   Properties(
     build: fn(get: fn(r) -> #(a, b), next) {
       build_left(fn(record) { get(record).0 }, fn(first) {
@@ -801,69 +521,19 @@ pub fn combine(
     gleam_type: pair_type,
     names: list.append(left_names, right_names),
     lower: fn(prefix) {
-      let left_lowered = lower_left(prefix <> "_left")
-      let right_lowered = lower_right(prefix <> "_right")
-      LoweredProperties(
-        encoder: prefix <> "_encode",
-        decoder: prefix <> "_decode",
-        native_encoder: prefix <> "_native_encode",
-        decoder_prefix: prefix,
-        native_supported: left_lowered.native_supported
-          && right_lowered.native_supported,
-        declarations: list.flatten([
-          left_lowered.declarations,
-          right_lowered.declarations,
-          [
-            "fn "
-              <> prefix
-              <> "_encode(item: "
-              <> pair_type
-              <> ") -> Result(List(#(String, value.Value)), codec.EncodeError) {\n"
-              <> "  generated.encode_fields_pair("
-              <> left_lowered.encoder
-              <> ", "
-              <> right_lowered.encoder
-              <> ", item)\n}",
-            "fn "
-              <> prefix
-              <> "_decode(fields: List(#(String, value.Value))) -> Result("
-              <> pair_type
-              <> ", codec.DecodeError) {\n  generated.decode_fields_pair("
-              <> left_lowered.decoder
-              <> ", "
-              <> right_lowered.decoder
-              <> ", fields)\n}",
-            "fn "
-              <> prefix
-              <> "_native_encode(item: "
-              <> pair_type
-              <> ") -> Result(List(#(String, json.Json)), codec.EncodeError) {\n"
-              <> "  generated.encode_native_fields_pair("
-              <> left_lowered.native_encoder
-              <> ", "
-              <> right_lowered.native_encoder
-              <> ", item)\n}",
-            emit_decoder(
-              prefix,
-              "" <> pair_type <> "",
-              True,
-              "  "
-                <> decoder_helper("fields_pair")
-                <> "("
-                <> native_decoder_name(left_lowered.decoder_prefix)
-                <> ", "
-                <> native_decoder_name(right_lowered.decoder_prefix)
-                <> ", fields)\n}",
-            ),
-          ],
-        ]),
-        imports: list.append(left_lowered.imports, right_lowered.imports),
-        placeholder: "#("
-          <> left_lowered.placeholder
-          <> ", "
-          <> right_lowered.placeholder
-          <> ")",
-      )
+      let left = lower_left(prefix <> "_left")
+      let right = lower_right(prefix <> "_right")
+      let bodies =
+        helper_calls(
+          "fields_pair",
+          fn(suffix) { [left.prefix <> suffix, right.prefix <> suffix, "item"] },
+          fn(suffix) {
+            [left.prefix <> suffix, right.prefix <> suffix, "fields"]
+          },
+        )
+      let placeholder = tuple_text(left.placeholder, right.placeholder)
+      let signature = members_of(pair_type)
+      lower_with(prefix, [left, right], signature, bodies, [], placeholder)
     },
   )
 }
@@ -876,60 +546,20 @@ pub fn object(properties: Properties(a, a)) -> Definition(a) {
   let runtime_codec =
     codec.deferred(fn() { build(fn(item) { item }, codec.success) })
   Definition(runtime_codec, object_type, fn(prefix) {
-    let lowered = lower_properties(prefix <> "_properties")
+    let inner = lower_properties(prefix <> "_properties")
     let names_name = prefix <> "_property_names"
-    Lowered(
-      encoder: prefix <> "_encode",
-      decoder: prefix <> "_decode",
-      native_encoder: prefix <> "_native_encode",
-      decoder_prefix: prefix,
-      native_supported: lowered.native_supported,
-      declarations: [
-        "const " <> names_name <> ": List(String) = " <> emit_string_list(names),
-        ..list.append(lowered.declarations, [
-          "fn "
-            <> prefix
-            <> "_encode(item: "
-            <> object_type
-            <> ") -> Result(value.Value, codec.EncodeError) {\n"
-            <> "  generated.encode_object("
-            <> lowered.encoder
-            <> ", item)\n}",
-          "fn "
-            <> prefix
-            <> "_decode(raw: value.Value) -> Result("
-            <> object_type
-            <> ", codec.DecodeError) {\n"
-            <> "  generated.decode_object("
-            <> names_name
-            <> ", "
-            <> lowered.decoder
-            <> ", raw)\n}",
-          "fn "
-            <> prefix
-            <> "_native_encode(item: "
-            <> object_type
-            <> ") -> Result(json.Json, codec.EncodeError) {\n"
-            <> "  generated.encode_native_object("
-            <> lowered.native_encoder
-            <> ", item)\n}",
-          emit_decoder(
-            prefix,
-            "" <> object_type <> "",
-            False,
-            "  "
-              <> decoder_helper("object")
-              <> "("
-              <> names_name
-              <> ", "
-              <> native_decoder_name(lowered.decoder_prefix)
-              <> ", raw)\n}",
-          ),
-        ])
-      ],
-      imports: lowered.imports,
-      placeholder: lowered.placeholder,
-    )
+    let bodies =
+      helper_calls(
+        "object",
+        fn(suffix) { [inner.prefix <> suffix, "item"] },
+        fn(suffix) { [names_name, inner.prefix <> suffix, "raw"] },
+      )
+    let signature = value_of(object_type)
+    let lowered =
+      lower_with(prefix, [inner], signature, bodies, [], inner.placeholder)
+    let property_names =
+      "const " <> names_name <> ": List(String) = " <> emit_string_list(names)
+    Lowered(..lowered, declarations: [property_names, ..lowered.declarations])
   })
 }
 
@@ -945,64 +575,39 @@ pub fn imap(
       let Mapping(from, to, from_reference, to_reference) = mapping
       Ok(
         Definition(codec.map(inner_codec, from, to), output_type, fn(prefix) {
-          let inner_lowered = lower_inner(prefix <> "_inner")
+          let inner = lower_inner(prefix <> "_inner")
           let from_expr = normalize_reference_unchecked(from_reference)
           let to_expr = normalize_reference_unchecked(to_reference)
           let modules = [
             reference_module_unchecked(from_reference),
             reference_module_unchecked(to_reference),
           ]
-          Lowered(
-            encoder: prefix <> "_encode",
-            decoder: prefix <> "_decode",
-            native_encoder: prefix <> "_native_encode",
-            decoder_prefix: prefix,
-            native_supported: inner_lowered.native_supported,
-            declarations: list.append(inner_lowered.declarations, [
-              "fn "
-                <> prefix
-                <> "_encode(item: "
-                <> output_type
-                <> ") -> Result(value.Value, codec.EncodeError) {\n"
-                <> "  generated.encode_mapped("
-                <> inner_lowered.encoder
-                <> ", "
+          let bodies =
+            Bodies(
+              encode: helper_call("encode_mapped", [
+                inner.prefix <> "_encode",
+                to_expr,
+                "item",
+              ]),
+              decode: helper_call("decode_mapped", [
+                inner.prefix <> "_decode",
+                from_expr,
+                "raw",
+              ]),
+              native_encode: "  "
+                <> inner.prefix
+                <> "_native_encode("
                 <> to_expr
-                <> ", item)\n}",
-              "fn "
-                <> prefix
-                <> "_decode(raw: value.Value) -> Result("
-                <> output_type
-                <> ", codec.DecodeError) {\n"
-                <> "  generated.decode_mapped("
-                <> inner_lowered.decoder
-                <> ", "
+                <> "(item))",
+              strict_decode: "  case "
+                <> inner.prefix
+                <> "_strict_decode(raw) {\n    Ok(item) -> Ok("
                 <> from_expr
-                <> ", raw)\n}",
-              "fn "
-                <> prefix
-                <> "_native_encode(item: "
-                <> output_type
-                <> ") -> Result(json.Json, codec.EncodeError) {\n"
-                <> "  "
-                <> inner_lowered.native_encoder
-                <> "("
-                <> to_expr
-                <> "(item))\n}",
-              emit_decoder(
-                prefix,
-                "" <> output_type <> "",
-                False,
-                "  case "
-                  <> native_decoder_name(inner_lowered.decoder_prefix)
-                  <> "(raw) {\n    Ok(item) -> Ok("
-                  <> from_expr
-                  <> "(item))\n    Error(error) -> Error(error)\n  }\n}",
-              ),
-            ]),
-            imports: list.append(inner_lowered.imports, modules),
-            placeholder: from_expr <> "(" <> inner_lowered.placeholder <> ")",
-          )
+                <> "(item))\n    Error(error) -> Error(error)\n  }",
+            )
+          let signature = value_of(output_type)
+          let placeholder = from_expr <> "(" <> inner.placeholder <> ")"
+          lower_with(prefix, [inner], signature, bodies, modules, placeholder)
         }),
       )
     }
@@ -1137,23 +742,23 @@ fn compile_supported(
             <> "(item: "
             <> type_reference.expression
             <> ") -> Result(value.Value, codec.EncodeError) {\n  "
-            <> lowered.encoder
-            <> "(item)\n}\n\n"
+            <> lowered.prefix
+            <> "_encode(item)\n}\n\n"
             <> "pub fn "
             <> decoder_name
             <> "(raw: value.Value) -> Result("
             <> type_reference.expression
             <> ", codec.DecodeError) {\n  "
-            <> lowered.decoder
-            <> "(raw)\n}\n\n"
+            <> lowered.prefix
+            <> "_decode(raw)\n}\n\n"
             <> "pub fn "
             <> json_encoder_name
             <> "(item: "
             <> type_reference.expression
             <> ") -> Result(String, codec.EncodeError) {\n"
             <> "  case "
-            <> lowered.native_encoder
-            <> "(item) {\n    Error(error) -> Error(error)\n    Ok(encoded) -> Ok(json.to_string(encoded))\n  }\n}\n\n"
+            <> lowered.prefix
+            <> "_native_encode(item) {\n    Error(error) -> Error(error)\n    Ok(encoded) -> Ok(json.to_string(encoded))\n  }\n}\n\n"
             <> "pub fn "
             <> json_decoder_name
             <> "(source: String) -> Result("
@@ -1176,8 +781,8 @@ fn compile_supported(
             <> ",\n    decode: "
             <> decoder_name
             <> ",\n    strict_decode: "
-            <> native_decoder_name(lowered.decoder_prefix)
-            <> ",\n    text_encode: "
+            <> lowered.prefix
+            <> "_strict_decode,\n    text_encode: "
             <> json_encoder_name
             <> ",\n    schema: "
             <> schema_name
@@ -1467,84 +1072,17 @@ fn is_digit(ch: String) -> Bool {
 // that the variants name every constructor of the type, so a definition
 // that misses one fails to compile where the generated module is compiled,
 // instead of returning `UnknownEnumValue` when a value reaches it.
-fn emit_enum_encoder_arms(
+fn emit_enum_arms(
   variants: List(EnumVariant(a)),
-  acc: List(String),
-) -> List(String) {
-  case variants {
-    [] -> list.reverse(acc)
-    [EnumVariant(label, _, reference), ..rest] -> {
-      let expression = normalize_reference_unchecked(reference)
-      emit_enum_encoder_arms(rest, [
-        "    "
-          <> expression
-          <> " -> Ok(value.String("
-          <> schema_materialize.escape_string_literal(label)
-          <> "))",
-        ..acc
-      ])
-    }
-  }
-}
-
-fn emit_enum_decoder_arms(
-  variants: List(EnumVariant(a)),
-  acc: List(String),
-) -> List(String) {
-  case variants {
-    [] -> list.reverse(acc)
-    [EnumVariant(label, _, reference), ..rest] -> {
-      let expression = normalize_reference_unchecked(reference)
-      emit_enum_decoder_arms(rest, [
-        "      "
-          <> schema_materialize.escape_string_literal(label)
-          <> " -> Ok("
-          <> expression
-          <> ")",
-        ..acc
-      ])
-    }
-  }
-}
-
-fn emit_native_enum_encoder_arms(
-  variants: List(EnumVariant(a)),
-  acc: List(String),
-) -> List(String) {
-  case variants {
-    [] -> list.reverse(acc)
-    [EnumVariant(label, _, reference), ..rest] -> {
-      let expression = normalize_reference_unchecked(reference)
-      emit_native_enum_encoder_arms(rest, [
-        "    "
-          <> expression
-          <> " -> Ok(json.string("
-          <> schema_materialize.escape_string_literal(label)
-          <> "))",
-        ..acc
-      ])
-    }
-  }
-}
-
-fn emit_native_enum_decoder_arms(
-  variants: List(EnumVariant(a)),
-  acc: List(String),
-) -> List(String) {
-  case variants {
-    [] -> list.reverse(acc)
-    [EnumVariant(label, _, reference), ..rest] -> {
-      let expression = normalize_reference_unchecked(reference)
-      emit_native_enum_decoder_arms(rest, [
-        "      "
-          <> schema_materialize.escape_string_literal(label)
-          <> " -> Ok("
-          <> expression
-          <> ")",
-        ..acc
-      ])
-    }
-  }
+  arm: fn(String, String) -> String,
+) -> String {
+  list.map(variants, fn(variant) {
+    arm(
+      schema_materialize.escape_string_literal(variant.label),
+      normalize_reference_unchecked(variant.reference),
+    )
+  })
+  |> string.join("\n")
 }
 
 fn reference_module_unchecked(reference: String) -> String {
