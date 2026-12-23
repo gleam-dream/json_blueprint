@@ -15,7 +15,8 @@ boundary.
 
 ## From 4.x to the next major version
 
-Not released yet. The compiler finds every change in this section.
+Not released yet. The compiler finds the changes in sections 1 and 2, not
+those in section 3.
 
 ### 1. Generated modules have no fingerprint
 
@@ -49,6 +50,17 @@ Delete the branches that name them:
 | `number.FloatProjectionError` | `InvalidFloatCandidate` |
 | `codegen.CompileError` | `DuplicateSchemaAccessor` |
 | `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
+
+### 3. Contracts load and describe some schemas differently
+
+- `null` beside a schema that already accepts `null` loads as that schema
+  alone. For `anyOf [null, {}]`, `contract.decode` with `codec.value()` succeeds
+  where it returned `ContractMismatch`.
+- In a document with several mistakes, a different one may be reported.
+- Error messages escape quotes, backslashes and control characters in names.
+- The placeholder of `contract.value_codec` is a small value the contract
+  accepts, not `null`. Functions given to `codec.map` receive it when a codec
+  describes itself.
 
 ## From 3.x to 4.0
 

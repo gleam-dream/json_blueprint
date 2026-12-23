@@ -990,8 +990,9 @@ pub fn a_nested_format_overlap_is_located_where_it_is_test() {
     ))
 }
 
-/// Mistakes are reported in document order, whatever their kind.
-pub fn the_first_mistake_in_the_document_is_reported_test() {
+/// The parts of a pair are read in order, and the first mistake found is
+/// reported, whatever its kind.
+pub fn the_first_mistake_found_is_reported_test() {
   let empty_enum = "{\"type\":\"string\",\"enum\":[]}"
   let unsupported = "{\"type\":\"file\"}"
   let pair = fn(first, second) {
@@ -1024,4 +1025,38 @@ pub fn names_are_escaped_in_document_errors_test() {
     ))
   assert contract.describe_document_error(error)
     == "$[\"properties\"][\"a\\\"]b\"]: unsupported schema form"
+}
+
+/// Alternatives are compared only after all of them have been read, so a
+/// mistake inside a later one is found before a repeated tag or an overlap.
+pub fn a_mistake_inside_an_alternative_comes_before_a_repeat_test() {
+  let reversed = "{\"type\":\"integer\",\"minimum\":3,\"maximum\":1}"
+  assert contract.load(doc(
+      "\"type\":\"object\",\"oneOf\":["
+      <> unit_variant("a")
+      <> ","
+      <> unit_variant("a")
+      <> ","
+      <> payload_variant("b", reversed)
+      <> "]",
+    ))
+    == Error(contract.InvalidDefinition(
+      [
+        Field("oneOf"),
+        Index(2),
+        Field("properties"),
+        Field("value"),
+        Field("minimum"),
+      ],
+      codec.ReversedIntegerBounds(3, 1),
+    ))
+  assert contract.load(doc(
+      "\"anyOf\":[{\"type\":\"integer\"},{\"type\":\"number\"},"
+      <> reversed
+      <> "]",
+    ))
+    == Error(contract.InvalidDefinition(
+      [Field("anyOf"), Index(2), Field("minimum")],
+      codec.ReversedIntegerBounds(3, 1),
+    ))
 }
