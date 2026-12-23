@@ -14,8 +14,16 @@ nested(Limit, Open, TooDeep) ->
             TooDeep();
         undefined ->
             erlang:put(json_blueprint_nested, 1),
-            try Open() after erlang:erase(json_blueprint_nested) end;
+            try
+                Open()
+            after
+                erlang:erase(json_blueprint_nested)
+            end;
         Depth ->
             erlang:put(json_blueprint_nested, Depth + 1),
-            try Open() after erlang:put(json_blueprint_nested, Depth) end
+            try
+                Open()
+            after
+                erlang:put(json_blueprint_nested, Depth)
+            end
     end.
