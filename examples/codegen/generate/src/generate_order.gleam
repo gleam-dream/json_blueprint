@@ -30,7 +30,7 @@ pub fn order_schema() -> contract.Contract {
 fn generate(name: String, module_path: String) {
   let assert Ok(text) = read_file("../schema/" <> name <> ".json")
   let assert Ok(loaded) = contract.parse(text, value.default_limits())
-  let assert Ok(codegen.GeneratedModule(path, content, _)) =
+  let assert Ok(codegen.GeneratedModule(path, content)) =
     schema_codegen.compile(module_path, name, contract.schema(loaded))
   let assert Ok(Nil) = write_file(output_directory() <> "/" <> path, content)
   io.println("Generated " <> path)
