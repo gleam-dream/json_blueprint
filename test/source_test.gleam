@@ -41,7 +41,8 @@ pub fn a_field_is_found_by_its_real_name_test() {
   assert field_text("{\"\\u0061rgs\":1}", "args") == Ok("1")
   assert field_text("{\"\\u0061rgs\":1}", "\\u0061rgs") == Error(Nil)
   // Only this object's own members count, and values are not names
-  assert field_text("{\"x\":{\"args\":1},\"y\":\"args\"}", "args") == Error(Nil)
+  assert field_text("{\"x\":{\"args\":1},\"y\":\"args\",\"z\":2}", "args")
+    == Error(Nil)
 }
 
 pub fn a_value_without_fields_or_items_has_none_test() {

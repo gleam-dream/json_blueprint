@@ -14,6 +14,7 @@ import examples/record
 import examples/runtime_enum
 import examples/runtime_schema
 import examples/schema_inspection
+import examples/source_text
 import examples/unions
 import gleam/io
 
@@ -31,6 +32,7 @@ pub fn main() -> Nil {
     #("child_codecs", child_codecs.demonstrate()),
     #("schema_inspection", schema_inspection.demonstrate()),
     #("format_change", format_change.demonstrate()),
+    #("source_text", source_text.demonstrate()),
   ]
   |> list_each
 }

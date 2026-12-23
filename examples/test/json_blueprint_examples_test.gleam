@@ -12,6 +12,7 @@ import examples/record
 import examples/runtime_enum
 import examples/runtime_schema
 import examples/schema_inspection
+import examples/source_text
 import examples/unions
 import gleeunit
 
@@ -65,4 +66,8 @@ pub fn child_codecs_test() {
 
 pub fn format_change_test() {
   let _ = format_change.demonstrate()
+}
+
+pub fn source_text_test() {
+  let _ = source_text.demonstrate()
 }

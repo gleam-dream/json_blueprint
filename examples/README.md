@@ -27,6 +27,7 @@ targets.
 | `runtime_enum`            | an enum whose labels arrive at run time, built inside its field  |
 | `child_codecs`            | child codecs built in their fields, and the `let` form to avoid  |
 | `format_change`           | a record that gains a field, read in both formats, readers first |
+| `source_text`             | a part of a document handed on exactly as it was written         |
 
 [`test/copy_cost_test.gleam`](test/copy_cost_test.gleam) bounds the size of a
 process copy of the `runtime_enum` and `child_codecs` codecs on Erlang. The

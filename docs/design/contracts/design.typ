@@ -158,6 +158,20 @@
         [#adr(15) records JavaScript native hybrid admission. #adr(14) records byte-only native admission and supersedes the independent limits in #adr(3). #adr(19) records the default depth bound. Source: #lnk("../../../src/json/blueprint/value.gleam")[value parser]. #lnk("../../../test/bounded_parsing_test.gleam")[admission tests] and #lnk("../../../test/value_parse_test.gleam")[grammar cases] cover the boundary. Benchmark observations are not hard heap quotas.],
       )
     ]
+    #subsection(title: "Source text of a part")[
+      #points(
+        [source.parse checks a document as value.parse does, with the same limits and errors, and returns the #term("term-source-text") of its root. field returns the source text of an object member, found by its decoded name; items returns those of an array's items. text returns the characters as written, without the whitespace around the part: number forms, escapes, inner whitespace and member order are kept on both targets. #adr(28)],
+        [The returned text is valid JSON, and codecs and value.parse read it as a new document. text copies on Erlang, so a kept text does not retain the document; a held Source may.],
+      )
+      #behavior(title: "A part is handed on as it was written", level: "boundary", area: "Source text")[
+        #given[A document has a member with the value `{"b": 20.0, "a":1e2}`.]
+        #when[The application takes the text of that member.]
+        #then[The text is `{"b": 20.0, "a":1e2}`.]
+      ]
+      #points(
+        [Sources: #lnk("../../../src/json/blueprint/source.gleam")[source text] and #lnk("../../../test/source_test.gleam")[generated documents and edge cases].],
+      )
+    ]
     #subsection(title: "Rendering and standard JSON bridges")[
       #points(
         [to_string emits compact JSON, escapes strings, and preserves ordered members. It does not normalize object order or reject duplicate members supplied through raw Object construction. Rendering has no independent byte bound.],

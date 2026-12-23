@@ -54,6 +54,8 @@ authorization, protocol policy, and effects in custom callbacks.
 - `value.parse` admits bounded text, preserves exact JSON numbers, and rejects
   repeated object keys. `Value` can also bridge to `gleam/json` and
   `gleam/dynamic/decode`.
+- `source.parse` checks a document the same way and returns parts of it exactly as
+  they were written, such as the arguments of a tool call.
 - Runtime `Contract`s load schemas, validate `Value`s, and decode validated
   values only with a codec whose schema matches.
 - Opaque schemas can be rendered as JSON or inspected with `codec.view` for
