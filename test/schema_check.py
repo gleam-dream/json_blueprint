@@ -96,16 +96,6 @@ def main():
 
     cases = []
     for line in result.stdout.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        if (
-            line.startswith("warning:")
-            or line.startswith("Gleam magic")
-            or line.startswith("Compiled in")
-            or line.startswith("Running")
-        ):
-            continue
         if line.startswith("{"):
             cases.append(json.loads(line))
 
