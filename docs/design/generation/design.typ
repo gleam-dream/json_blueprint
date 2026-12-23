@@ -26,7 +26,7 @@
       (id: "output", label: "Generated module", kind: "value-object", tint: "violet"),
       (id: "runtime", label: "Contracts runtime", kind: "bounded-context", tint: "teal"),
     ), edges: (
-      (from: "typed", to: "runtime", relation: "dependency", label: "codec check, internal helpers"),
+      (from: "typed", to: "runtime", relation: "dependency", label: "codec constructors, internal helpers"),
       (from: "schema", to: "runtime", relation: "dependency", label: "schema model, codec names"),
       (from: "materializer", to: "runtime", relation: "dependency", label: "schema tree helpers"),
       (from: "typed", to: "output", relation: "dataflow", label: "returns source"),
@@ -52,7 +52,7 @@
       #points(
         [#term("term-codegen-definition") carries a Codec(a), a native type expression, and lowering instructions. Properties combines typed required/optional fields for a closed object. Mapping joins runtime functions with explicit qualified references because Gleam cannot recover source names from closures.],
         [Supported definitions are string, int, number, bool, integer ranges, pair, list, nullable, finite string enum, required/optional properties, object, imap with named_mapping, and descriptions. A definition can exist at runtime while its native generated path is unsupported; compile refuses exact-number forms lacking supported native lowering with NativeNumberUnsupported.],
-        [compile validates module path and accessor name, parses native type references, calls codec.check, lowers the definition, checks native support and import agreement, then returns a #term("term-generated-module"). The result contains the relative .gleam path and the content. #adr(27)],
+        [compile validates module path and accessor name, parses native type references, lowers the definition, checks native support and import agreement, then returns a #term("term-generated-module"). The result contains the relative .gleam path and the content. #adr(27)],
         [Generated schema helpers trust generator-checked trees. Direct caller construction through internal tree helpers bypasses ordinary schema admission and owns the resulting invariants.],
         [Qualified callback/constructor names and type/import references are validated as source forms. Compilation checks referenced function types; same-typed callbacks paired with different source references remain a caller trust boundary. Parity tests must compare interpreted and generated behavior.],
         [A generated module exports Value encode/decode, strict text encode/decode, a schema accessor, and a codec accessor. Its text decoder calls codec.decode_json on the codec accessor, so text has one parser: the shared strict parser with the default byte and depth bounds. The codec accessor registers specialized text encoding and typed decoding of that parser's native tree. Strict admission retains duplicate-key rejection, Unicode validation, exact numeric evidence and both bounds before invoking typed callbacks; codec.decode_json_with_limits selects other bounds. Generated modules do not import gleam/dynamic, so an output type from that module is named by a mapping reference into it. #adr(16), #adr(20)],

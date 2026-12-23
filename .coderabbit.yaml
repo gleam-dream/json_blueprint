@@ -177,8 +177,9 @@ reviews:
         - Flag a change that merges omission, null and a value; over
           `nullable`, `optional_field` yields `None`, `Some(None)` and
           `Some(Some(value))`.
-        - Flag a definition derived at run time and used without
-          `codec.check`.
+        - Flag labels or bounds known only at run time that do not go through
+          `codec.try_string_enum`, `codec.try_integer_between` or
+          `codec.try_number_between`.
         - Flag a union `match` that returns a value tagged by another union.
         - Flag a combinator that holds one of its inputs more than once (ADR
           0018), and a run-time enum built inside its field instead of once

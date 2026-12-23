@@ -1,0 +1,12 @@
+# Stop at a definition mistake
+
+<a id="adr-0029"></a>
+
+- **Decision.** A definition mistake panics in the call that makes it: `string_enum`, `integer_between`, `number_between`, `union`, `formats` and `nullable`. A record's block runs when the codec is used, so a mistake inside it panics at the first use of anything that holds the record, whatever the document. `try_string_enum`, `try_integer_between` and `try_number_between` return a `DefinitionError` for labels and bounds loaded as data. `codec.check` is removed.
+- **Problem.** A mistake panicked only when a conversion reached it. An empty list, an absent field or an earlier failure hid it, so a service could start, pass its tests and stop on a later document. `check` found such mistakes only where somebody called it.
+- **Rule.** A codec that exists is valid, except a record that was never used. No later step has to carry or test a mistake.
+- **Finding the late ones.** `codec.schema` opens every record of a codec, also past a part without a schema, so a test that asks for the schema finds a mistake in any of them. It does not look inside `codec.recursive`. A mistake in a variant that a conversion does not select stays silent until the variant or the schema is used.
+- **Alternatives.** Keep `check`: with public functions it can no longer return an error, because a wrong part cannot be built. Return a `Result` from every constructor: each literal enum in a program would need handling for a mistake that only a source change can cause. Build records with their codec, to find their mistakes at once too: [ADR-0028](0028-keep-a-records-shape-independent-of-the-document.md#adr-0028) gives the measurements against it.
+- **Consequences.** A breaking change, released only in a major version. Every codec holds one more word, whether its JSON can be `null`, so that `nullable` refuses one without opening it. In the generator, `string_enum` returns `InvalidDefinition`, and reversed bounds, a repeated property name and a doubled `nullable` panic where they are written.
+- **Amends.** [ADR-0004](0004-continuation-records-and-definition-errors.md#adr-0004), [ADR-0018](0018-hold-each-codec-input-once.md#adr-0018), [ADR-0023](0023-read-and-write-a-set-of-formats.md#adr-0023) and [ADR-0024](0024-keep-encoding-fallible.md#adr-0024), where they say that `check` returns a mistake and first use panics.
+- **Evidence.** `test/stops_at_construction_test.gleam`. Its tests were seen failing before the change.

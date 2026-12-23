@@ -170,10 +170,10 @@
   ])
 
   #section(title: "Typed codecs", lead: [This unit composes bidirectional conversion for caller-owned native types and discovers the supported schema.], body: [
-    #answers(title: "Codec boundary", responsibility: [Encode and decode native a using one retained definition and known wire shape.], interface: [Primitive codecs, collection codecs, record and union builders, mapping, custom, recursive, encode/decode, schema, check, placeholder.], interactions: [On both targets, strict text admission builds a native tree for direct built-in and generated decoding; custom callbacks convert their subtree to Value. Schema publication exposes an opaque schema for consumer admission.], invariants: [Built-in constructors preserve their declared wire shape. Unknown child schema propagates through every enclosing schema query. On Erlang, a codec's #term("term-flat-size") equals its #term("term-in-heap-size") apart from sharing inside the caller's own values, one reference per union variant held by the variant and by its tagging function or tagged value, module literals, which a copy does not copy, and a codec with a definition mistake.], failure: [Encode and decode failures return path and Reason; neither names the value. Source definition mistakes panic at first affected use; check returns DefinitionError instead. The exception is a value tagged by a tagging function or tagged value from another union or format set, which panics when encoded and which check cannot see.])
+    #answers(title: "Codec boundary", responsibility: [Encode and decode native a using one retained definition and known wire shape.], interface: [Primitive codecs, collection codecs, record and union builders, mapping, custom, recursive, encode/decode, schema, placeholder.], interactions: [On both targets, strict text admission builds a native tree for direct built-in and generated decoding; custom callbacks convert their subtree to Value. Schema publication exposes an opaque schema for consumer admission.], invariants: [Built-in constructors preserve their declared wire shape. Unknown child schema propagates through every enclosing schema query. On Erlang, a codec's #term("term-flat-size") equals its #term("term-in-heap-size") apart from sharing inside the caller's own values, one reference per union variant held by the variant and by its tagging function or tagged value, module literals, which a copy does not copy, and a codec with a definition mistake.], failure: [Encode and decode failures return path and Reason; neither names the value. Source definition mistakes panic at first affected use; check returns DefinitionError instead. The exception is a value tagged by a tagging function or tagged value from another union or format set, which panics when encoded and which check cannot see.])
     #points(
       [Each input a combinator receives (child codecs, a record's block and getters, enum variants, bounds, caller callbacks) is referenced once by the codec's stored terms, through one stored closure per combinator that builds the codec's operations each time they are needed; a union variant also keeps its tag and its identity. Operations are rebuilt per use and per element: a list of records rebuilds each record's field operations for every element, while input-free leaves return constant operations. Union-heavy conversion therefore allocates more short-lived memory than records of prebuilt closures did, in exchange for a copy that holds every input once. #adr(18)],
-      [Derived data that grows with the inputs, such as an enum's label list, may replace them but is never kept beside them; it is derived inside the operation that needs it, so a codec keeps no cache. Fixed-size derived data, such as integer bounds, digit counts and a definition mistake, is computed once when a combinator is built and shares no subterm with an input. Copy-size tests check every public function of the package that returns a codec, and a completeness check fails when one has none. The #lnk("../../../test/codec_probe.gleam")[codec probe] pins results, errors, paths, schemas and the order and number of caller callbacks; its expected lines change only with a named design change.],
+      [Derived data that grows with the inputs, such as an enum's label list, may replace them but is never kept beside them; it is derived inside the operation that needs it, so a codec keeps no cache. Fixed-size derived data, such as integer bounds, digit counts and whether a codec accepts null, is computed once when a combinator is built and shares no subterm with an input. Copy-size tests check every public function of the package that returns a codec, and a completeness check fails when one has none. The #lnk("../../../test/codec_probe.gleam")[codec probe] pins results, errors, paths, schemas and the order and number of caller callbacks; its expected lines change only with a named design change.],
     )
     #subsection(title: "Constructor acceptance")[
       #md-table(3, (
@@ -196,8 +196,19 @@
         [Generated codecs may register a specialized text encoder and native-tree decoder through the internal registration seam, which carries the generated-helper compatibility contract. Ordinary codec operations dispatch to those functions; composing a new ordinary container or mapping retains Value encoding semantics rather than propagating the text shortcut. The generation context owns emitted source. #adr(16)],
         [A codec's accepted native domain can be narrower than its schema. Native Int digit limits and Float overflow are projections, not mathematical schema constraints. try_map may impose application checks that its preserved schema cannot express.],
         [For caller-authored mappings, a successful encode/decode roundtrip is a caller law. The type system proves neither inverse mappings nor equality to a schema language.],
-        [DefinitionError distinguishes duplicate names/tags, empty union/enum, duplicate enum native values, reversed bounds, unsafe JavaScript integer bounds, a nullable around a codec whose JSON can be null, an empty or overlapping format set, and a check that reports at a name no field has. Diagnostics name definition data rather than untrusted input.],
+        [DefinitionError distinguishes duplicate names/tags, empty union/enum, duplicate enum native values, reversed bounds, unsafe JavaScript integer bounds, a nullable around a codec whose JSON can be null, an empty or overlapping format set, and a check that reports at a name no field has. Diagnostics name definition data rather than untrusted input. #adr(29)],
       )
+      #behavior(title: "A definition mistake stops where it is made", level: "boundary", area: "Constructor acceptance")[
+        #given[A wrong enum, bound, union, format set or nullable, written in the source.]
+        #when[The application calls the constructor.]
+        #then[The call panics with a message that names the mistake, before any value or document is seen.]
+        #then[The try functions for enums and bounds return the DefinitionError instead, for labels and bounds loaded as data.]
+      ]
+      #behavior(title: "A mistake inside a record stops at its first use", level: "boundary", area: "Constructor acceptance")[
+        #given[A record whose block repeats a field name, checks at no field, or holds a wrong constructor.]
+        #when[The application converts through the record, or through a codec that opens it, or asks for the schema.]
+        #then[The program panics whatever the document holds. A union opens only the selected variant's record, and schema opens every record outside recursive.]
+      ]
       #behavior(title: "Encoding fails with a typed error", level: "boundary", area: "Constructor acceptance")[
         #given[A codec without a definition mistake and a native value it cannot write.]
         #when[The application encodes the value through encode, encode_json or to_json.]
@@ -212,8 +223,8 @@
       ]
       #behavior(title: "A nullable cannot wrap a codec whose JSON can be null", level: "boundary", area: "Constructor acceptance")[
         #given[nullable wraps another nullable, value, a format set with a nullable format, or a custom codec whose schema admits null.]
-        #when[The application checks or first uses the codec.]
-        #then[check returns NestedNullable, and first use panics with that mistake, because Some(None) and None would both be null.]
+        #when[The application calls nullable.]
+        #then[The call panics with NestedNullable, because Some(None) and None would both be null.]
         #then[A custom codec without a schema cannot be decided where it is defined; encoding Some whose inner JSON is null returns NullInsideNullable.]
       ]
       #points(
@@ -273,13 +284,13 @@
         #given[A union's match returns a value tagged by a tagging function or tagged value from another codec.union block, such as one captured from an enclosing union.]
         #when[The application encodes that value through the union.]
         #then[Encoding panics with a message that names the union's tags and says to use only what its own variant and unit_variant pass on.]
-        #then[check reports nothing for this union, because the mistake is in which value match returns.]
+        #then[Neither the call to union nor schema finds this mistake, because it is in which value match returns.]
       ]
       #behavior(title: "A payload is encoded after match returns", level: "boundary", area: "Tagged unions")[
         #given[A tagging function is called in match, or anywhere else in the union block.]
         #when[The application encodes a value through the union.]
         #then[The payload's encode callbacks run when the union encodes the value match returned, and only for it; a panic in them happens outside match.]
-        #then[A tagged value made once in the union block encodes its payload on every encode, so a definition mistake in that payload panics there and check reports it.]
+        #then[A tagged value made once in the union block encodes its payload on every encode, so a mistake in a record in that payload panics there, and schema finds it.]
       ]
       #points(
         [The author owns the union mapping laws: match selects the variant for each native case. Tests exercise N-ary variants and unit shape in #lnk("../../../test/api_control_test.gleam")[public API cases].],
@@ -301,7 +312,7 @@
       #behavior(title: "Overlapping formats are a definition mistake", level: "boundary", area: "Format sets")[
         #given[Two formats of one set can match the same document, such as a record beside the same record with one more optional field.]
         #when[The application checks, describes, encodes or decodes through the set.]
-        #then[check returns OverlappingFormats with both positions, and every other use panics with the same mistake.]
+        #then[The call to formats panics with OverlappingFormats and both positions.]
       ]
       #points(
         [The author owns the format mapping: format_of gives each native case its format. Tests cover the rollout, round trips, schema, contract validation, overlap, a format without a schema and foreign tags in #lnk("../../../test/formats_test.gleam")[format set cases].],

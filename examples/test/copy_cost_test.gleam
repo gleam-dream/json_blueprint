@@ -49,8 +49,9 @@ pub fn a_codec_parameter_used_by_a_later_field_is_copied_once_test() {
 
 pub fn a_prebuilt_runtime_enum_is_copied_once_test() {
   let offered = ["doc-1", "doc-2", "doc-3", "doc-4", "doc-5"]
-  use in_field <- copy_size(runtime_enum.citation_codec(offered))
-  use prebuilt <- copy_size(prebuilt_citation_codec(offered))
+  let assert Ok(citation) = runtime_enum.citation_codec(offered)
+  use prebuilt <- copy_size(citation)
+  use in_field <- copy_size(in_field_citation_codec(offered))
   use sources <- copy_size(
     codec.string_enum(list.map(offered, fn(id) { #(id, id) })),
   )
@@ -59,22 +60,23 @@ pub fn a_prebuilt_runtime_enum_is_copied_once_test() {
   { prebuilt < in_field + sources } |> should.be_true
 }
 
-// snips-start: prebuilt-enum
-/// The enum codec built once before the chain: from 2.2.0 it is copied once
-/// and not rebuilt per conversion. On 2.1.x every later continuation
-/// captured the whole codec, so avoid this form there.
-fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
-  let sources = codec.string_enum(list.map(offered, fn(id) { #(id, id) }))
+// snips-start: in-field-enum
+/// The enum codec built inside the field that uses it. On 2.1.x this kept the
+/// copies small. From 2.2.0 it only rebuilds the enum, and checks its labels
+/// again, on every use, so avoid this form there.
+fn in_field_citation_codec(offered: List(String)) -> Codec(Citation) {
+  // Small data: one label pair per offered id, converted once.
+  let labels = list.map(offered, fn(id) { #(id, id) })
   use <- codec.record
-  use claim <- codec.field("claim", codec.string(), get: fn(c: Citation) {
-    c.claim
-  })
-  use source_ids <- codec.field("source_ids", codec.list(sources), get: fn(c) {
-    c.source_ids
-  })
+  use claim <- codec.field("claim", codec.string(), get: fn(c) { c.claim })
+  use source_ids <- codec.field(
+    "source_ids",
+    codec.list(codec.string_enum(labels)),
+    get: fn(c) { c.source_ids },
+  )
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
   codec.build(fn(row) {
     Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
   })
 }
-// snips-end: prebuilt-enum
+// snips-end: in-field-enum

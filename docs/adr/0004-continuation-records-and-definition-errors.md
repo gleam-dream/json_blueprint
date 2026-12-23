@@ -2,7 +2,7 @@
 
 <a id="adr-0004"></a>
 
-- **Status.** Superseded in part by [ADR-0028](0028-keep-a-records-shape-independent-of-the-document.md#adr-0028): a field hands over a reader, not a decoded value, and `verify` checks across fields.
+- **Status.** Superseded in part by [ADR-0028](0028-keep-a-records-shape-independent-of-the-document.md#adr-0028): a field hands over a reader, not a decoded value, and `verify` checks across fields. Superseded in part by [ADR-0029](0029-stop-at-a-definition-mistake.md#adr-0029): a mistake stops where it is made, and `check` is removed.
 - **Decision.** The ordinary record path uses `field`, `optional_field`, and `success` continuations with getters last under `get:`. Source definition mistakes panic at the first affected use; `check` returns typed `DefinitionError` for runtime definitions.
 - **Rationale.** Arity-specific builders and nested product tuples burden larger caller records. Continuations retain named decoded bindings and permit a later field's check to depend on earlier values. Getter argument order lets the continuation establish the record type before record access is checked.
 - **Alternatives.** Arity families stop at a selected width. Product-tuple assembly exposes grouping in both directions. Pipe builders bind same-typed fields by constructor position and cannot express the same dependent field checks. Deferred typed value errors could make a source mistake appear retryable; constructor `Result` encouraged assertions with generic failures.

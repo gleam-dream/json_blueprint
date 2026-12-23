@@ -24,7 +24,7 @@ targets.
 | `larger_inputs`           | raising parser limits                                            |
 | `runtime_schema`          | loading and validating against a schema that arrives at runtime  |
 | `schema_inspection`       | reading a schema with `codec.view` and mapping its enum labels   |
-| `runtime_enum`            | an enum whose labels arrive at run time, built inside its field  |
+| `runtime_enum`            | an enum whose labels arrive at run time, or why they are refused |
 | `child_codecs`            | child codecs built in their fields, and the `let` form to avoid  |
 | `format_change`           | a record that gains a field, read in both formats, readers first |
 

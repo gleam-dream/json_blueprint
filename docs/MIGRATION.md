@@ -15,8 +15,9 @@ boundary.
 
 ## From 4.x to the next major version
 
-Not released yet. The compiler finds the changes in sections 1 to 3, except
-for a type that contains itself. It does not find those in sections 4 and 5.
+Not released yet. The compiler finds the changes in sections 1 to 4, except
+for a type that contains itself and labels or bounds loaded as data. It does
+not find those in sections 5 and 6.
 
 Every version range that ends in `< 5.0.0` must be widened to accept the
 release. Libraries that depend on this package come first and applications
@@ -165,7 +166,46 @@ generated from a typed `Definition` keep compiling.
 `DefinitionError` loses `NotARecord`, which can no longer be written, and gains
 `CheckAtNoField`.
 
-### 2. Generated modules have no fingerprint
+### 2. A wrong definition stops where it is made
+
+An enum with a repeated label or value, or with no labels, reversed bounds or,
+on JavaScript, unsafe integer bounds, a union without variants or with a repeated tag, a wrong format set, and a
+`nullable` around a codec that can be `null` now panic in the call that makes
+them. In 4.x they panicked at the first use that reached them, so a mistake
+could stay hidden behind an empty list or an absent field.
+
+`codec.check` is removed.
+
+- **For labels or bounds loaded as data**, use the function that returns the
+  mistake:
+
+  ```gleam
+  // 4.x
+  codec.string_enum(labels) |> codec.check
+
+  // next
+  codec.try_string_enum(labels)
+  ```
+
+  `try_integer_between` and `try_number_between` do the same for bounds. Look
+  at every `string_enum` and bound whose arguments are not written in the
+  source. The compiler does not find them, and a mistake in them now stops the
+  program where the codec is made.
+- **To find a mistake in the source**, ask for the schema in a test:
+  `codec.schema(user_codec())`. A record's block runs only when the codec is
+  used, so a repeated field name, or a wrong enum inside the block, stops the
+  program at the first use of the record, whatever the document. `schema`
+  reads the whole codec, also past a part without a schema, but not inside
+  `codec.recursive`.
+
+A `codec.custom` that writes `null` and has no schema still fails when it
+encodes inside a `nullable`.
+
+In the generator, `codegen.string_enum` returns `InvalidDefinition` itself.
+Reversed bounds, a repeated property name and a doubled `nullable` panic where
+they are written, where `codegen.compile` returned `InvalidDefinition` before.
+
+### 3. Generated modules have no fingerprint
 
 `codegen.GeneratedModule` holds `path` and `content` only, and a regenerated
 module no longer has the `generated_fingerprint` constant. Modules that 4.x
@@ -198,7 +238,7 @@ sh check-generated.sh generate_codecs src/extractor/generated/document_job_codec
 It also finds an edit to the committed file, which the fingerprint missed. If the application used `gleam_crypto` only through this package, add it
 to its own `gleam.toml`.
 
-### 3. Errors that were never returned are removed
+### 4. Errors that were never returned are removed
 
 Delete the branches that name them:
 
@@ -210,7 +250,7 @@ Delete the branches that name them:
 | `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
 | `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
 
-### 4. Contracts load and describe some schemas differently
+### 5. Contracts load and describe some schemas differently
 
 - `null` beside a schema that already accepts `null` loads as that schema
   alone. For `anyOf [null, {}]`, `contract.decode` with `codec.value()` succeeds
@@ -221,10 +261,10 @@ Delete the branches that name them:
   accepts, not `null`. Functions given to `codec.map` receive it when a codec
   describes itself.
 
-### 5. Format sets are checked in full
+### 6. Format sets are checked in full
 
-`codec.formats` now refuses two sets it used to accept in part. Both fail
-`codec.check` and panic on first use:
+`codec.formats` now refuses two sets it used to accept in part. Both panic in
+the call to `codec.formats`:
 
 - A set in which one format has its own definition mistake. Before, `check`
   failed but documents in the other formats were still read and written.
