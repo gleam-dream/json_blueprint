@@ -1584,8 +1584,12 @@ fn cells(values: List(Dynamic)) -> Cells
 @external(javascript, "../../json_blueprint_ffi.mjs", "cell")
 fn cell(position: Int, values: Cells) -> a
 
-/// The fields of a record of type `r`, ended by `build`. `record` makes a
-/// codec of it.
+/// Fields that no `record` has closed into an object yet: what `field` and
+/// `build` return. It is not a codec.
+///
+/// When the compiler expects a `Codec` and finds a `Record`, the block lacks
+/// its first line, `use <- codec.record`. A function that adds fields to
+/// somebody else's record returns a `Record` on purpose.
 pub opaque type Record(r) {
   // The record's identity and the position of the next field come from the
   // front, so a field can make its reader before the rest of the block runs.
@@ -1625,8 +1629,8 @@ type MemberOps(r) {
   )
 }
 
-/// The codec of a record, a closed JSON object. Open the block with it, and
-/// end the block with `build`:
+/// The codec of one JSON object with a fixed set of fields. An object with
+/// any other field is refused.
 ///
 /// ```gleam
 /// pub fn user_codec() -> Codec(User) {
@@ -1636,6 +1640,17 @@ type MemberOps(r) {
 ///   codec.build(fn(row) { User(name: name(row), age: age(row)) })
 /// }
 /// ```
+///
+/// Write `use <- codec.record` once for each object, as the first line of its
+/// block, and end the block with `build`. An object inside another has a block
+/// and a first line of its own. A function that only adds fields to somebody
+/// else's record does not write it, and returns a `Record`.
+///
+/// Without the line the block is a `Record` and not a `Codec`, and the program
+/// does not compile: "Expected type: Codec(User). Found type:
+/// codec.Record(User)". The compiler points at the first field when the
+/// function has a return type, and otherwise at the place that needs the
+/// codec.
 ///
 /// Each field hands over a reader, not a value, so a document can never
 /// change the record's fields, bounds or labels: the schema is the shape
