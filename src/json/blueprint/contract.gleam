@@ -54,7 +54,6 @@
 //// ```
 
 import gleam/dict.{type Dict}
-import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/order
@@ -859,14 +858,7 @@ pub fn load(document: Value) -> Result(Contract, DocumentError) {
     value.String(found) if found == draft_2020_12 -> {
       let schema_members = without_member(members, "$schema")
       use parsed <- result.try(parse_schema(value.Object(schema_members), []))
-      case codec.validate_tree(parsed.schema) {
-        Ok(Nil) -> Ok(Contract(plan(normalize(parsed.schema))))
-        Error(error) ->
-          Error(InvalidDefinition(
-            invariant_path(error, parsed.invariants),
-            error,
-          ))
-      }
+      Ok(Contract(plan(normalize(parsed))))
     }
     value.String(found) -> Error(UnsupportedDialect([Field("$schema")], found))
     _ -> Error(MalformedDocument([Field("$schema")], ExpectedText))
@@ -881,14 +873,14 @@ pub fn describe_document_error(error: DocumentError) -> String {
     UnsupportedDocument(path, reason) -> #(path, describe_unsupported(reason))
     UnsupportedDialect(path, dialect) -> #(
       path,
-      "unsupported dialect " <> quote(dialect),
+      "unsupported dialect " <> codec.quote(dialect),
     )
     InvalidDefinition(path, error) -> #(
       path,
       codec.describe_definition_error(error),
     )
   }
-  path_text(path) <> ": " <> text
+  codec.path_text(path) <> ": " <> text
 }
 
 /// Render a load error: a parse error or a document error.
@@ -907,11 +899,12 @@ fn describe_malformed(reason: MalformedReason) -> String {
     ExpectedNumber -> "expected a number"
     ExpectedBoolean -> "expected a boolean"
     ExpectedArray -> "expected an array"
-    MissingKeyword(name) -> "missing keyword " <> quote(name)
-    DuplicateKey(name) -> "duplicate key " <> quote(name)
-    DuplicateRequiredName(name) -> "required name " <> quote(name) <> " repeats"
+    MissingKeyword(name) -> "missing keyword " <> codec.quote(name)
+    DuplicateKey(name) -> "duplicate key " <> codec.quote(name)
+    DuplicateRequiredName(name) ->
+      "required name " <> codec.quote(name) <> " repeats"
     UndeclaredRequiredName(name) ->
-      "required name " <> quote(name) <> " is not a property"
+      "required name " <> codec.quote(name) <> " is not a property"
     InvalidNullableAlternatives -> "invalid nullable alternatives"
     InvalidTaggedAlternatives -> "invalid tagged alternatives"
     InvalidTupleShape -> "invalid tuple shape"
@@ -924,7 +917,7 @@ fn describe_malformed(reason: MalformedReason) -> String {
 
 fn describe_unsupported(reason: UnsupportedReason) -> String {
   case reason {
-    UnsupportedKeyword(name) -> "unsupported keyword " <> quote(name)
+    UnsupportedKeyword(name) -> "unsupported keyword " <> codec.quote(name)
     NestedDialect -> "nested $schema"
     UnsupportedSchemaForm -> "unsupported schema form"
     OpenObject -> "open object"
@@ -935,31 +928,8 @@ fn describe_unsupported(reason: UnsupportedReason) -> String {
   }
 }
 
-fn quote(text: String) -> String {
-  "\"" <> text <> "\""
-}
-
-fn path_text(path: List(PathSegment)) -> String {
-  list.fold(path, "$", fn(text, segment) {
-    case segment {
-      Field(name) -> text <> "[" <> quote(name) <> "]"
-      Index(index) -> text <> "[" <> int.to_string(index) <> "]"
-    }
-  })
-}
-
-type ParsedSchema {
-  ParsedSchema(schema: Tree, invariants: List(InvariantLocation))
-}
-
-/// Where a definition mistake sits in the document being loaded.
-/// `path` is reversed, innermost segment first.
-type InvariantLocation {
-  InvariantLocation(error: DefinitionError, path: List(PathSegment))
-}
-
 /// Loading keeps each path reversed, innermost segment first, so entering a
-/// level is one list cell. `malformed`, `unsupported` and `invariant_path`
+/// level is one list cell. `malformed`, `unsupported` and `contradiction`
 /// reverse it when an error is reported.
 fn at(path: List(PathSegment), segment: PathSegment) -> List(PathSegment) {
   [segment, ..path]
@@ -979,13 +949,21 @@ fn unsupported(
   UnsupportedDocument(list.reverse(path), reason)
 }
 
+/// A definition mistake, reported where it is read.
+fn contradiction(
+  path: List(PathSegment),
+  error: DefinitionError,
+) -> DocumentError {
+  InvalidDefinition(list.reverse(path), error)
+}
+
 fn parse_schema(
   document: Value,
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   case document {
     // The boolean schema `true` accepts every value, like `{}`.
-    value.Bool(True) -> Ok(ParsedSchema(tree.AnySchema, []))
+    value.Bool(True) -> Ok(tree.AnySchema)
     value.Bool(False) -> Error(unsupported(path, UnsupportedSchemaForm))
     _ -> parse_schema_object(document, path)
   }
@@ -994,18 +972,14 @@ fn parse_schema(
 fn parse_schema_object(
   document: Value,
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use members <- result.try(schema_members(document, path))
   let description = list.key_find(members, "description")
   let schema_members = without_member(members, "description")
   use parsed <- result.try(parse_schema_members(schema_members, path))
   case description {
     Error(Nil) -> Ok(parsed)
-    Ok(value.String(text)) ->
-      Ok(ParsedSchema(
-        tree.DescribedSchema(text, parsed.schema),
-        parsed.invariants,
-      ))
+    Ok(value.String(text)) -> Ok(tree.DescribedSchema(text, parsed))
     Ok(_) -> Error(malformed(at(path, Field("description")), ExpectedText))
   }
 }
@@ -1013,10 +987,10 @@ fn parse_schema_object(
 fn parse_schema_members(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   case members {
     // `{}`, or only annotations: any value.
-    [] -> Ok(ParsedSchema(tree.AnySchema, []))
+    [] -> Ok(tree.AnySchema)
     _ -> parse_constrained(members, path)
   }
 }
@@ -1024,7 +998,7 @@ fn parse_schema_members(
 fn parse_constrained(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use Nil <- result.try(only_members(
     members,
     [
@@ -1061,27 +1035,22 @@ fn parse_constrained(
 fn parse_string_schema(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   case list.key_find(members, "enum") {
     Error(Nil) -> parse_primitive(members, path, tree.StringSchema)
     Ok(raw) -> {
       use Nil <- result.try(only_members(members, ["type", "enum"], path))
       let enum_path = at(path, Field("enum"))
       use labels <- result.try(enum_labels(raw, enum_path))
-      let invariants = case labels {
-        [] -> [InvariantLocation(codec.EmptyEnum, enum_path)]
-        _ ->
-          case repeated_at(labels, set.new(), 0) {
-            None -> []
-            Some(#(label, index)) -> [
-              InvariantLocation(
-                codec.DuplicateEnumLabel(label),
-                at(enum_path, Index(index)),
-              ),
-            ]
-          }
+      case labels, repeated_at(labels, set.new(), 0) {
+        [], _ -> Error(contradiction(enum_path, codec.EmptyEnum))
+        _, Some(#(label, index)) ->
+          Error(contradiction(
+            at(enum_path, Index(index)),
+            codec.DuplicateEnumLabel(label),
+          ))
+        _, None -> Ok(tree.StringEnumSchema(labels))
       }
-      Ok(ParsedSchema(tree.StringEnumSchema(labels), invariants))
     }
   }
 }
@@ -1142,22 +1111,22 @@ fn parse_primitive(
   members: List(#(String, Value)),
   path: List(PathSegment),
   schema: Tree,
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use Nil <- result.try(only_members(members, ["type"], path))
-  Ok(ParsedSchema(schema, []))
+  Ok(schema)
 }
 
 fn parse_integer(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use Nil <- result.try(only_members(
     members,
     ["type", "minimum", "maximum"],
     path,
   ))
   case list.key_find(members, "minimum"), list.key_find(members, "maximum") {
-    Error(Nil), Error(Nil) -> Ok(ParsedSchema(tree.IntSchema, []))
+    Error(Nil), Error(Nil) -> Ok(tree.IntSchema)
     Ok(minimum), Ok(maximum) -> {
       let minimum_path = at(path, Field("minimum"))
       use minimum <- result.try(expect_integer_bound(minimum, minimum_path))
@@ -1165,16 +1134,14 @@ fn parse_integer(
         maximum,
         at(path, Field("maximum")),
       ))
-      let invariants = case minimum > maximum {
-        True -> [
-          InvariantLocation(
-            codec.ReversedIntegerBounds(minimum, maximum),
+      case minimum > maximum {
+        True ->
+          Error(contradiction(
             minimum_path,
-          ),
-        ]
-        False -> []
+            codec.ReversedIntegerBounds(minimum, maximum),
+          ))
+        False -> Ok(tree.IntegerRangeSchema(minimum, maximum))
       }
-      Ok(ParsedSchema(tree.IntegerRangeSchema(minimum, maximum), invariants))
     }
     Ok(bound), Error(Nil) -> unsupported_bound(bound, "minimum", path)
     Error(Nil), Ok(bound) -> unsupported_bound(bound, "maximum", path)
@@ -1184,14 +1151,14 @@ fn parse_integer(
 fn parse_number_schema(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use Nil <- result.try(only_members(
     members,
     ["type", "minimum", "maximum"],
     path,
   ))
   case list.key_find(members, "minimum"), list.key_find(members, "maximum") {
-    Error(Nil), Error(Nil) -> Ok(ParsedSchema(tree.NumberSchema, []))
+    Error(Nil), Error(Nil) -> Ok(tree.NumberSchema)
     Ok(minimum), Ok(maximum) -> {
       let minimum_path = at(path, Field("minimum"))
       use minimum <- result.try(expect_number(minimum, minimum_path))
@@ -1199,16 +1166,14 @@ fn parse_number_schema(
         maximum,
         at(path, Field("maximum")),
       ))
-      let invariants = case number.compare(minimum, maximum) {
-        order.Gt -> [
-          InvariantLocation(
-            codec.ReversedNumberBounds(minimum, maximum),
+      case number.compare(minimum, maximum) {
+        order.Gt ->
+          Error(contradiction(
             minimum_path,
-          ),
-        ]
-        _ -> []
+            codec.ReversedNumberBounds(minimum, maximum),
+          ))
+        _ -> Ok(tree.NumberRangeSchema(minimum, maximum))
       }
-      Ok(ParsedSchema(tree.NumberRangeSchema(minimum, maximum), invariants))
     }
     Ok(bound), Error(Nil) -> unsupported_bound(bound, "minimum", path)
     Error(Nil), Ok(bound) -> unsupported_bound(bound, "maximum", path)
@@ -1219,7 +1184,7 @@ fn unsupported_bound(
   bound: Value,
   name: String,
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use _ <- result.try(expect_number(bound, at(path, Field(name))))
   Error(unsupported(path, UnsupportedSchemaForm))
 }
@@ -1227,7 +1192,7 @@ fn unsupported_bound(
 fn parse_object_or_union(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   case list.key_find(members, "oneOf") {
     Ok(alternatives) -> {
       use Nil <- result.try(only_members(members, ["type", "oneOf"], path))
@@ -1275,7 +1240,7 @@ fn closed_object_parts(
 fn parse_object(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use Nil <- result.try(only_members(
     members,
     ["type", "properties", "required", "additionalProperties"],
@@ -1290,27 +1255,21 @@ fn parse_object(
         raw,
         at(at(path, Field("properties")), Field(name)),
       ))
-      #(
-        tree.PropertySchema(name, set.contains(required, name), parsed.schema),
-        parsed.invariants,
-      )
+      tree.PropertySchema(name, set.contains(required, name), parsed)
     }),
   )
-  Ok(ParsedSchema(
-    tree.ObjectSchema(list.map(parsed, fn(pair) { pair.0 })),
-    list.flat_map(parsed, fn(pair) { pair.1 }),
-  ))
+  Ok(tree.ObjectSchema(parsed))
 }
 
 fn parse_array(
   members: List(#(String, Value)),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   case list.key_find(members, "items"), list.key_find(members, "prefixItems") {
     Ok(items), Error(Nil) -> {
       use Nil <- result.try(only_members(members, ["type", "items"], path))
       use parsed <- result.map(parse_schema(items, at(path, Field("items"))))
-      ParsedSchema(tree.ListSchema(parsed.schema), parsed.invariants)
+      tree.ListSchema(parsed)
     }
     Error(Nil), Ok(prefix_items) -> parse_tuple(members, prefix_items, path)
     Error(Nil), Error(Nil) -> Error(unsupported(path, UnboundedArray))
@@ -1322,7 +1281,7 @@ fn parse_tuple(
   members: List(#(String, Value)),
   prefix_items: Value,
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   use Nil <- result.try(only_members(
     members,
     ["type", "prefixItems", "minItems", "maxItems"],
@@ -1343,10 +1302,7 @@ fn parse_tuple(
     value.Array([first, second]), 2, 2 -> {
       use left <- result.try(parse_schema(first, at(items_path, Index(0))))
       use right <- result.map(parse_schema(second, at(items_path, Index(1))))
-      ParsedSchema(
-        tree.PairSchema(left.schema, right.schema),
-        list.append(left.invariants, right.invariants),
-      )
+      tree.PairSchema(left, right)
     }
     value.Array([]), _, _ -> Error(malformed(items_path, InvalidTupleShape))
     value.Array(_), _, _ -> Error(unsupported(path, UnsupportedTupleForm))
@@ -1359,7 +1315,7 @@ fn parse_tuple(
 fn parse_alternatives(
   alternatives: Value,
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   case alternatives {
     value.Array([]) -> Error(malformed(path, InvalidNullableAlternatives))
     value.Array([_]) -> Error(unsupported(path, ArbitraryUnion))
@@ -1378,7 +1334,7 @@ fn parse_alternatives(
         | [#(other, other_path), _], [False, True]
         -> {
           use parsed <- result.map(parse_schema(other, other_path))
-          ParsedSchema(tree.NullableSchema(parsed.schema), parsed.invariants)
+          codec.nullable_tree(parsed)
         }
         _, _ ->
           case list.contains(nulls, True) {
@@ -1394,21 +1350,19 @@ fn parse_alternatives(
 fn parse_formats(
   items: List(#(Value, List(PathSegment))),
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
-  use parsed <- result.map(
+) -> Result(Tree, DocumentError) {
+  use formats <- result.try(
     list.try_map(items, fn(pair) { parse_schema(pair.0, pair.1) }),
   )
-  let formats = list.map(parsed, fn(found) { found.schema })
-  let invariants = list.flat_map(parsed, fn(found) { found.invariants })
   // Two formats a document can match together sit at the later one.
-  let overlap = case codec.validate_tree(tree.FormatsSchema(formats)) {
-    Error(codec.OverlappingFormats(_, second) as error) -> [
-      InvariantLocation(error, at(path, Index(second))),
-      ..invariants
-    ]
-    _ -> invariants
+  case codec.first_overlap(formats, 0) {
+    Some(#(first, second)) ->
+      Error(contradiction(
+        at(path, Index(second)),
+        codec.OverlappingFormats(first, second),
+      ))
+    None -> Ok(tree.FormatsSchema(formats))
   }
-  ParsedSchema(tree.FormatsSchema(formats), overlap)
 }
 
 /// The members used to recognise the null alternative. A boolean schema is
@@ -1436,33 +1390,28 @@ fn is_null_schema(members: List(#(String, Value))) -> Bool {
 fn parse_union(
   alternatives: Value,
   path: List(PathSegment),
-) -> Result(ParsedSchema, DocumentError) {
+) -> Result(Tree, DocumentError) {
   case alternatives {
     value.Array([]) -> Error(malformed(path, InvalidTaggedAlternatives))
     value.Array(items) -> {
-      use parsed <- result.try(
+      use variants <- result.try(
         list.index_map(items, fn(item, index) { #(item, index) })
         |> list.try_map(fn(pair) {
           parse_variant(pair.0, at(path, Index(pair.1)))
         }),
       )
-      let tags = list.map(parsed, fn(variant) { variant.0.tag })
-      let duplicate = case repeated_at(tags, set.new(), 0) {
-        None -> []
-        Some(#(tag, index)) -> [
-          InvariantLocation(
-            codec.DuplicateTag(tag),
+      let tags = list.map(variants, fn(variant) { variant.tag })
+      case repeated_at(tags, set.new(), 0) {
+        None -> Ok(tree.UnionSchema(variants))
+        Some(#(tag, index)) ->
+          Error(contradiction(
             at(path, Index(index))
               |> at(Field("properties"))
               |> at(Field("tag"))
               |> at(Field("const")),
-          ),
-        ]
+            codec.DuplicateTag(tag),
+          ))
       }
-      Ok(ParsedSchema(
-        tree.UnionSchema(list.map(parsed, fn(variant) { variant.0 })),
-        list.append(duplicate, list.flat_map(parsed, fn(variant) { variant.1 })),
-      ))
     }
     _ -> Error(malformed(path, ExpectedArray))
   }
@@ -1471,7 +1420,7 @@ fn parse_union(
 fn parse_variant(
   alternative: Value,
   path: List(PathSegment),
-) -> Result(#(VariantSchema, List(InvariantLocation)), DocumentError) {
+) -> Result(VariantSchema, DocumentError) {
   use members <- result.try(schema_members(alternative, path))
   use members <- result.try(without_description(members, path))
   use Nil <- result.try(only_members(
@@ -1504,11 +1453,11 @@ fn parse_variant(
         payload,
         at(properties_path, Field("value")),
       ))
-      #(tree.VariantSchema(tag, Some(parsed.schema)), parsed.invariants)
+      tree.VariantSchema(tag, Some(parsed))
     }
     Error(Nil), 1 ->
       case required {
-        ["tag"] -> Ok(#(tree.VariantSchema(tag, None), []))
+        ["tag"] -> Ok(tree.VariantSchema(tag, None))
         _ -> Error(unsupported(required_path, UnsupportedTaggedShape))
       }
     _, _ -> Error(unsupported(path, UnsupportedTaggedShape))
@@ -1739,14 +1688,4 @@ fn without_member(
   name: String,
 ) -> List(#(String, Value)) {
   list.filter(members, fn(member) { member.0 != name })
-}
-
-fn invariant_path(
-  error: DefinitionError,
-  locations: List(InvariantLocation),
-) -> List(PathSegment) {
-  case list.find(locations, fn(location) { location.error == error }) {
-    Ok(location) -> list.reverse(location.path)
-    Error(Nil) -> []
-  }
 }

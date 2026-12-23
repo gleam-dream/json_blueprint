@@ -1,0 +1,11 @@
+# Load only schemas a codec can define
+
+<a id="adr-0025"></a>
+
+- **Decision.** `contract.load` reads a `null` alternative beside a schema that already accepts `null` (a nullable, any value, or a format set with a nullable format) as that schema alone. It also reports a contradiction in a document, such as reversed bounds, a repeated label or two overlapping formats, where it reads it.
+- **Supersedes.** In [ADR-0024](0024-keep-encoding-fallible.md#adr-0024), only the sentence that the schema generator refuses a nullable directly inside a nullable. The codec rule stands: `codec.nullable` around such a codec is the definition mistake `NestedNullable`, because `Some(None)` and `None` would both be written as `null`.
+- **Problem.** Loading accepted a nested nullable that no codec can define. The contract differed under `same_schema` from the plain nullable, which accepts the same values, and the generator needed its own refusal. Contradictions were found by a second walk over the finished schema and matched back to a path, so an overlap inside a format set was reported at the outer set.
+- **Why reduce and not refuse.** A contract holds plain JSON, where the two forms accept the same values. No meaning is lost, and documents that loaded before still load.
+- **Alternative.** A schema type that cannot hold a nested nullable. `null` is also accepted by any value and by format sets, so it needs three levels, and committed generated modules build the current constructors, which stay as they are within a major version.
+- **Consequences.** `contract.schema` of such a document is the simpler schema; when both levels have a description, the outer one is kept. The generator compiles a nested nullable when it supports the inner schema, and never returns `UnsupportedKind.NestedNullable`, which stays public until the next major version. In a document with two mistakes, the first in document order is reported, so a contradiction can now come before an unsupported form that follows it.
+- **Evidence.** `test/contract_document_test.gleam` covers the reduction, the kept description, the nested overlap path and the order of mistakes; `test/schema_codegen_test.gleam` compares the module generated from a nested nullable with the plain one.

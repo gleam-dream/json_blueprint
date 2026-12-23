@@ -2439,7 +2439,8 @@ fn formats_defect(formats: List(Format(t))) -> Option(DefinitionError) {
 
 /// The positions of the first two schemas, in the listed order, that the
 /// disjointness check cannot keep apart.
-fn first_overlap(schemas: List(Tree), index: Int) -> Option(#(Int, Int)) {
+@internal
+pub fn first_overlap(schemas: List(Tree), index: Int) -> Option(#(Int, Int)) {
   case schemas {
     [] -> None
     [first, ..rest] -> {
@@ -2451,6 +2452,15 @@ fn first_overlap(schemas: List(Tree), index: Int) -> Option(#(Int, Int)) {
         Error(Nil) -> first_overlap(rest, index + 1)
       }
     }
+  }
+}
+
+/// A nullable of `inner`, or `inner` itself when it already accepts `null`.
+@internal
+pub fn nullable_tree(inner: Tree) -> Tree {
+  case tree_accepts_null(inner) {
+    True -> inner
+    False -> tree.NullableSchema(inner)
   }
 }
 
@@ -2695,7 +2705,7 @@ pub fn custom(
 }
 
 /// The first definition mistake in a schema tree. Every `Schema` that this
-/// package hands out passes; `contract.load` checks parsed documents with it.
+/// package hands out passes.
 @internal
 pub fn validate_tree(schema: Tree) -> Result(Nil, DefinitionError) {
   case schema {
@@ -2802,7 +2812,8 @@ fn describe_failure(path: List(PathSegment), reason: Reason) -> String {
   }
 }
 
-fn path_text(path: List(PathSegment)) -> String {
+@internal
+pub fn path_text(path: List(PathSegment)) -> String {
   list.fold(path, "$", fn(text, segment) {
     case segment {
       Field(name) -> text <> "[" <> json.to_string(json.string(name)) <> "]"
@@ -2905,7 +2916,8 @@ pub fn describe_definition_error(error: DefinitionError) -> String {
   }
 }
 
-fn quote(text: String) -> String {
+@internal
+pub fn quote(text: String) -> String {
   json.to_string(json.string(text))
 }
 
