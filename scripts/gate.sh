@@ -25,6 +25,7 @@ gleam build --target=javascript --warnings-as-errors
 gleam test --target=erlang
 gleam test --target=javascript
 node test/unsupported_runtime_check.mjs
+node test/lost_source_text_check.mjs
 node test/source_text_oracle_check.mjs
 
 # Regenerate the typed and schema fixtures in a copy, compile them, and require

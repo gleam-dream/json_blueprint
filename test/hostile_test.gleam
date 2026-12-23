@@ -139,3 +139,23 @@ pub fn hostile_large_enum_document_test() {
   |> result.map(contract.value)
   |> should.equal(Ok(value.String("l99999")))
 }
+
+// Node 24 before 24.22.1 reads an escaped key as a key of an earlier document
+// (V8 commit 93cd21e8254b fixes it), so the first document changes the second.
+pub fn escaped_keys_do_not_depend_on_an_earlier_document_test() {
+  let keys = fn(text) {
+    let assert Ok(value.Object(members)) =
+      value.parse(text, default_test_limits())
+    list.map(members, fn(member) { member.0 }) |> list.sort(string.compare)
+  }
+  let assert Ok(_) =
+    value.parse(
+      "[{\"\":{\"\\uE000\":\"\",\"\\u005C\":0}}]",
+      default_test_limits(),
+    )
+  keys("{\"\u{E000}\":true,\"\\u00A0\":3}")
+  |> should.equal(["\u{00A0}", "\u{E000}"])
+
+  keys("{\"\\r\":\"\",\"\\\\\":\"\"}") |> should.equal(["\r", "\\"])
+  keys("{\"\\r\":\"\",\"\\f\":\"\"}") |> should.equal(["\u{000C}", "\r"])
+}
