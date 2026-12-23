@@ -394,12 +394,17 @@ pub fn decoder(
 /// call, including exact numbers beyond native Int/Float representation. It
 /// adds no independent resource limits. Typed and generated codecs do not
 /// gain a validation pass.
+///
+/// Its placeholder is a small value the contract accepts, such as an object
+/// with only its required fields, or the label or variant that comes first in
+/// sorted order. Functions given to `codec.map` and to other combinators
+/// receive it when a codec describes itself.
 pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
   // One stored closure holds the contract; its encode, decode and schema are
   // built from it when the codec is used.
   use <- codec.deferred
   let tree = plan_tree(contract.plan)
-  codec.custom(
+  codec.custom_with(
     encode: fn(validated: ValidatedValue) {
       // A value validated by this very contract holds the same plan term,
       // which equality settles without walking it.
@@ -423,8 +428,56 @@ pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
       })
     },
     schema: Some(codec.from_tree(tree)),
-    placeholder: ValidatedValue(value.Null, contract.plan),
+    placeholder: fn() { ValidatedValue(smallest_value(tree), contract.plan) },
   )
+}
+
+/// A value the schema accepts: the first label or variant in sorted order, the
+/// lower bound, the first format as written, and otherwise the empty value. A
+/// contract's enums, unions and format sets
+/// are never empty, and its integer bounds are exact on this target.
+fn smallest_value(schema: Tree) -> Value {
+  case schema {
+    tree.DescribedSchema(_, inner) -> smallest_value(inner)
+    tree.AnySchema | tree.NullableSchema(_) -> value.Null
+    tree.StringSchema -> value.String("")
+    tree.StringEnumSchema(labels) -> {
+      let assert [label, ..] = labels
+      value.String(label)
+    }
+    tree.BoolSchema -> value.Bool(False)
+    tree.IntSchema | tree.NumberSchema -> integer_value(0)
+    tree.IntegerRangeSchema(minimum, _) -> integer_value(minimum)
+    tree.NumberRangeSchema(minimum, _) -> value.Number(minimum)
+    tree.PairSchema(left, right) ->
+      value.Array([smallest_value(left), smallest_value(right)])
+    tree.ListSchema(_) -> value.Array([])
+    tree.ObjectSchema(properties) ->
+      properties
+      |> list.filter(fn(property) { property.required })
+      |> list.map(fn(property) {
+        #(property.name, smallest_value(property.schema))
+      })
+      |> value.Object
+    tree.UnionSchema(variants) -> {
+      let assert [variant, ..] = variants
+      let tag = #("tag", value.String(variant.tag))
+      case variant.payload {
+        None -> value.Object([tag])
+        Some(payload) ->
+          value.Object([tag, #("value", smallest_value(payload))])
+      }
+    }
+    tree.FormatsSchema(formats) -> {
+      let assert [first, ..] = formats
+      smallest_value(first)
+    }
+  }
+}
+
+fn integer_value(item: Int) -> Value {
+  let assert Ok(exact) = number.from_int(item)
+  value.Number(exact)
 }
 
 /// Render a validation error like `codec.describe_decode_error`, such as
