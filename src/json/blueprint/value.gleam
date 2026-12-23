@@ -144,7 +144,8 @@ pub type Location {
 pub type ParseReason {
   /// The native parser rejected the document without a portable location.
   NativeSyntax
-  /// JavaScript lacks JSON.parse reviver source text; no fallback is used.
+  /// JavaScript gave no JSON.parse reviver source text, at all or for one
+  /// number; no fallback is used.
   UnsupportedRuntime
   /// The host runtime could not finish parsing, independently of byte limits.
   RuntimeCapacityExceeded

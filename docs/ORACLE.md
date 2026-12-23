@@ -96,7 +96,8 @@ supported contract, and [AGENTS.md](../AGENTS.md#references) points here.
    remove reviver source context before importing the built modules in a separate
    Node process. The ordinary gate checks explicit `UnsupportedRuntime` refusal,
    text/byte admission precedence and callback suppression. This simulates a missing capability; it does not certify an old
-   browser release.
+   browser release. [`test/lost_source_text_check.mjs`](../test/lost_source_text_check.mjs)
+   does the same for a runtime that withholds the source text of one number.
 
 9. **Codec and generated-code laws** ([`test/codec_laws_test.gleam`](../test/codec_laws_test.gleam))
    exercise 128 deterministic varied records across handwritten, interpreted,
