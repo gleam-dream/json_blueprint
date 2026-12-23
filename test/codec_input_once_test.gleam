@@ -138,13 +138,23 @@ pub fn optional_field_holds_its_inputs_once_test() {
   )
 }
 
-pub fn success_holds_its_inputs_once_test() {
+pub fn record_holds_its_inputs_once_test() {
+  let child = stateful()
+  let origin = Point(x: 1, label: Some("origin"))
   held_once(
-    codec.record(fn() {
-      codec.build(fn(_) { Point(x: 1, label: Some("origin")) })
-    }),
+    {
+      use <- codec.record
+      use _ <- codec.field("x", child, get: fn(p: Point) { p.x })
+      use _ <- codec.optional_field("y", child, get: fn(p: Point) { Some(p.x) })
+      codec.build(fn(_) { origin })
+    },
     0,
   )
+}
+
+pub fn recursive_holds_its_inputs_once_test() {
+  let child = stateful()
+  held_once(codec.recursive(fn() { codec.list(child) }), 0)
 }
 
 type Shape {

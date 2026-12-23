@@ -81,9 +81,8 @@ pub fn optional_first_field_copy_cost_grows_by_equal_steps_test() {
   )
 }
 
-// A record describes itself by continuing from its first field's placeholder,
-// so its decoders and schema carry one small thunk per enclosing record. The
-// step may grow by those thunks, never by a multiple of the child.
+// A record holds its block once, and the block its child once. A step may grow
+// by a few words, never by a multiple of the child.
 pub fn record_in_record_copy_cost_grows_by_bounded_steps_test() {
   use <- on_beam
   let one = fixtures.envelope(fixtures.profile_codec())

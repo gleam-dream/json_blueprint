@@ -10,7 +10,10 @@ pub type OkPairFirst {
 }
 
 fn ok_pair_first_codec() -> codec.Codec(OkPairFirst) {
-  { codec.record(fn() { codec.build(fn(_) { OkPairFirst }) }) }
+  {
+    use <- codec.record
+    codec.build(fn(_) { OkPairFirst })
+  }
 }
 
 pub type Ok {

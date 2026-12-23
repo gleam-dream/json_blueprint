@@ -5,10 +5,8 @@
 
 import gleam/list
 import gleam/option.{type Option, None}
-import gleam/result
 import gleeunit/should
 import json/blueprint/codec.{type Codec}
-import json/blueprint/value.{type Value}
 
 pub type Person {
   Person(name: String, age: Int)
