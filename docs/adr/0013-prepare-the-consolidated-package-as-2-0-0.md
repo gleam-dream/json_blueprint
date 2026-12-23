@@ -25,6 +25,6 @@
   a Hex release or create a release tag.
 - **Evidence.** The [migration guide](../MIGRATION.md),
   [compiled migration example](../../examples/test/migration_test.gleam), and
-  [legacy examples](../../examples/test/legacy/) state and exercise the migration
+  the legacy examples, removed with the 1.x API, state and exercise the migration
   boundary. The [package gate](../../scripts/gate.sh) validates both targets,
   generated consumers, and the finite independent oracles.
