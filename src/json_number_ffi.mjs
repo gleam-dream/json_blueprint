@@ -16,10 +16,6 @@ export function ascii_string(bytes) {
   return s;
 }
 
-export function integer_to_string(value) {
-  return value.toString();
-}
-
 export function validate_native_int(
   value,
   onNonFinite,

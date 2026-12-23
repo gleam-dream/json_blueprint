@@ -4,13 +4,12 @@
   inputs = {
     design-layer.url = "github:lostbean/design-layer/main";
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
+    flake-utils.follows = "design-layer/flake-utils";
     treefmt-nix.follows = "design-layer/treefmt-nix";
   };
   outputs =
     {
       design-layer,
-      self,
       nixpkgs,
       flake-utils,
       treefmt-nix,
@@ -19,10 +18,7 @@
     flake-utils.lib.eachDefaultSystem (
       system:
       let
-        pkgs = import nixpkgs {
-          inherit system;
-          overlays = [ ];
-        };
+        pkgs = import nixpkgs { inherit system; };
 
         treefmtEval = treefmt-nix.lib.evalModule pkgs {
           projectRootFile = "flake.nix";
@@ -73,10 +69,6 @@
             findutils
             (python3.withPackages (pythonPackages: [ pythonPackages.jsonschema ]))
           ];
-
-          shellHook = ''
-            echo "Gleam magic"
-          '';
         };
       }
     );

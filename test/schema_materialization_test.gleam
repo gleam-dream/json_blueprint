@@ -90,11 +90,11 @@ pub fn validate_accessor_name_invalid_test() {
     Error(InvalidAccessorName("else", "accessor name cannot be a keyword")),
   )
 
-  // All Gleam keywords including else and auto
+  // Every word Gleam reserves, used by the language or not
   let keywords = [
-    "as", "assert", "auto", "case", "const", "echo", "else", "external", "fn",
-    "if", "import", "let", "opaque", "panic", "pub", "todo", "try", "type",
-    "use",
+    "as", "assert", "auto", "case", "const", "delegate", "derive", "echo",
+    "else", "external", "fn", "if", "implement", "import", "let", "macro",
+    "opaque", "panic", "pub", "test", "todo", "try", "type", "use",
   ]
   let assert True =
     keywords
