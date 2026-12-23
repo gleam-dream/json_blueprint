@@ -5,7 +5,7 @@
 
 import gleam/list
 import gleam/option.{type Option}
-import gleeunit/should
+import gleam/result
 import json/blueprint/codec
 import json/blueprint/contract
 import json/blueprint/number
@@ -47,21 +47,21 @@ fn int_num(n: Int) -> number.Number {
   num
 }
 
-pub fn int_value(n: Int) -> value.Value {
+fn int_value(n: Int) -> value.Value {
   value.Number(int_num(n))
 }
 
 // --- corpus codecs -----------------------------------------------------------
 
-pub fn priority_codec() -> codec.Codec(Priority) {
+fn priority_codec() -> codec.Codec(Priority) {
   codec.string_enum([#("low", Low), #("normal", Normal), #("urgent", Urgent)])
 }
 
-pub fn decorative_codec() -> codec.Codec(DecorativeLabel) {
+fn decorative_codec() -> codec.Codec(DecorativeLabel) {
   codec.string_enum([#("", EmptyLabel), #("quoted \"雪猫", QuotedUnicodeLabel)])
 }
 
-pub fn priority_request_codec() -> codec.Codec(PriorityRequest) {
+fn priority_request_codec() -> codec.Codec(PriorityRequest) {
   use priority <- codec.field("priority", priority_codec(), get: fn(r) {
     r.priority
   })
@@ -73,7 +73,7 @@ pub fn priority_request_codec() -> codec.Codec(PriorityRequest) {
   codec.success(PriorityRequest(priority:, note:))
 }
 
-pub fn update_record_codec() -> codec.Codec(UpdateRecord) {
+fn update_record_codec() -> codec.Codec(UpdateRecord) {
   use name <- codec.field("name", codec.string(), get: fn(r) { r.name })
   use note <- codec.optional_field(
     "note",
@@ -83,7 +83,7 @@ pub fn update_record_codec() -> codec.Codec(UpdateRecord) {
   codec.success(UpdateRecord(name:, note:))
 }
 
-pub fn decision_codec() -> codec.Codec(Decision) {
+fn decision_codec() -> codec.Codec(Decision) {
   let approve = {
     use quantity <- codec.field(
       "quantity",
@@ -108,7 +108,7 @@ pub fn decision_codec() -> codec.Codec(Decision) {
   })
 }
 
-pub fn signal_codec() -> codec.Codec(Signal) {
+fn signal_codec() -> codec.Codec(Signal) {
   codec.union({
     use dim <- codec.variant("dim", codec.integer_between(0, 10), Dim)
     use blink <- codec.variant("blink", codec.list(codec.bool()), Blink)
@@ -125,19 +125,271 @@ pub fn signal_codec() -> codec.Codec(Signal) {
   })
 }
 
-pub fn empty_object_codec() -> codec.Codec(Nil) {
+fn empty_object_codec() -> codec.Codec(Nil) {
   codec.success(Nil)
 }
 
 /// A record with a pass-through field, whose schema is `{}`.
-pub fn any_field_codec() -> codec.Codec(#(String, value.Value)) {
+fn any_field_codec() -> codec.Codec(#(String, value.Value)) {
   use kind <- codec.field("kind", codec.string(), get: fn(e) { e.0 })
   use payload <- codec.field("payload", codec.value(), get: fn(e) { e.1 })
   codec.success(#(kind, payload))
 }
 
-/// The `any-value` family: name, instance, accepted.
-pub fn any_value_instances() -> List(#(String, value.Value, Bool)) {
+// --- corpus ------------------------------------------------------------------
+
+/// A name, an instance, and whether the family's codec accepts it.
+pub type Case =
+  #(String, value.Value, Bool)
+
+/// A codec and its cases, without the codec's type, so that families of
+/// different types share one list.
+pub type Family {
+  Family(
+    name: String,
+    schema: codec.Schema,
+    contract: contract.Contract,
+    decodes: fn(value.Value) -> Bool,
+    decodes_validated: fn(contract.ValidatedValue) -> Bool,
+    cases: List(Case),
+  )
+}
+
+fn family(name: String, codec: codec.Codec(a), cases: List(Case)) -> Family {
+  let assert Ok(schema) = codec.schema(codec)
+  let assert Ok(contract) = contract.from_codec(codec)
+  Family(
+    name:,
+    schema:,
+    contract:,
+    decodes: fn(raw) { result.is_ok(codec.decode(codec, raw)) },
+    decodes_validated: fn(validated) {
+      result.is_ok(contract.decode(codec, validated))
+    },
+    cases:,
+  )
+}
+
+/// Every family, in the order of `schema_manifest.json`.
+pub fn corpus() -> List(Family) {
+  [
+    family("finite-priority", priority_codec(), [
+      #("valid-low", value.String("low"), True),
+      #("valid-normal", value.String("normal"), True),
+      #("valid-urgent", value.String("urgent"), True),
+      #("rejected-uppercase", value.String("LOW"), False),
+      #("rejected-unknown-enum", value.String("critical"), False),
+      #("rejected-empty-string", value.String(""), False),
+      #("rejected-type-integer", int_value(1), False),
+      #("rejected-type-null", value.Null, False),
+    ]),
+    family("finite-unusual-labels", decorative_codec(), [
+      #("valid-empty-label", value.String(""), True),
+      #("valid-quoted-unicode", value.String("quoted \"雪猫"), True),
+      #("rejected-missing-prefix", value.String("雪猫"), False),
+      #("rejected-type-bool", value.Bool(True), False),
+    ]),
+    family("finite-object", priority_request_codec(), [
+      #(
+        "valid-required-only",
+        value.Object([#("priority", value.String("urgent"))]),
+        True,
+      ),
+      #(
+        "valid-with-null-note",
+        value.Object([
+          #("priority", value.String("normal")),
+          #("note", value.Null),
+        ]),
+        True,
+      ),
+      #(
+        "valid-with-string-note",
+        value.Object([
+          #("priority", value.String("low")),
+          #("note", value.String("hello")),
+        ]),
+        True,
+      ),
+      #(
+        "rejected-invalid-enum-field",
+        value.Object([#("priority", value.String("critical"))]),
+        False,
+      ),
+      #(
+        "rejected-null-required-field",
+        value.Object([#("priority", value.Null)]),
+        False,
+      ),
+      #(
+        "rejected-extra-property",
+        value.Object([
+          #("priority", value.String("low")),
+          #("extra", value.Null),
+        ]),
+        False,
+      ),
+      #("rejected-missing-required-field", value.Object([]), False),
+    ]),
+    family(
+      "finite-list-nullable",
+      codec.list(codec.nullable(priority_codec())),
+      [
+        #("valid-empty-list", value.Array([]), True),
+        #(
+          "valid-mixed-elements",
+          value.Array([value.String("low"), value.Null, value.String("urgent")]),
+          True,
+        ),
+        #(
+          "rejected-invalid-element",
+          value.Array([value.String("normal"), value.String("critical")]),
+          False,
+        ),
+        #("rejected-type-null", value.Null, False),
+      ],
+    ),
+    family("text", codec.string(), [
+      #("valid-string", value.String("hello"), True),
+      #("rejected-type-number", int_value(1), False),
+      #("rejected-type-null", value.Null, False),
+    ]),
+    family("integer", codec.int(), [
+      #("valid-zero", int_value(0), True),
+      #("rejected-type-string", value.String("1"), False),
+      #("rejected-type-bool", value.Bool(True), False),
+    ]),
+    family("boolean", codec.bool(), [
+      #("valid-false", value.Bool(False), True),
+      #("rejected-type-number", int_value(0), False),
+    ]),
+    family("pair", codec.pair(codec.string(), codec.int()), [
+      #(
+        "valid-string-int-pair",
+        value.Array([value.String("a"), int_value(1)]),
+        True,
+      ),
+      #("rejected-empty-array", value.Array([]), False),
+      #("rejected-single-element", value.Array([value.String("a")]), False),
+      #(
+        "rejected-three-elements",
+        value.Array([value.String("a"), int_value(1), int_value(2)]),
+        False,
+      ),
+      #(
+        "rejected-reversed-element-types",
+        value.Array([int_value(1), value.String("a")]),
+        False,
+      ),
+    ]),
+    family("list-nullable", codec.list(codec.nullable(codec.int())), [
+      #("valid-empty-list", value.Array([]), True),
+      #("valid-null-and-int", value.Array([value.Null, int_value(2)]), True),
+      #("rejected-string-element", value.Array([value.String("bad")]), False),
+      #("rejected-type-null", value.Null, False),
+    ]),
+    family("empty-object", empty_object_codec(), [
+      #("valid-empty-object", value.Object([]), True),
+      #("rejected-with-property", value.Object([#("x", int_value(1))]), False),
+      #("rejected-type-null", value.Null, False),
+    ]),
+    family("optional-nullable-record", update_record_codec(), [
+      #(
+        "valid-required-only",
+        value.Object([#("name", value.String("Ada"))]),
+        True,
+      ),
+      #(
+        "valid-null-optional",
+        value.Object([#("name", value.String("Ada")), #("note", value.Null)]),
+        True,
+      ),
+      #(
+        "valid-present-optional",
+        value.Object([
+          #("name", value.String("Ada")),
+          #("note", value.String("hello")),
+        ]),
+        True,
+      ),
+      #(
+        "rejected-wrong-type-optional",
+        value.Object([#("name", value.String("Ada")), #("note", int_value(1))]),
+        False,
+      ),
+      #(
+        "rejected-unknown-property",
+        value.Object([#("name", value.String("Ada")), #("unknown", value.Null)]),
+        False,
+      ),
+      #("rejected-missing-required-field", value.Object([]), False),
+    ]),
+    family("inclusive-bounds", codec.integer_between(-2, 2), [
+      #("rejected-below-minimum", int_value(-3), False),
+      #("valid-minimum-boundary", int_value(-2), True),
+      #("valid-middle-value", int_value(0), True),
+      #("valid-maximum-boundary", int_value(2), True),
+      #("rejected-above-maximum", int_value(3), False),
+      #("rejected-type-string", value.String("2"), False),
+    ]),
+    family("tagged-decision", decision_codec(), [
+      #(
+        "valid-approve-branch",
+        value.Object([
+          #("tag", value.String("approve")),
+          #("value", value.Object([#("quantity", int_value(1))])),
+        ]),
+        True,
+      ),
+      #(
+        "rejected-approve-out-of-range",
+        value.Object([
+          #("tag", value.String("approve")),
+          #("value", value.Object([#("quantity", int_value(0))])),
+        ]),
+        False,
+      ),
+      #(
+        "valid-decline-branch",
+        value.Object([
+          #("tag", value.String("decline")),
+          #("value", value.Object([#("reason", value.String("stock"))])),
+        ]),
+        True,
+      ),
+      #(
+        "rejected-unknown-tag",
+        value.Object([#("tag", value.String("unknown")), #("value", value.Null)]),
+        False,
+      ),
+      #(
+        "rejected-missing-value-field",
+        value.Object([#("tag", value.String("approve"))]),
+        False,
+      ),
+      #(
+        "rejected-extra-property-in-branch",
+        value.Object([
+          #("tag", value.String("decline")),
+          #(
+            "value",
+            value.Object([
+              #("reason", value.String("stock")),
+              #("extra", value.Bool(True)),
+            ]),
+          ),
+        ]),
+        False,
+      ),
+    ]),
+    family("union-unit-variants", signal_codec(), signal_instances()),
+    family("any-value", codec.value(), any_value_instances()),
+    family("any-field-record", any_field_codec(), any_field_instances()),
+  ]
+}
+
+/// The `any-value` family.
+fn any_value_instances() -> List(Case) {
   [
     #("valid-null", value.Null, True),
     #("valid-boolean", value.Bool(False), True),
@@ -148,8 +400,8 @@ pub fn any_value_instances() -> List(#(String, value.Value, Bool)) {
   ]
 }
 
-/// The `any-field-record` family: name, instance, accepted.
-pub fn any_field_instances() -> List(#(String, value.Value, Bool)) {
+/// The `any-field-record` family.
+fn any_field_instances() -> List(Case) {
   [
     #(
       "valid-object-payload",
@@ -194,258 +446,8 @@ pub fn any_field_instances() -> List(#(String, value.Value, Bool)) {
   ]
 }
 
-// --- the check ---------------------------------------------------------------
-
-/// Decoding and contract validation agree on every instance, and the schema
-/// document loads back to the codec's contract.
-fn run_corpus_case(
-  codec: codec.Codec(a),
-  instances: List(#(value.Value, Bool)),
-) {
-  let assert Ok(schema) = codec.schema(codec)
-  let assert Ok(from_codec) = contract.from_codec(codec)
-  let schema_doc = codec.schema_document(schema)
-  let assert Ok(loaded) = contract.load(schema_doc)
-  let assert True = contract.same_schema(from_codec, loaded)
-  let assert Ok(reparsed) =
-    contract.parse(value.to_string(schema_doc), value.default_limits())
-  let assert True = contract.same_schema(from_codec, reparsed)
-
-  list.each(instances, fn(case_data) {
-    let #(instance, expected_accepted) = case_data
-    let decode_accepted = case codec.decode(codec, instance) {
-      Ok(_) -> True
-      Error(_) -> False
-    }
-    let contract_accepted = case contract.validate(loaded, instance) {
-      Ok(validated) -> {
-        // A validated value decodes through the contract
-        let assert Ok(_) = contract.decode(codec, validated)
-        True
-      }
-      Error(_) -> False
-    }
-    decode_accepted |> should.equal(expected_accepted)
-    contract_accepted |> should.equal(expected_accepted)
-  })
-}
-
-pub fn corpus_finite_priority_test() {
-  run_corpus_case(priority_codec(), [
-    #(value.String("low"), True),
-    #(value.String("normal"), True),
-    #(value.String("urgent"), True),
-    #(value.String("LOW"), False),
-    #(value.String("critical"), False),
-    #(value.String(""), False),
-    #(int_value(1), False),
-    #(value.Null, False),
-  ])
-}
-
-pub fn corpus_finite_unusual_labels_test() {
-  run_corpus_case(decorative_codec(), [
-    #(value.String(""), True),
-    #(value.String("quoted \"雪猫"), True),
-    #(value.String("雪猫"), False),
-    #(value.Bool(True), False),
-  ])
-}
-
-pub fn corpus_finite_object_test() {
-  run_corpus_case(priority_request_codec(), [
-    #(value.Object([#("priority", value.String("urgent"))]), True),
-    #(
-      value.Object([
-        #("priority", value.String("normal")),
-        #("note", value.Null),
-      ]),
-      True,
-    ),
-    #(
-      value.Object([
-        #("priority", value.String("low")),
-        #("note", value.String("hello")),
-      ]),
-      True,
-    ),
-    #(value.Object([#("priority", value.String("critical"))]), False),
-    #(value.Object([#("priority", value.Null)]), False),
-    #(
-      value.Object([#("priority", value.String("low")), #("extra", value.Null)]),
-      False,
-    ),
-    #(value.Object([]), False),
-  ])
-}
-
-pub fn corpus_finite_list_nullable_test() {
-  run_corpus_case(codec.list(codec.nullable(priority_codec())), [
-    #(value.Array([]), True),
-    #(
-      value.Array([value.String("low"), value.Null, value.String("urgent")]),
-      True,
-    ),
-    #(value.Array([value.String("normal"), value.String("critical")]), False),
-    #(value.Null, False),
-  ])
-}
-
-pub fn corpus_text_test() {
-  run_corpus_case(codec.string(), [
-    #(value.String("hello"), True),
-    #(int_value(1), False),
-    #(value.Null, False),
-  ])
-}
-
-pub fn corpus_integer_test() {
-  run_corpus_case(codec.int(), [
-    #(int_value(0), True),
-    #(value.String("1"), False),
-    #(value.Bool(True), False),
-  ])
-}
-
-pub fn corpus_boolean_test() {
-  run_corpus_case(codec.bool(), [
-    #(value.Bool(False), True),
-    #(int_value(0), False),
-  ])
-}
-
-pub fn corpus_pair_test() {
-  run_corpus_case(codec.pair(codec.string(), codec.int()), [
-    #(value.Array([value.String("a"), int_value(1)]), True),
-    #(value.Array([]), False),
-    #(value.Array([value.String("a")]), False),
-    #(value.Array([value.String("a"), int_value(1), int_value(2)]), False),
-    #(value.Array([int_value(1), value.String("a")]), False),
-  ])
-}
-
-pub fn corpus_list_nullable_test() {
-  run_corpus_case(codec.list(codec.nullable(codec.int())), [
-    #(value.Array([]), True),
-    #(value.Array([value.Null, int_value(2)]), True),
-    #(value.Array([value.String("bad")]), False),
-    #(value.Null, False),
-  ])
-}
-
-pub fn corpus_empty_object_test() {
-  run_corpus_case(empty_object_codec(), [
-    #(value.Object([]), True),
-    #(value.Object([#("x", int_value(1))]), False),
-    #(value.Null, False),
-  ])
-}
-
-pub fn corpus_optional_nullable_record_test() {
-  run_corpus_case(update_record_codec(), [
-    #(value.Object([#("name", value.String("Ada"))]), True),
-    #(
-      value.Object([#("name", value.String("Ada")), #("note", value.Null)]),
-      True,
-    ),
-    #(
-      value.Object([
-        #("name", value.String("Ada")),
-        #("note", value.String("hello")),
-      ]),
-      True,
-    ),
-    #(
-      value.Object([#("name", value.String("Ada")), #("note", int_value(1))]),
-      False,
-    ),
-    #(
-      value.Object([#("name", value.String("Ada")), #("unknown", value.Null)]),
-      False,
-    ),
-    #(value.Object([]), False),
-  ])
-}
-
-pub fn corpus_inclusive_bounds_test() {
-  run_corpus_case(codec.integer_between(-2, 2), [
-    #(int_value(-3), False),
-    #(int_value(-2), True),
-    #(int_value(0), True),
-    #(int_value(2), True),
-    #(int_value(3), False),
-    #(value.String("2"), False),
-  ])
-}
-
-pub fn corpus_tagged_decision_test() {
-  run_corpus_case(decision_codec(), [
-    #(
-      value.Object([
-        #("tag", value.String("approve")),
-        #("value", value.Object([#("quantity", int_value(1))])),
-      ]),
-      True,
-    ),
-    #(
-      value.Object([
-        #("tag", value.String("approve")),
-        #("value", value.Object([#("quantity", int_value(0))])),
-      ]),
-      False,
-    ),
-    #(
-      value.Object([
-        #("tag", value.String("decline")),
-        #("value", value.Object([#("reason", value.String("stock"))])),
-      ]),
-      True,
-    ),
-    #(
-      value.Object([#("tag", value.String("unknown")), #("value", value.Null)]),
-      False,
-    ),
-    #(value.Object([#("tag", value.String("approve"))]), False),
-    #(
-      value.Object([
-        #("tag", value.String("decline")),
-        #(
-          "value",
-          value.Object([
-            #("reason", value.String("stock")),
-            #("extra", value.Bool(True)),
-          ]),
-        ),
-      ]),
-      False,
-    ),
-  ])
-}
-
-pub fn corpus_any_value_test() {
-  run_corpus_case(
-    codec.value(),
-    any_value_instances() |> list.map(fn(item) { #(item.1, item.2) }),
-  )
-}
-
-pub fn corpus_any_field_record_test() {
-  run_corpus_case(
-    any_field_codec(),
-    any_field_instances() |> list.map(fn(item) { #(item.1, item.2) }),
-  )
-}
-
-pub fn corpus_union_unit_variants_test() {
-  run_corpus_case(
-    signal_codec(),
-    signal_instances()
-      |> list.map(fn(item) { #(item.1, item.2) }),
-  )
-}
-
-/// The `union-unit-variants` family: name, instance, accepted.
-pub fn signal_instances() -> List(#(String, value.Value, Bool)) {
+/// The `union-unit-variants` family.
+fn signal_instances() -> List(Case) {
   [
     #("valid-unit-on", value.Object([#("tag", value.String("on"))]), True),
     #("valid-unit-off", value.Object([#("tag", value.String("off"))]), True),
@@ -495,4 +497,33 @@ pub fn signal_instances() -> List(#(String, value.Value, Bool)) {
     ),
     #("rejected-type-string", value.String("on"), False),
   ]
+}
+
+// --- the check ---------------------------------------------------------------
+
+/// Decoding and contract validation agree on every case, and the schema
+/// document loads back to the codec's contract. A failure names its case.
+pub fn corpus_test() {
+  use family <- list.each(corpus())
+  let schema_doc = codec.schema_document(family.schema)
+  let assert Ok(loaded) = contract.load(schema_doc)
+  assert #(family.name, contract.same_schema(family.contract, loaded))
+    == #(family.name, True)
+  let assert Ok(reparsed) =
+    contract.parse(value.to_string(schema_doc), value.default_limits())
+  assert #(family.name, contract.same_schema(family.contract, reparsed))
+    == #(family.name, True)
+
+  use #(name, instance, accepted) <- list.each(family.cases)
+  let validated = case contract.validate(loaded, instance) {
+    // A validated value decodes through the contract.
+    Ok(validated) -> Ok(family.decodes_validated(validated))
+    Error(_) -> Error(Nil)
+  }
+  let expected = case accepted {
+    True -> Ok(True)
+    False -> Error(Nil)
+  }
+  assert #(family.name, name, family.decodes(instance), validated)
+    == #(family.name, name, accepted, expected)
 }
