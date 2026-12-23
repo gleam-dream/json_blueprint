@@ -522,6 +522,8 @@ pub fn formats_with_schemas_are_compared_beside_one_without_test() {
     codec.check(three_formats(codec.string(), codec.string(), without_schema()))
   let assert Error(codec.OverlappingFormats(0, 2)) =
     codec.check(three_formats(codec.string(), without_schema(), codec.string()))
+  let assert Error(codec.OverlappingFormats(1, 2)) =
+    codec.check(three_formats(without_schema(), codec.string(), codec.string()))
   let assert Ok(_) =
     codec.check(three_formats(
       codec.string_enum([#("a", "a")]),
