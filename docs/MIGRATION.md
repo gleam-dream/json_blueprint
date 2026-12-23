@@ -90,6 +90,11 @@ again.
   The check now runs after all fields, so a wrong later field or an unknown
   field is reported before it. It always runs on encoding too, before any
   field is encoded. The script does not see such a field; the compiler does.
+
+  When the finished value does not hold the field that the check needs, such as
+  a format name beside a list of messages, build a pair, verify the pair and
+  map it: `codec.map(stored, decode: fn(pair) { pair.1 }, encode: ...)`.
+
 - **A shape chosen by a decoded value**, a `case` over a field. Use
   `codec.union`. If the shape is truly free, `codec.custom` without a schema
   says so.
