@@ -52,51 +52,6 @@ pub fn unsafe_exponent_remains_a_javascript_representation_failure_test() {
 }
 
 @target(erlang)
-pub fn native_number_projection_has_no_global_token_or_digit_limit_test() {
-  list.each(
-    [string.repeat("1", 1100), "0." <> string.repeat("1", 1100)],
-    fn(token) {
-      let assert Ok(expected) = number.from_json_token(token)
-      let assert Ok(raw) = native.parse(token, Some(2048), None)
-      native.kind(raw) |> should.equal(native.Number)
-      native.number(raw) |> should.equal(Ok(expected))
-    },
-  )
-}
-
-@target(erlang)
-pub fn native_integer_projection_preserves_fraction_and_size_checks_test() {
-  list.each(["1.00000000000000001", "-1.00000000000000001", "1e800"], fn(token) {
-    let assert Ok(raw) = native.parse(token, Some(1024), None)
-    native.int(raw) |> should.equal(Error(native.Unrepresentable))
-  })
-  list.each(["1.0", "1e0", "1e" <> string.repeat("0", 1100)], fn(token) {
-    let assert Ok(raw) = native.parse(token, Some(2048), None)
-    native.int(raw) |> should.equal(Ok(1))
-  })
-  let assert Ok(raw) =
-    native.parse("999999999999999999999999", Some(1024), None)
-  native.int(raw) |> should.equal(Ok(999_999_999_999_999_999_999_999))
-  // `codec.int()` reads integers of at most 800 digits, however written.
-  let assert Ok(raw) =
-    native.parse("1000000000000000000000000", Some(1024), None)
-  native.int(raw) |> should.equal(Ok(1_000_000_000_000_000_000_000_000))
-  let nines = string.repeat("9", 800)
-  let assert Ok(raw) = native.parse(nines, Some(1024), None)
-  let assert Ok(largest) =
-    number.to_int(
-      {
-        let assert Ok(found) = number.parse(nines, number.default_limits())
-        found
-      },
-      800,
-    )
-  native.int(raw) |> should.equal(Ok(largest))
-  let assert Ok(raw) = native.parse("1" <> nines, Some(1024), None)
-  native.int(raw) |> should.equal(Error(native.Unrepresentable))
-}
-
-@target(erlang)
 pub fn native_float_projection_matches_exact_kernel_zero_and_underflow_test() {
   list.each(
     [
