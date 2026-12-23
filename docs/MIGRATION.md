@@ -79,6 +79,19 @@ Delete the branches that name them:
   accepts, not `null`. Functions given to `codec.map` receive it when a codec
   describes itself.
 
+### 4. Format sets are checked in full
+
+`codec.formats` now refuses two sets it used to accept in part. Both fail
+`codec.check` and panic on first use:
+
+- A set in which one format has its own definition mistake. Before, `check`
+  failed but documents in the other formats were still read and written.
+- A set with a `custom` format that has no schema, when two of the *other*
+  formats overlap. Before, one such format switched the whole check off.
+
+The check runs once, when the set is built. Keep the codec instead of building
+it for each conversion, also when the set is one variant of a union.
+
 ## From 3.x to 4.0
 
 Change the dependency range to `>= 4.0.0 and < 5.0.0`, then run `gleam build

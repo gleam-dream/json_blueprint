@@ -432,3 +432,102 @@ pub fn a_format_set_nests_in_nullable_and_records_test() {
   let assert Ok(Some(RecordV2(V2("a", "n")))) =
     codec.decode_json(maybe, v2_document)
 }
+
+// --- when the set is checked --------------------------------------------------
+
+@external(erlang, "codec_probe_ffi", "log")
+@external(javascript, "./codec_probe_ffi.mjs", "log")
+fn log(entry: String) -> Nil
+
+@external(erlang, "codec_probe_ffi", "take")
+@external(javascript, "./codec_probe_ffi.mjs", "take")
+fn take() -> List(String)
+
+/// The set was checked when it was built, so using it does not describe the
+/// formats again: it runs each record function as often as the record alone.
+pub fn a_kept_set_does_not_check_its_formats_again_test() {
+  let logged = {
+    use id <- codec.field("id", codec.string(), get: fn(r: V1) { r.id })
+    log("id")
+    codec.success(V1(id:))
+  }
+  let set =
+    codec.formats({
+      use v1 <- codec.format(logged, RecordV1)
+      use v2 <- codec.format(v2_codec(), RecordV2)
+      codec.format_of(fn(record) {
+        case record {
+          RecordV1(record) -> v1(record)
+          RecordV2(record) -> v2(record)
+        }
+      })
+    })
+  let runs = fn(use_codec: fn() -> a) {
+    take()
+    use_codec()
+    take()
+  }
+  assert runs(fn() { codec.encode(set, RecordV1(V1("a"))) })
+    == runs(fn() { codec.encode(logged, V1("a")) })
+  assert runs(fn() { codec.decode_json(set, v1_document) })
+    == runs(fn() { codec.decode_json(logged, v1_document) })
+}
+
+fn three_formats(
+  first: Codec(String),
+  second: Codec(String),
+  third: Codec(String),
+) -> Codec(#(Int, String)) {
+  codec.formats({
+    use a <- codec.format(first, fn(item) { #(0, item) })
+    use b <- codec.format(second, fn(item) { #(1, item) })
+    use c <- codec.format(third, fn(item) { #(2, item) })
+    codec.format_of(fn(item) {
+      case item {
+        #(0, item) -> a(item)
+        #(1, item) -> b(item)
+        #(_, item) -> c(item)
+      }
+    })
+  })
+}
+
+fn without_schema() -> Codec(String) {
+  codec.custom(
+    encode: codec.encode(codec.string(), _),
+    decode: codec.decode(codec.string(), _),
+    schema: None,
+    placeholder: "",
+  )
+}
+
+/// A mistake inside one format is a mistake of the set, so the set is refused
+/// for a document in another format too.
+pub fn a_mistake_inside_one_format_refuses_the_set_test() {
+  let set =
+    three_formats(
+      codec.string_enum([#("a", "a")]),
+      codec.string_enum([]),
+      codec.string_enum([#("c", "c")]),
+    )
+  let assert Error(codec.EmptyEnum) = codec.check(set)
+  let assert Ok(message) = panic_message(fn() { codec.encode(set, #(0, "a")) })
+  assert string.contains(message, "enum")
+  let assert Ok(_) = panic_message(fn() { codec.decode_json(set, "\"a\"") })
+}
+
+/// A format without a schema does not switch the check off for the others.
+pub fn formats_with_schemas_are_compared_beside_one_without_test() {
+  let assert Error(codec.OverlappingFormats(0, 1)) =
+    codec.check(three_formats(codec.string(), codec.string(), without_schema()))
+  let assert Error(codec.OverlappingFormats(0, 2)) =
+    codec.check(three_formats(codec.string(), without_schema(), codec.string()))
+  let assert Error(codec.OverlappingFormats(1, 2)) =
+    codec.check(three_formats(without_schema(), codec.string(), codec.string()))
+  let assert Ok(_) =
+    codec.check(three_formats(
+      codec.string_enum([#("a", "a")]),
+      without_schema(),
+      codec.string_enum([#("c", "c")]),
+    ))
+}
