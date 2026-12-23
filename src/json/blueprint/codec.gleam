@@ -2298,7 +2298,9 @@ type Format(t) {
 pub fn formats(formats: Formats(t)) -> Codec(t) {
   let Formats(formats:, select:) = formats
   operations(fn() {
-    let defect = formats_defect(formats)
+    let definitions = list.map(formats, fn(found) { found.ops().definition() })
+    let schemas = result.all(definitions) |> result.map(option.all)
+    let defect = formats_defect(formats, schemas)
     Ops(
       text_encode: None,
       encode: fn(item) {
@@ -2320,7 +2322,7 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
       definition: fn() {
         case defect {
           Some(error) -> Error(error)
-          None -> formats_schema(formats)
+          None -> formats_schema(schemas)
         }
       },
       placeholder: fn() {
@@ -2329,8 +2331,8 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
           [] -> definition_panic(EmptyFormats)
         }
       },
-      accepts_null: list.any(formats, fn(found) {
-        case found.ops().definition() {
+      accepts_null: list.any(definitions, fn(definition) {
+        case definition {
           Ok(Some(schema)) -> tree_accepts_null(schema)
           _ -> False
         }
@@ -2404,20 +2406,11 @@ fn decode_formats(
   }
 }
 
-/// The schemas of the formats, `None` when one has none.
-fn format_schemas(
-  formats: List(Format(t)),
-) -> Result(Option(List(Tree)), DefinitionError) {
-  use found <- result.map(
-    list.try_map(formats, fn(found) { found.ops().definition() }),
-  )
-  option.all(found)
-}
-
+/// The schema of a format set, `None` when a format has none.
 fn formats_schema(
-  formats: List(Format(t)),
+  schemas: Result(Option(List(Tree)), DefinitionError),
 ) -> Result(Option(Tree), DefinitionError) {
-  use found <- result.map(format_schemas(formats))
+  use found <- result.map(schemas)
   case found {
     Some([single]) -> Some(single)
     Some(schemas) -> Some(tree.FormatsSchema(schemas))
@@ -2427,8 +2420,11 @@ fn formats_schema(
 
 /// No formats, or two that can match one document. A format's own mistake
 /// is left to its schema, where `definition` reports it in order.
-fn formats_defect(formats: List(Format(t))) -> Option(DefinitionError) {
-  case formats, format_schemas(formats) {
+fn formats_defect(
+  formats: List(Format(t)),
+  schemas: Result(Option(List(Tree)), DefinitionError),
+) -> Option(DefinitionError) {
+  case formats, schemas {
     [], _ -> Some(EmptyFormats)
     _, Ok(Some(schemas)) ->
       first_overlap(schemas, 0)
