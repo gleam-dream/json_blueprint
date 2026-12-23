@@ -1,0 +1,16 @@
+//// expect: Expected type:
+//// An enum label cannot come from the document.
+import json/blueprint/codec.{type Codec}
+
+pub type N {
+  N(name: String, v: Int)
+}
+
+pub fn c() -> Codec(N) {
+  use <- codec.record
+  use name <- codec.field("name", codec.string(), get: fn(r: N) { r.name })
+  use v <- codec.field("v", codec.string_enum([#(name, 1)]), get: fn(r: N) {
+    r.v
+  })
+  codec.build(fn(row) { N(name(row), v(row)) })
+}

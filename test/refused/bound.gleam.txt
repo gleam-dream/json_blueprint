@@ -1,0 +1,14 @@
+//// expect: Expected type:
+//// The bound of one field cannot come from another field's value.
+import json/blueprint/codec.{type Codec}
+
+pub type R {
+  R(max: Int, n: Int)
+}
+
+pub fn c() -> Codec(R) {
+  use <- codec.record
+  use max <- codec.field("max", codec.int(), get: fn(r: R) { r.max })
+  use n <- codec.field("n", codec.integer_between(0, max), get: fn(r: R) { r.n })
+  codec.build(fn(row) { R(max(row), n(row)) })
+}

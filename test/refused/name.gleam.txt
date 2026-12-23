@@ -1,0 +1,14 @@
+//// expect: Expected type:
+//// A field's name cannot come from the document.
+import json/blueprint/codec.{type Codec}
+
+pub type N {
+  N(name: String, v: Int)
+}
+
+pub fn c() -> Codec(N) {
+  use <- codec.record
+  use name <- codec.field("name", codec.string(), get: fn(r: N) { r.name })
+  use v <- codec.field(name, codec.int(), get: fn(r: N) { r.v })
+  codec.build(fn(row) { N(name(row), v(row)) })
+}
