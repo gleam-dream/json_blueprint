@@ -30,6 +30,7 @@
 
 import gleam/float
 import gleam/int
+import gleam/list
 import gleam/order.{type Order}
 
 /// An exact JSON number.
@@ -135,10 +136,6 @@ fn native_byte_codes(value: String) -> List(Int)
 @external(javascript, "../../json_number_ffi.mjs", "ascii_string")
 fn native_ascii_string(bytes: List(Int)) -> String
 
-@external(erlang, "json_number_ffi", "integer_to_string")
-@external(javascript, "../../json_number_ffi.mjs", "integer_to_string")
-fn native_integer_to_string(value: Int) -> String
-
 @external(erlang, "json_number_ffi", "validate_native_int")
 @external(javascript, "../../json_number_ffi.mjs", "validate_native_int")
 fn native_validate_native_int(
@@ -214,58 +211,49 @@ pub fn parse(token: String, limits: Limits) -> Result(Number, NumberError) {
 @internal
 pub fn from_json_token(token: String) -> Result(Number, NumberError) {
   let #(negative, chars) = strip_negative_sign(native_byte_codes(token))
-  case split_exponent(chars, []) {
+  let #(mantissa, exponent) = split_exponent(chars, [])
+  case validated_significand(split_decimal(mantissa, [])) {
     Error(_) -> Error(InvalidSyntax)
-    Ok(#(mantissa, exponent)) ->
-      case split_decimal(mantissa, []) {
-        Error(_) -> Error(InvalidSyntax)
-        Ok(decimal) ->
-          case validated_significand(decimal) {
-            Error(_) -> Error(InvalidSyntax)
-            Ok(#(integers, fractions)) ->
-              case valid_exponent_shape(exponent) {
-                False -> Error(InvalidSyntax)
-                True -> {
-                  let digits = drop_leading_zeroes(append(integers, fractions))
-                  case digits {
-                    [] -> Ok(zero)
-                    _ ->
-                      case unrestricted_exponent(exponent) {
-                        Error(error) -> Error(error)
-                        Ok(written) -> {
-                          let #(coefficient, removed) =
-                            trim_trailing_zeroes(digits, 0)
-                          let normalized =
-                            written + { removed - list_length(fractions) }
-                          case
-                            native_validate_native_int(
-                              normalized,
-                              NonFiniteInteger,
-                              NonIntegerValue,
-                              UnsafeNativeInteger,
-                            )
-                          {
-                            Error(_) -> Error(ExponentOutOfRange)
-                            Ok(_) ->
-                              case
-                                native_validate_native_int(
-                                  normalized + list_length(coefficient),
-                                  NonFiniteInteger,
-                                  NonIntegerValue,
-                                  UnsafeNativeInteger,
-                                )
-                              {
-                                Error(_) -> Error(ExponentOutOfRange)
-                                Ok(_) ->
-                                  Ok(make(negative, coefficient, normalized))
-                              }
-                          }
-                        }
+    Ok(#(integers, fractions)) ->
+      case valid_exponent_shape(exponent) {
+        False -> Error(InvalidSyntax)
+        True -> {
+          let digits = drop_leading_zeroes(list.append(integers, fractions))
+          case digits {
+            [] -> Ok(zero)
+            _ ->
+              case unrestricted_exponent(exponent) {
+                Error(error) -> Error(error)
+                Ok(written) -> {
+                  let #(coefficient, removed) = trim_trailing_zeroes(digits, 0)
+                  let normalized =
+                    written + { removed - list.length(fractions) }
+                  case
+                    native_validate_native_int(
+                      normalized,
+                      NonFiniteInteger,
+                      NonIntegerValue,
+                      UnsafeNativeInteger,
+                    )
+                  {
+                    Error(_) -> Error(ExponentOutOfRange)
+                    Ok(_) ->
+                      case
+                        native_validate_native_int(
+                          normalized + list.length(coefficient),
+                          NonFiniteInteger,
+                          NonIntegerValue,
+                          UnsafeNativeInteger,
+                        )
+                      {
+                        Error(_) -> Error(ExponentOutOfRange)
+                        Ok(_) -> Ok(make(negative, coefficient, normalized))
                       }
                   }
                 }
               }
           }
+        }
       }
   }
 }
@@ -302,35 +290,28 @@ fn parse_within_token_limit(
 ) -> Result(Number, NumberError) {
   let chars = native_byte_codes(token)
   let #(negative, unsigned_chars) = strip_negative_sign(chars)
-  case split_exponent(unsigned_chars, []) {
+  let #(mantissa, exponent_part) = split_exponent(unsigned_chars, [])
+  case validated_significand(split_decimal(mantissa, [])) {
     Error(Nil) -> Error(InvalidSyntax)
-    Ok(#(mantissa, exponent_part)) ->
-      case split_decimal(mantissa, []) {
-        Error(Nil) -> Error(InvalidSyntax)
-        Ok(decimal_part) ->
-          case validated_significand(decimal_part) {
-            Error(Nil) -> Error(InvalidSyntax)
-            Ok(#(integer_digits, fraction_digits)) ->
-              case valid_exponent_shape(exponent_part) {
-                False -> Error(InvalidSyntax)
-                True -> {
-                  let raw_digit_count =
-                    list_length(integer_digits) + list_length(fraction_digits)
-                  case raw_digit_count > max_significand_digits {
-                    True -> Error(TooManySignificandDigits)
-                    False ->
-                      normalize_parsed_number(
-                        native_byte_length(token),
-                        max_abs_exponent,
-                        negative,
-                        integer_digits,
-                        fraction_digits,
-                        exponent_part,
-                      )
-                  }
-                }
-              }
+    Ok(#(integer_digits, fraction_digits)) ->
+      case valid_exponent_shape(exponent_part) {
+        False -> Error(InvalidSyntax)
+        True -> {
+          let raw_digit_count =
+            list.length(integer_digits) + list.length(fraction_digits)
+          case raw_digit_count > max_significand_digits {
+            True -> Error(TooManySignificandDigits)
+            False ->
+              normalize_parsed_number(
+                native_byte_length(token),
+                max_abs_exponent,
+                negative,
+                integer_digits,
+                fraction_digits,
+                exponent_part,
+              )
           }
+        }
       }
   }
 }
@@ -344,7 +325,7 @@ fn normalize_parsed_number(
   exponent_part: ExponentPart,
 ) -> Result(Number, NumberError) {
   let significant_digits =
-    drop_leading_zeroes(append(integer_digits, fraction_digits))
+    drop_leading_zeroes(list.append(integer_digits, fraction_digits))
   let exponent_headroom = max_abs_exponent + token_length
   case parse_written_exponent(exponent_part, exponent_headroom) {
     Error(error) -> Error(error)
@@ -357,7 +338,7 @@ fn normalize_parsed_number(
           // Combine the small adjustment first: subtracting the fraction length
           // before restoring trailing zeroes can round a JavaScript exponent.
           let normalized_exponent =
-            written_exponent + { removed_zeroes - list_length(fraction_digits) }
+            written_exponent + { removed_zeroes - list.length(fraction_digits) }
           case
             normalized_exponent > max_abs_exponent
             || normalized_exponent < -max_abs_exponent
@@ -366,7 +347,7 @@ fn normalize_parsed_number(
             False ->
               case
                 exact_exponent(normalized_exponent),
-                exact_exponent(normalized_exponent + list_length(coefficient))
+                exact_exponent(normalized_exponent + list.length(coefficient))
               {
                 Ok(_), Ok(_) ->
                   Ok(make(negative, coefficient, normalized_exponent))
@@ -386,7 +367,7 @@ pub fn to_string(number: Number) -> String {
   case coefficient {
     [48] -> "0"
     _ -> {
-      let scale = exponent10 + { list_length(coefficient) - 1 }
+      let scale = exponent10 + { list.length(coefficient) - 1 }
       let mantissa = match_coefficient_digits(coefficient)
       let sign = case negative {
         True -> "-"
@@ -394,7 +375,7 @@ pub fn to_string(number: Number) -> String {
       }
       case scale {
         0 -> sign <> mantissa
-        _ -> sign <> mantissa <> "e" <> native_integer_to_string(scale)
+        _ -> sign <> mantissa <> "e" <> int.to_string(scale)
       }
     }
   }
@@ -412,7 +393,7 @@ fn match_coefficient_digits(digits: List(Int)) -> String {
 /// Compare two numbers by mathematical value.
 pub fn compare(left: Number, right: Number) -> Order {
   case left, right {
-    SmallInteger(left), SmallInteger(right) -> compare_ints(left, right)
+    SmallInteger(left), SmallInteger(right) -> int.compare(left, right)
     _, _ -> compare_parts(parts(left), parts(right))
   }
 }
@@ -440,7 +421,7 @@ fn compare_parts(
         True, False -> order.Lt
         False, True -> order.Gt
         True, True ->
-          reverse_order(compare_magnitudes(
+          order.negate(compare_magnitudes(
             left_digits,
             left_exponent,
             right_digits,
@@ -463,9 +444,9 @@ fn compare_magnitudes(
   right_digits: List(Int),
   right_exponent: Int,
 ) -> Order {
-  let left_scale = left_exponent + list_length(left_digits)
-  let right_scale = right_exponent + list_length(right_digits)
-  case compare_ints(left_scale, right_scale) {
+  let left_scale = left_exponent + list.length(left_digits)
+  let right_scale = right_exponent + list.length(right_digits)
+  case int.compare(left_scale, right_scale) {
     order.Eq -> compare_padded_digits(left_digits, right_digits)
     order -> order
   }
@@ -475,36 +456,20 @@ fn compare_padded_digits(left: List(Int), right: List(Int)) -> Order {
   case left, right {
     [], [] -> order.Eq
     [left_digit, ..left_rest], [right_digit, ..right_rest] ->
-      case compare_ints(left_digit, right_digit) {
+      case int.compare(left_digit, right_digit) {
         order.Eq -> compare_padded_digits(left_rest, right_rest)
         order -> order
       }
     [], [right_digit, ..right_rest] ->
-      case compare_ints(48, right_digit) {
+      case int.compare(48, right_digit) {
         order.Eq -> compare_padded_digits([], right_rest)
         order -> order
       }
     [left_digit, ..left_rest], [] ->
-      case compare_ints(left_digit, 48) {
+      case int.compare(left_digit, 48) {
         order.Eq -> compare_padded_digits(left_rest, [])
         order -> order
       }
-  }
-}
-
-fn compare_ints(left: Int, right: Int) -> Order {
-  case left {
-    _ if left < right -> order.Lt
-    _ if left > right -> order.Gt
-    _ -> order.Eq
-  }
-}
-
-fn reverse_order(order: Order) -> Order {
-  case order {
-    order.Lt -> order.Gt
-    order.Eq -> order.Eq
-    order.Gt -> order.Lt
   }
 }
 
@@ -517,7 +482,7 @@ pub fn to_int(
 ) -> Result(Int, IntegerProjectionError) {
   case number {
     SmallInteger(value) ->
-      case decimal_digit_count(absolute(value), 1) > max_digits {
+      case decimal_digit_count(int.absolute_value(value), 1) > max_digits {
         True -> Error(IntegerDigitLimitExceeded)
         False -> Ok(value)
       }
@@ -536,7 +501,7 @@ fn decimal_to_int_exact(
       case exponent10 < 0 {
         True -> Error(FractionalInteger)
         False -> {
-          let output_digits = list_length(coefficient) + exponent10
+          let output_digits = list.length(coefficient) + exponent10
           case output_digits > max_digits {
             True -> Error(IntegerDigitLimitExceeded)
             False ->
@@ -702,7 +667,7 @@ pub fn to_float_exact(number: Number) -> Result(Float, FloatProjectionError) {
 }
 
 fn trim_trailing_zeroes(digits: List(Int), exponent: Int) -> #(List(Int), Int) {
-  remove_trailing_zeroes_reversed(reverse_list(digits), exponent)
+  remove_trailing_zeroes_reversed(list.reverse(digits), exponent)
 }
 
 fn remove_trailing_zeroes_reversed(
@@ -711,23 +676,7 @@ fn remove_trailing_zeroes_reversed(
 ) -> #(List(Int), Int) {
   case reversed_digits {
     [48, ..rest] -> remove_trailing_zeroes_reversed(rest, exponent + 1)
-    _ -> #(reverse_list(reversed_digits), exponent)
-  }
-}
-
-fn digit_value(digit: Int) -> Int {
-  case digit {
-    48 -> 0
-    49 -> 1
-    50 -> 2
-    51 -> 3
-    52 -> 4
-    53 -> 5
-    54 -> 6
-    55 -> 7
-    56 -> 8
-    57 -> 9
-    _ -> 0
+    _ -> #(list.reverse(reversed_digits), exponent)
   }
 }
 
@@ -738,49 +687,27 @@ fn strip_negative_sign(chars: List(Int)) -> #(Bool, List(Int)) {
   }
 }
 
+// A second marker stays in the exponent, which then fails as not all digits.
 fn split_exponent(
   chars: List(Int),
   before_reversed: List(Int),
-) -> Result(#(List(Int), ExponentPart), Nil) {
+) -> #(List(Int), ExponentPart) {
   case chars {
-    [] -> Ok(#(reverse_list(before_reversed), NoExponent))
-    [character, ..rest] if character == 101 || character == 69 ->
-      case contains_exponent_marker(rest) {
-        True -> Error(Nil)
-        False -> Ok(#(reverse_list(before_reversed), HasExponent(rest)))
-      }
+    [] -> #(list.reverse(before_reversed), NoExponent)
+    [character, ..rest] if character == 101 || character == 69 -> #(
+      list.reverse(before_reversed),
+      HasExponent(rest),
+    )
     [character, ..rest] -> split_exponent(rest, [character, ..before_reversed])
   }
 }
 
-fn contains_exponent_marker(chars: List(Int)) -> Bool {
+// A second point stays in the fraction, which then fails as not all digits.
+fn split_decimal(chars: List(Int), before_reversed: List(Int)) -> DecimalPart {
   case chars {
-    [] -> False
-    [character, ..rest] ->
-      character == 101 || character == 69 || contains_exponent_marker(rest)
-  }
-}
-
-fn split_decimal(
-  chars: List(Int),
-  before_reversed: List(Int),
-) -> Result(DecimalPart, Nil) {
-  case chars {
-    [] -> Ok(IntegerPart(reverse_list(before_reversed)))
-    [46, ..rest] ->
-      case contains_decimal_point(rest) {
-        True -> Error(Nil)
-        False -> Ok(FractionalPart(reverse_list(before_reversed), rest))
-      }
+    [] -> IntegerPart(list.reverse(before_reversed))
+    [46, ..rest] -> FractionalPart(list.reverse(before_reversed), rest)
     [character, ..rest] -> split_decimal(rest, [character, ..before_reversed])
-  }
-}
-
-fn contains_decimal_point(chars: List(Int)) -> Bool {
-  case chars {
-    [] -> False
-    [46, ..] -> True
-    [_, ..rest] -> contains_decimal_point(rest)
   }
 }
 
@@ -813,25 +740,11 @@ fn valid_integer_digits(chars: List(Int)) -> Bool {
 }
 
 fn nonzero_digit(digit: Int) -> Bool {
-  case digit {
-    49 -> True
-    50 -> True
-    51 -> True
-    52 -> True
-    53 -> True
-    54 -> True
-    55 -> True
-    56 -> True
-    57 -> True
-    _ -> False
-  }
+  digit >= 49 && digit <= 57
 }
 
 fn all_digits(chars: List(Int)) -> Bool {
-  case chars {
-    [] -> True
-    [digit, ..rest] -> is_digit(digit) && all_digits(rest)
-  }
+  list.all(chars, is_digit)
 }
 
 fn is_digit(digit: Int) -> Bool {
@@ -909,7 +822,7 @@ fn parse_bounded_digits(
   case digits {
     [] -> exact_exponent(current)
     [digit, ..rest] -> {
-      let next = current * 10 + digit_value(digit)
+      let next = current * 10 + { digit - 48 }
       case next > max_value {
         True -> Error(Nil)
         False -> parse_bounded_digits(rest, max_value, next)
@@ -925,35 +838,6 @@ fn drop_leading_zeroes(chars: List(Int)) -> List(Int) {
   }
 }
 
-fn reverse_list(items: List(a)) -> List(a) {
-  reverse_acc(items, [])
-}
-
-fn reverse_acc(items: List(a), reversed: List(a)) -> List(a) {
-  case items {
-    [] -> reversed
-    [item, ..rest] -> reverse_acc(rest, [item, ..reversed])
-  }
-}
-
-fn list_length(items: List(a)) -> Int {
-  list_length_acc(items, 0)
-}
-
-fn list_length_acc(items: List(a), length: Int) -> Int {
-  case items {
-    [] -> length
-    [_, ..rest] -> list_length_acc(rest, length + 1)
-  }
-}
-
-fn append(left: List(a), right: List(a)) -> List(a) {
-  case left {
-    [] -> right
-    [item, ..rest] -> [item, ..append(rest, right)]
-  }
-}
-
 const zero = SmallInteger(0)
 
 /// Build the canonical representation from a sign, coefficient digit codes
@@ -964,7 +848,7 @@ fn make(negative: Bool, coefficient: List(Int), exponent10: Int) -> Number {
     _ ->
       case
         exponent10 >= 0
-        && list_length(coefficient) + exponent10 <= small_integer_digits
+        && list.length(coefficient) + exponent10 <= small_integer_digits
       {
         True -> {
           let magnitude = scale_by_ten(digits_value(coefficient, 0), exponent10)
@@ -983,7 +867,7 @@ fn parts(number: Number) -> #(Bool, List(Int), Int) {
   case number {
     SmallInteger(0) -> #(False, [48], 0)
     SmallInteger(value) -> {
-      let digits = native_byte_codes(native_integer_to_string(absolute(value)))
+      let digits = native_byte_codes(int.to_string(int.absolute_value(value)))
       let #(coefficient, exponent10) = trim_trailing_zeroes(digits, 0)
       #(value < 0, coefficient, exponent10)
     }
@@ -998,7 +882,7 @@ fn parts(number: Number) -> #(Bool, List(Int), Int) {
 fn digits_value(digits: List(Int), accumulator: Int) -> Int {
   case digits {
     [] -> accumulator
-    [digit, ..rest] -> digits_value(rest, accumulator * 10 + digit_value(digit))
+    [digit, ..rest] -> digits_value(rest, accumulator * 10 + { digit - 48 })
   }
 }
 
@@ -1006,13 +890,6 @@ fn scale_by_ten(value: Int, exponent10: Int) -> Int {
   case exponent10 <= 0 {
     True -> value
     False -> scale_by_ten(value * 10, exponent10 - 1)
-  }
-}
-
-fn absolute(value: Int) -> Int {
-  case value < 0 {
-    True -> 0 - value
-    False -> value
   }
 }
 

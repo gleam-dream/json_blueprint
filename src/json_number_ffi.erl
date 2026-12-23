@@ -3,7 +3,6 @@
     byte_length/1,
     byte_codes/1,
     ascii_string/1,
-    integer_to_string/1,
     validate_native_int/4,
     float_parts/1,
     parse_float_candidate/4,
@@ -17,8 +16,6 @@ byte_length(Value) when is_binary(Value) -> byte_size(Value).
 byte_codes(Value) when is_binary(Value) -> binary_to_list(Value).
 
 ascii_string(Bytes) when is_list(Bytes) -> list_to_binary(Bytes).
-
-integer_to_string(Value) when is_integer(Value) -> integer_to_binary(Value).
 
 validate_native_int(Value, _OnNonFinite, _OnFractional, _OnUnsupported) when is_integer(Value) ->
     {ok, integer_to_binary(Value)};
