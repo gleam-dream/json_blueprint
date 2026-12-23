@@ -1,8 +1,9 @@
 //// Exact JSON numbers and their checked conversions to `Int` and `Float`.
 ////
 //// A `Number` keeps the decimal value of a JSON number token exactly, with no
-//// rounding, so `1.10` equals `1.1` and `1e2` equals `100`. `parse` reads a
-//// token within `Limits` on token bytes, significant digits and exponent
+//// rounding, so `1.10` equals `1.1` and `1e2` equals `100`. It does not keep
+//// the spelling: for `20.0`, `value.to_string` writes `20`, and `to_string`
+//// here writes `2e1`. `parse` reads a token within `Limits` on token bytes, significant digits and exponent
 //// size; `default_limits()` is 1,024 bytes, 800 digits and exponent 1,200,
 //// which admits the exact decimal expansion of every finite binary64 value.
 ////
@@ -36,8 +37,11 @@ import gleam/result
 
 /// An exact JSON number.
 ///
-/// The representation is canonical, so two `Number` values are equal exactly
-/// when they denote the same mathematical value.
+/// Two numbers are equal, with `==`, exactly when they have the same value:
+/// `1.0` equals `1.00`, `-0` equals `0`, and numbers of any length differ if
+/// one digit of their value differs. This is the package's one definition of
+/// equal numbers; `compare` returns `order.Eq` for the same pairs. How a
+/// number was written is not kept.
 pub opaque type Number {
   /// An integer whose magnitude has at most `small_integer_digits` digits,
   /// stored as a native integer. Such values are exact on every target.

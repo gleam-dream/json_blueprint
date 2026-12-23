@@ -52,7 +52,8 @@ authorization, protocol policy, and effects in custom callbacks.
   field against another, and `recursive` reads types that contain themselves.
 - Encode and decode failures carry JSON paths, and definition mistakes have
   typed errors. Native parse-error locations are unavailable.
-- `value.parse` admits bounded text, preserves exact JSON numbers, and rejects
+- `value.parse` admits bounded text, keeps the exact value of each number,
+  though not its spelling (`20.0` is written as `20`), and rejects
   repeated object keys. `Value` can also bridge to `gleam/json` and
   `gleam/dynamic/decode`.
 - Runtime `Contract`s load schemas, validate `Value`s, and decode validated
