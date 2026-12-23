@@ -16,6 +16,7 @@ import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures
+import stopping
 
 const max_safe_integer = 9_007_199_254_740_991
 
@@ -143,7 +144,7 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   let generated = order_codec.order_codec()
   let order = sample_order()
 
-  codec.check(generated) |> result.is_ok |> should.be_true
+  codec.schema(generated) |> result.is_ok |> should.be_true
   codec.schema_json(generated) |> should.equal(codec.schema_json(runtime))
   let assert Ok(schema) = codec.schema(generated)
   codec.schema_document(schema)
@@ -604,46 +605,36 @@ pub fn integer_between_definitions_are_total_test() {
   |> string.contains("generated.decode_integer_between(-7, -7, raw)")
   |> should.be_true
 
-  // Reversed bounds are a definition mistake that compile reports.
-  let reversed = codegen.integer_between(5, 1)
-  codec.check(codegen.runtime(reversed))
-  |> should.equal(Error(codec.ReversedIntegerBounds(5, 1)))
-  codegen.compile("generated/reversed", "reversed", reversed)
-  |> should.equal(
-    Error(codegen.InvalidDefinition(codec.ReversedIntegerBounds(5, 1))),
-  )
-  let nested = codegen.object(codegen.required("n", reversed))
-  codegen.compile("generated/reversed", "reversed", nested)
-  |> should.equal(
-    Error(codegen.InvalidDefinition(codec.ReversedIntegerBounds(5, 1))),
+  // Reversed bounds stop where they are written, as in `codec`.
+  stopping.with(
+    fn() { codegen.integer_between(5, 1) },
+    codec.ReversedIntegerBounds(5, 1),
   )
 }
 
 @target(javascript)
-pub fn integer_between_unsafe_bounds_are_reported_by_compile_test() {
-  let unsafe = codegen.integer_between(0, max_safe_integer + 1)
-  codegen.compile("generated/unsafe", "unsafe", unsafe)
-  |> should.equal(
-    Error(
-      codegen.InvalidDefinition(codec.UnsafeIntegerBound(max_safe_integer + 1)),
-    ),
+pub fn integer_between_unsafe_bounds_stop_test() {
+  let bound = 9_007_199_254_740_992
+  stopping.with(
+    fn() { codegen.integer_between(0, bound) },
+    codec.UnsafeIntegerBound(bound),
+  )
+  stopping.with(
+    fn() { codegen.integer_between(-bound, 0) },
+    codec.UnsafeIntegerBound(-bound),
   )
 }
 
-pub fn duplicate_property_names_are_reported_by_compile_test() {
+pub fn duplicate_property_names_stop_test() {
   let properties =
     codegen.combine(
       codegen.required("id", codegen.int()),
       codegen.required("name", codegen.string()),
     )
     |> codegen.combine(codegen.optional("id", codegen.string()))
-  let definition = codegen.object(properties)
-
-  codec.check(codegen.runtime(definition))
-  |> should.equal(Error(codec.DuplicateFieldName("id")))
-  codegen.compile("generated/duplicate", "duplicate", definition)
-  |> should.equal(
-    Error(codegen.InvalidDefinition(codec.DuplicateFieldName("id"))),
+  stopping.with(
+    fn() { codegen.object(properties) },
+    codec.DuplicateFieldName("id"),
   )
 
   // Distinct names compile.
@@ -676,31 +667,16 @@ pub fn enum_definition_mistakes_are_reported_by_compile_test() {
       "materialize_fixtures.Pending",
     )
 
-  let assert Ok(repeated_label) =
-    codegen.string_enum("materialize_fixtures.OrderStatus", [
-      pending,
-      pending_again,
-    ])
-  codegen.compile("generated/status", "status", repeated_label)
-  |> should.equal(
-    Error(codegen.InvalidDefinition(codec.DuplicateEnumLabel("pending"))),
-  )
-
-  let assert Ok(repeated_value) =
-    codegen.string_enum("materialize_fixtures.OrderStatus", [
-      pending,
-      also_pending,
-    ])
-  codegen.compile("generated/status", "status", repeated_value)
-  |> should.equal(
-    Error(codegen.InvalidDefinition(codec.DuplicateEnumValue("also pending"))),
-  )
-
-  let assert Ok(empty) =
-    codegen.string_enum("materialize_fixtures.OrderStatus", [])
-  codec.check(codegen.runtime(empty)) |> should.equal(Error(codec.EmptyEnum))
-  codegen.compile("generated/status", "status", empty)
-  |> should.equal(Error(codegen.InvalidDefinition(codec.EmptyEnum)))
+  let mistake = fn(variants) {
+    let assert Error(codegen.InvalidDefinition(error)) =
+      codegen.string_enum("materialize_fixtures.OrderStatus", variants)
+    error
+  }
+  mistake([pending, pending_again])
+  |> should.equal(codec.DuplicateEnumLabel("pending"))
+  mistake([pending, also_pending])
+  |> should.equal(codec.DuplicateEnumValue("also pending"))
+  mistake([]) |> should.equal(codec.EmptyEnum)
 }
 
 // --- helpers ----------------------------------------------------------------------

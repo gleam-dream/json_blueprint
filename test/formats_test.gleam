@@ -9,6 +9,7 @@ import gleam/string
 import json/blueprint/codec.{type Codec}
 import json/blueprint/contract
 import json/blueprint/value
+import stopping
 
 @external(erlang, "codec_test_ffi", "panic_message")
 @external(javascript, "./codec_test_ffi.mjs", "panic_message")
@@ -292,21 +293,27 @@ fn overlapping_codec() -> Codec(Loose) {
 }
 
 pub fn formats_that_share_a_document_are_a_definition_mistake_test() {
-  let assert Error(codec.OverlappingFormats(0, 1)) =
-    codec.check(overlapping_codec())
-  let assert Error(codec.OverlappingFormats(0, 1)) =
-    codec.check(
-      codec.formats({
-        use first <- codec.format(v1_codec(), fn(item) { item })
-        use second <- codec.format(v1_codec(), fn(item) { item })
-        codec.format_of(fn(item) {
-          case item {
-            V1("") -> first(item)
-            _ -> second(item)
-          }
-        })
-      }),
-    )
+  stopping.with(
+    fn() { codec.schema(overlapping_codec()) },
+    codec.OverlappingFormats(0, 1),
+  )
+  stopping.with(
+    fn() {
+      codec.schema(
+        codec.formats({
+          use first <- codec.format(v1_codec(), fn(item) { item })
+          use second <- codec.format(v1_codec(), fn(item) { item })
+          codec.format_of(fn(item) {
+            case item {
+              V1("") -> first(item)
+              _ -> second(item)
+            }
+          })
+        }),
+      )
+    },
+    codec.OverlappingFormats(0, 1),
+  )
   let assert Ok(message) =
     panic_message(fn() { codec.encode(overlapping_codec(), Strict(V1("a"))) })
   assert string.contains(message, "formats 0 and 1 can match the same document")
@@ -316,10 +323,10 @@ pub fn formats_that_share_a_document_are_a_definition_mistake_test() {
 
 pub fn disjoint_shapes_are_accepted_test() {
   // A required member the other format lacks.
-  let assert Ok(_) = codec.check(record_codec())
+  let assert Ok(_) = codec.schema(record_codec())
   // Enums without a shared label.
   let assert Ok(_) =
-    codec.check(
+    codec.schema(
       codec.formats({
         use a <- codec.format(codec.string_enum([#("a", 1)]), Count)
         use b <- codec.format(codec.string_enum([#("b", 2)]), Count)
@@ -338,7 +345,7 @@ pub fn disjoint_shapes_are_accepted_test() {
       codec.match(count)
     })
   let assert Ok(_) =
-    codec.check(
+    codec.schema(
       codec.formats({
         use union <- codec.format(tagged, Count)
         use plain <- codec.format(v1_codec(), fn(r: V1) { Text(r.id) })
@@ -351,24 +358,32 @@ pub fn disjoint_shapes_are_accepted_test() {
       }),
     )
   // An integer and any value share every integer.
-  let assert Error(codec.OverlappingFormats(0, 1)) =
-    codec.check(
-      codec.formats({
-        use whole <- codec.format(codec.int(), Count)
-        use any <- codec.format(codec.value(), fn(_) { Count(0) })
-        codec.format_of(fn(item) {
-          case item {
-            Count(item) -> whole(item)
-            Text(_) -> any(value.Null)
-          }
-        })
-      }),
-    )
+  stopping.with(
+    fn() {
+      codec.schema(
+        codec.formats({
+          use whole <- codec.format(codec.int(), Count)
+          use any <- codec.format(codec.value(), fn(_) { Count(0) })
+          codec.format_of(fn(item) {
+            case item {
+              Count(item) -> whole(item)
+              Text(_) -> any(value.Null)
+            }
+          })
+        }),
+      )
+    },
+    codec.OverlappingFormats(0, 1),
+  )
 }
 
 pub fn no_formats_is_a_definition_mistake_test() {
-  let assert Error(codec.EmptyFormats) =
-    codec.check(codec.formats(codec.format_of(fn(_: Record) { panic })))
+  stopping.with(
+    fn() {
+      codec.schema(codec.formats(codec.format_of(fn(_: Record) { panic })))
+    },
+    codec.EmptyFormats,
+  )
 }
 
 /// Without a schema the overlap cannot be checked, so the first listed
@@ -392,7 +407,7 @@ pub fn a_format_without_a_schema_is_read_in_the_listed_order_test() {
         }
       })
     })
-  let assert Ok(_) = codec.check(either)
+  assert codec.schema(either) == Error(codec.UnknownSchema)
   let assert Error(codec.UnknownSchema) = codec.schema(either)
   let assert Ok(Strict(V1("a"))) = codec.decode_json(either, v1_document)
   let assert Ok(Optional(GetterTrick("a", Some("n")))) =
@@ -423,7 +438,7 @@ pub fn a_value_tagged_by_another_set_panics_test() {
         outer(V1("x"))
       })
     })
-  let assert Ok(_) = codec.check(leaking)
+  let assert Ok(_) = codec.schema(leaking)
   let assert Ok(message) =
     panic_message(fn() { codec.encode(leaking, RecordV1(V1("x"))) })
   assert string.contains(message, "tagged by another")
@@ -508,28 +523,54 @@ fn without_schema() -> Codec(String) {
 /// A mistake inside one format is a mistake of the set, so the set is refused
 /// for a document in another format too.
 pub fn a_mistake_inside_one_format_refuses_the_set_test() {
-  let set =
+  let set = fn() {
     three_formats(
       codec.string_enum([#("a", "a")]),
       codec.string_enum([]),
       codec.string_enum([#("c", "c")]),
     )
-  let assert Error(codec.EmptyEnum) = codec.check(set)
-  let assert Ok(message) = panic_message(fn() { codec.encode(set, #(0, "a")) })
+  }
+  stopping.with(fn() { codec.schema(set()) }, codec.EmptyEnum)
+  let assert Ok(message) =
+    panic_message(fn() { codec.encode(set(), #(0, "a")) })
   assert string.contains(message, "enum")
-  let assert Ok(_) = panic_message(fn() { codec.decode_json(set, "\"a\"") })
+  let assert Ok(_) = panic_message(fn() { codec.decode_json(set(), "\"a\"") })
 }
 
 /// A format without a schema does not switch the check off for the others.
 pub fn formats_with_schemas_are_compared_beside_one_without_test() {
-  let assert Error(codec.OverlappingFormats(0, 1)) =
-    codec.check(three_formats(codec.string(), codec.string(), without_schema()))
-  let assert Error(codec.OverlappingFormats(0, 2)) =
-    codec.check(three_formats(codec.string(), without_schema(), codec.string()))
-  let assert Error(codec.OverlappingFormats(1, 2)) =
-    codec.check(three_formats(without_schema(), codec.string(), codec.string()))
-  let assert Ok(_) =
-    codec.check(three_formats(
+  stopping.with(
+    fn() {
+      codec.schema(three_formats(
+        codec.string(),
+        codec.string(),
+        without_schema(),
+      ))
+    },
+    codec.OverlappingFormats(0, 1),
+  )
+  stopping.with(
+    fn() {
+      codec.schema(three_formats(
+        codec.string(),
+        without_schema(),
+        codec.string(),
+      ))
+    },
+    codec.OverlappingFormats(0, 2),
+  )
+  stopping.with(
+    fn() {
+      codec.schema(three_formats(
+        without_schema(),
+        codec.string(),
+        codec.string(),
+      ))
+    },
+    codec.OverlappingFormats(1, 2),
+  )
+  let assert Error(codec.UnknownSchema) =
+    codec.schema(three_formats(
       codec.string_enum([#("a", "a")]),
       without_schema(),
       codec.string_enum([#("c", "c")]),

@@ -2,17 +2,12 @@
 ////
 //// Some enums come from data: the source ids offered to one model call, the
 //// stages configured for one tenant. The typed-definition generator cannot
-//// produce them, so build them with combinators. This module shows the 2.1.x
-//// form: capture the small data, the label pairs converted once, and build
-//// `codec.string_enum` inside the field that uses it, because a prebuilt enum
-//// codec bound before the `use` chain would be captured by every later
-//// continuation and copied once per callback when the codec is sent to
-//// another process. With a minimum of 2.2.0, build the enum once before the
-//// chain instead: it is copied once, and the form here rebuilds and re-checks
-//// it on every conversion.
+//// produce them, so build them with combinators.
 ////
-//// Labels from data can repeat, so check the codec once where the data
-//// arrives; `codec.check` returns the problem instead of panicking later.
+//// Labels from data can repeat, and `codec.string_enum` stops the program on
+//// a repeated label. `codec.try_string_enum` returns the mistake instead, so
+//// use it where the data arrives. The enum is made once, outside the record,
+//// so using the record does not check the labels again.
 
 import gleam/list
 import gleam/option.{type Option}
@@ -24,18 +19,19 @@ pub type Citation {
 }
 
 // snips-start: citation-codec
-/// The citation codec for one run, which may cite only `offered` sources.
-pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
-  // Small data: one label pair per offered id, converted once.
-  let labels = list.map(offered, fn(id) { #(id, id) })
+/// The citation codec for one run, which may cite only `offered` sources, or
+/// why those ids cannot label an enum.
+pub fn citation_codec(
+  offered: List(String),
+) -> Result(Codec(Citation), codec.DefinitionError) {
+  use source_id <- result.map(
+    codec.try_string_enum(list.map(offered, fn(id) { #(id, id) })),
+  )
   use <- codec.record
   use claim <- codec.field("claim", codec.string(), get: fn(c) { c.claim })
-  use source_ids <- codec.field(
-    "source_ids",
-    // The enum codec is built here, where the field uses it.
-    codec.list(codec.string_enum(labels)),
-    get: fn(c) { c.source_ids },
-  )
+  use source_ids <- codec.field("source_ids", codec.list(source_id), get: fn(c) {
+    c.source_ids
+  })
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
   codec.build(fn(row) {
     Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
@@ -44,17 +40,9 @@ pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
 
 // snips-end: citation-codec
 
-/// The codec for `offered`, or why those ids cannot label an enum.
-pub fn checked_citation_codec(
-  offered: List(String),
-) -> Result(Codec(Citation), codec.DefinitionError) {
-  let citation = citation_codec(offered)
-  codec.check(citation) |> result.replace(citation)
-}
-
 /// Runs the example and returns what it shows.
 pub fn demonstrate() -> String {
-  let assert Ok(citation) = checked_citation_codec(["doc-1", "doc-2"])
+  let assert Ok(citation) = citation_codec(["doc-1", "doc-2"])
   let text = "{\"claim\":\"Paid in May\",\"source_ids\":[\"doc-2\"]}"
   let assert Ok(decoded) = codec.decode_json(citation, text)
   assert decoded == Citation("Paid in May", ["doc-2"], option.None)
@@ -65,7 +53,7 @@ pub fn demonstrate() -> String {
     )
   let refused = codec.describe_decode_error(error)
   assert refused == "$[\"source_ids\"][0]: unknown enum label"
-  let assert Error(_) = checked_citation_codec(["doc-1", "doc-1"])
+  let assert Error(_) = citation_codec(["doc-1", "doc-1"])
   let assert Ok(schema) = codec.schema_json(citation)
   "decoded: "
   <> decoded.claim

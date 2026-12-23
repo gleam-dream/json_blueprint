@@ -9,6 +9,7 @@ import json/blueprint/codec.{type Codec, DecodeError, EncodeError, Field, Index}
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
+import stopping
 
 pub type Priority {
   Low
@@ -736,40 +737,54 @@ pub fn describe_adds_a_description_test() {
 
 // --- definitions ---------------------------------------------------------------
 
-pub fn check_reports_definition_mistakes_test() {
-  let assert Error(codec.EmptyEnum) = codec.check(codec.string_enum([]))
-  codec.check(codec.string_enum([#("same", Low), #("same", Normal)]))
-  |> should.equal(Error(codec.DuplicateEnumLabel("same")))
-  codec.check(codec.string_enum([#("low", Low), #("other", Low)]))
-  |> should.equal(Error(codec.DuplicateEnumValue("other")))
-  codec.check(codec.integer_between(10, 5))
-  |> should.equal(Error(codec.ReversedIntegerBounds(10, 5)))
-  codec.check(codec.number_between(int_num(1), int_num(0)))
-  |> should.equal(Error(codec.ReversedNumberBounds(int_num(1), int_num(0))))
+pub fn definition_mistakes_stop_test() {
+  stopping.with(fn() { codec.schema(codec.string_enum([])) }, codec.EmptyEnum)
+  stopping.with(
+    fn() {
+      codec.schema(codec.string_enum([#("same", Low), #("same", Normal)]))
+    },
+    codec.DuplicateEnumLabel("same"),
+  )
+  stopping.with(
+    fn() { codec.schema(codec.string_enum([#("low", Low), #("other", Low)])) },
+    codec.DuplicateEnumValue("other"),
+  )
+  stopping.with(
+    fn() { codec.schema(codec.integer_between(10, 5)) },
+    codec.ReversedIntegerBounds(10, 5),
+  )
+  stopping.with(
+    fn() { codec.schema(codec.number_between(int_num(1), int_num(0))) },
+    codec.ReversedNumberBounds(int_num(1), int_num(0)),
+  )
   let repeated = {
     use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(p) { p.0 })
     use b <- codec.field("a", codec.int(), get: fn(p) { p.1 })
     codec.build(fn(row) { #(a(row), b(row)) })
   }
-  codec.check(repeated) |> should.equal(Error(codec.DuplicateFieldName("a")))
+  stopping.with(fn() { codec.schema(repeated) }, codec.DuplicateFieldName("a"))
   let both_optional = {
     use <- codec.record
     use a <- codec.optional_field("a", codec.int(), get: fn(p) { p.0 })
     use b <- codec.optional_field("a", codec.int(), get: fn(p) { p.1 })
     codec.build(fn(row) { #(a(row), b(row)) })
   }
-  codec.check(both_optional)
-  |> should.equal(Error(codec.DuplicateFieldName("a")))
+  stopping.with(
+    fn() { codec.schema(both_optional) },
+    codec.DuplicateFieldName("a"),
+  )
   let one_optional = {
     use <- codec.record
     use a <- codec.optional_field("a", codec.int(), get: fn(p) { p.0 })
     use b <- codec.field("a", codec.int(), get: fn(p) { p.1 })
     codec.build(fn(row) { #(a(row), b(row)) })
   }
-  codec.check(one_optional)
-  |> should.equal(Error(codec.DuplicateFieldName("a")))
-  let repeated_tag =
+  stopping.with(
+    fn() { codec.schema(one_optional) },
+    codec.DuplicateFieldName("a"),
+  )
+  let repeated_tag = fn() {
     codec.union({
       use a <- codec.variant("x", codec.int(), Circle)
       use b <- codec.variant("x", codec.string(), Label)
@@ -780,50 +795,41 @@ pub fn check_reports_definition_mistakes_test() {
         }
       })
     })
-  codec.check(repeated_tag) |> should.equal(Error(codec.DuplicateTag("x")))
-  let no_variants: Codec(Shape) = codec.union(codec.match(fn(_) { panic }))
-  codec.check(no_variants) |> should.equal(Error(codec.EmptyUnion))
-  codec.check(codec.custom(
-    encode: Ok,
-    decode: Ok,
-    // Only a generated module can build a schema tree; `custom` still
-    // checks the one it is given.
-    schema: Some(
-      codec.from_tree(
-        tree.ObjectSchema([
-          tree.PropertySchema("a", True, tree.IntSchema),
-          tree.PropertySchema("a", False, tree.IntSchema),
-        ]),
-      ),
-    ),
-    placeholder: value.Null,
-  ))
-  |> should.equal(Error(codec.DuplicateFieldName("a")))
+  }
+  stopping.with(fn() { codec.schema(repeated_tag()) }, codec.DuplicateTag("x"))
+  let no_variants = fn() { codec.union(codec.match(fn(_) { panic })) }
+  stopping.with(fn() { codec.schema(no_variants()) }, codec.EmptyUnion)
 }
 
-pub fn check_finds_mistakes_inside_composites_test() {
-  let bad = codec.string_enum([#("a", 1), #("a", 2)])
-  codec.check(codec.list(bad))
-  |> should.equal(Error(codec.DuplicateEnumLabel("a")))
-  codec.check(codec.pair(codec.string(), codec.nullable(bad)))
-  |> should.equal(Error(codec.DuplicateEnumLabel("a")))
+pub fn mistakes_inside_composites_stop_test() {
+  let bad = fn() { codec.string_enum([#("a", 1), #("a", 2)]) }
+  stopping.with(
+    fn() { codec.schema(codec.list(bad())) },
+    codec.DuplicateEnumLabel("a"),
+  )
+  stopping.with(
+    fn() { codec.schema(codec.pair(codec.string(), codec.nullable(bad()))) },
+    codec.DuplicateEnumLabel("a"),
+  )
   let record = {
     use <- codec.record
-    use x <- codec.field("x", bad, get: fn(r) { r })
+    use x <- codec.field("x", bad(), get: fn(r) { r })
     codec.build(fn(row) { x(row) })
   }
-  codec.check(record) |> should.equal(Error(codec.DuplicateEnumLabel("a")))
+  stopping.with(fn() { codec.schema(record) }, codec.DuplicateEnumLabel("a"))
   // An unknown schema elsewhere does not hide a mistake.
   let unknown =
     codec.custom(encode: Ok, decode: Ok, schema: None, placeholder: value.Null)
-  codec.check(codec.pair(unknown, bad))
-  |> should.equal(Error(codec.DuplicateEnumLabel("a")))
-  codec.check(codec.string()) |> should.be_ok
+  stopping.with(
+    fn() { codec.schema(codec.pair(unknown, bad())) },
+    codec.DuplicateEnumLabel("a"),
+  )
+  codec.schema(codec.string()) |> should.be_ok
 }
 
 pub fn a_mistaken_definition_panics_with_the_key_at_first_use_test() {
-  let labels = codec.string_enum([#("draft", 1), #("draft", 2)])
-  panic_message(fn() { codec.decode_json(labels, "\"draft\"") })
+  let labels = fn() { codec.string_enum([#("draft", 1), #("draft", 2)]) }
+  panic_message(fn() { codec.decode_json(labels(), "\"draft\"") })
   |> should.equal(Ok(
     "json_blueprint: invalid codec definition: enum label \"draft\" appears twice",
   ))

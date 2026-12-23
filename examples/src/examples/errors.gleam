@@ -7,11 +7,11 @@
 //// leave input values out of a message that must not show them. `Reason` may
 //// gain variants in minor releases, so match it with a `_` branch.
 ////
-//// A codec written wrongly, such as a field named twice, an enum label
-//// repeated or reversed bounds, panics with a message naming the field, label
-//// or bounds when that part is first used. For a definition built from
-//// runtime data, call `codec.check` to get the mistake as a `DefinitionError`
-//// instead.
+//// A codec written wrongly, such as an enum label repeated or reversed bounds,
+//// panics with a message naming the label or bounds where it is written; a
+//// field named twice does so when the record is first used. For labels or
+//// bounds built from runtime data, use `codec.try_string_enum` and its
+//// siblings to get the mistake as a `DefinitionError` instead.
 
 import examples/record
 import gleam/list
@@ -32,8 +32,7 @@ pub fn explain(text: String) -> String {
 pub fn status_codec(
   labels: List(String),
 ) -> Result(codec.Codec(String), codec.DefinitionError) {
-  codec.string_enum(list.map(labels, fn(label) { #(label, label) }))
-  |> codec.check
+  codec.try_string_enum(list.map(labels, fn(label) { #(label, label) }))
 }
 
 /// Runs the example and returns what it shows.

@@ -39,8 +39,9 @@ pub fn object_root(input: Codec(a)) -> Bool {
 /// change between runs: `ticket-1`, `ticket-2` and so on in the order given.
 /// `ids` must be distinct and not empty.
 pub fn stable_choice(ids: List(String)) -> Result(Schema, DefinitionError) {
-  let choice = codec.string_enum(list.map(ids, fn(id) { #(id, id) }))
-  use choice <- result.try(codec.check(choice))
+  use choice <- result.try(
+    codec.try_string_enum(list.map(ids, fn(id) { #(id, id) })),
+  )
   let assert Ok(schema) = codec.schema(choice)
   let stand_ins =
     list.index_map(ids, fn(id, index) {

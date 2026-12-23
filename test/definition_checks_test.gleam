@@ -9,6 +9,7 @@ import json/blueprint/codec
 import json/blueprint/codegen
 import json/blueprint/contract
 import json/blueprint/value
+import stopping
 
 @external(erlang, "codec_test_ffi", "panic_message")
 @external(javascript, "./codec_test_ffi.mjs", "panic_message")
@@ -24,26 +25,38 @@ fn schema_of(item: codec.Codec(a)) -> codec.Schema {
 pub fn nested_nullable_is_a_definition_mistake_test() {
   // 3.x: check passed, and encoding Some(None) was
   // Error(EncodeError([], NullInsideNullable)).
-  let nested = codec.nullable(codec.nullable(codec.int()))
-  assert codec.check(nested) == Error(codec.NestedNullable)
+  let nested = fn() { codec.nullable(codec.nullable(codec.int())) }
+  stopping.with(fn() { codec.schema(nested()) }, codec.NestedNullable)
   let assert Ok(message) =
-    panic_message(fn() { codec.encode(nested, Some(Some(1))) })
+    panic_message(fn() { codec.encode(nested(), Some(Some(1))) })
   assert string.contains(message, "already be null")
-  assert codec.check(codec.nullable(codec.value()))
-    == Error(codec.NestedNullable)
-  assert codec.check(
-      codec.nullable(codec.describe(codec.nullable(codec.int()), "x")),
-    )
-    == Error(codec.NestedNullable)
-  assert codec.check(
-      codec.nullable(
-        codec.map(codec.nullable(codec.int()), fn(x) { x }, fn(x) { x }),
-      ),
-    )
-    == Error(codec.NestedNullable)
+  stopping.with(
+    fn() { codec.schema(codec.nullable(codec.value())) },
+    codec.NestedNullable,
+  )
+  stopping.with(
+    fn() {
+      codec.schema(
+        codec.nullable(codec.describe(codec.nullable(codec.int()), "x")),
+      )
+    },
+    codec.NestedNullable,
+  )
+  stopping.with(
+    fn() {
+      codec.schema(
+        codec.nullable(
+          codec.map(codec.nullable(codec.int()), fn(x) { x }, fn(x) { x }),
+        ),
+      )
+    },
+    codec.NestedNullable,
+  )
   let any = contract.from_schema(schema_of(codec.value()))
-  assert codec.check(codec.nullable(contract.value_codec(any)))
-    == Error(codec.NestedNullable)
+  stopping.with(
+    fn() { codec.schema(codec.nullable(contract.value_codec(any))) },
+    codec.NestedNullable,
+  )
   // A non-nullable inner codec is unchanged.
   assert codec.encode(codec.nullable(codec.int()), None) == Ok(value.Null)
   assert codec.encode_json(codec.nullable(codec.int()), Some(1)) == Ok("1")
@@ -61,8 +74,10 @@ pub fn a_format_set_that_can_write_null_is_refused_in_nullable_test() {
         }
       })
     })
-  assert codec.check(codec.nullable(maybe_or_count))
-    == Error(codec.NestedNullable)
+  stopping.with(
+    fn() { codec.schema(codec.nullable(maybe_or_count)) },
+    codec.NestedNullable,
+  )
 }
 
 pub type MaybeOrCount {
@@ -81,19 +96,17 @@ pub fn a_custom_codec_without_schema_that_writes_null_fails_to_encode_test() {
       placeholder: 0,
     )
   let wrapped = codec.nullable(writes_null)
-  let assert Ok(_) = codec.check(wrapped)
+  assert codec.schema(wrapped) == Error(codec.UnknownSchema)
   assert codec.encode(wrapped, None) == Ok(value.Null)
   assert codec.encode(wrapped, Some(1))
     == Error(codec.EncodeError([], codec.NullInsideNullable))
 }
 
 pub fn generated_nested_nullable_is_refused_test() {
-  assert codegen.compile(
-      "generated/nested",
-      "nested",
-      codegen.nullable(codegen.nullable(codegen.int())),
-    )
-    == Error(codegen.InvalidDefinition(codec.NestedNullable))
+  stopping.with(
+    fn() { codegen.nullable(codegen.nullable(codegen.int())) },
+    codec.NestedNullable,
+  )
 }
 
 // --- generated enum encoders ---------------------------------------------------

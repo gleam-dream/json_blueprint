@@ -1,10 +1,10 @@
 //// What a record promises beyond its fields: readers belong to one record,
 //// and `verify` checks across fields in both directions.
 
-import gleam/result
 import gleam/string
 import json/blueprint/codec.{type Codec}
 import json/blueprint/value
+import stopping
 
 @external(erlang, "codec_test_ffi", "panic_message")
 @external(javascript, "./codec_test_ffi.mjs", "panic_message")
@@ -80,8 +80,7 @@ fn misplaced() -> Codec(Int) {
 }
 
 pub fn a_check_at_no_field_is_a_definition_mistake_test() {
-  assert codec.check(misplaced()) |> result.replace(Nil)
-    == Error(codec.CheckAtNoField("m"))
+  stopping.with(fn() { codec.schema(misplaced()) }, codec.CheckAtNoField("m"))
   let assert Ok(message) =
     panic_message(fn() { codec.decode_json(misplaced(), "{\"n\":1}") })
   assert string.contains(message, "\"m\"")

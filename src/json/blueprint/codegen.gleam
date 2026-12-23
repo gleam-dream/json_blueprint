@@ -400,7 +400,10 @@ pub fn string_enum(
           let EnumVariant(label, item, _) = variant
           #(label, item)
         })
-      let runtime_codec = codec.string_enum(runtime_variants)
+      use runtime_codec <- result.try(
+        codec.try_string_enum(runtime_variants)
+        |> result.map_error(InvalidDefinition),
+      )
       let placeholder = case variants {
         [EnumVariant(_, _, reference), ..] ->
           normalize_reference_unchecked(reference)
@@ -547,6 +550,7 @@ pub fn combine(
 /// A closed object of the properties.
 pub fn object(properties: Properties(a, a)) -> Definition(a) {
   let Properties(build, object_type, names, lower_properties) = properties
+  codec.ensure(codec.repeated_field(names))
   // One stored closure holds the property builders; the record codec they
   // make captures a getter in several closures, so it is built on use.
   let runtime_codec =
@@ -668,9 +672,6 @@ fn compile_valid(
 ) -> Result(GeneratedModule, CompileError) {
   let Definition(runtime_codec, type_name, lower) = definition
   use type_reference <- result.try(parse_type_reference(type_name))
-  use _ <- result.try(
-    codec.check(runtime_codec) |> result.map_error(InvalidDefinition),
-  )
   let lowered = lower(name <> "_compiled")
   case lowered.native_supported {
     False -> Error(NativeNumberUnsupported)

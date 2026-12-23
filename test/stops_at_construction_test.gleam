@@ -1,0 +1,212 @@
+//// A definition mistake stops the program where it is made: in the call that
+//// makes it, before any value or document is seen. So a codec that exists is
+//// valid, except a record, whose block runs when the record is used.
+
+import gleam/list
+import gleam/option.{type Option}
+import gleam/string
+import json/blueprint/codec.{type Codec}
+import json/blueprint/number
+import json/blueprint/value
+
+@external(erlang, "codec_test_ffi", "panic_message")
+@external(javascript, "./codec_test_ffi.mjs", "panic_message")
+fn panic_message(run: fn() -> a) -> Result(String, Nil)
+
+fn stops(make: fn() -> a, because: String) -> Nil {
+  let assert Ok(message) = panic_message(make)
+  assert string.contains(message, because)
+}
+
+pub type Shape {
+  Circle(Int)
+  Label(String)
+}
+
+pub fn an_enum_stops_test() {
+  stops(fn() { codec.string_enum([]) }, "no labels")
+  stops(fn() { codec.string_enum([#("a", 1), #("a", 2)]) }, "\"a\" appears")
+  stops(fn() { codec.string_enum([#("a", 1), #("b", 1)]) }, "\"b\" repeats")
+  let many =
+    list.repeat(Nil, 20)
+    |> list.index_map(fn(_, index) { #(string.repeat("x", index % 19), index) })
+  stops(fn() { codec.string_enum(many) }, "appears twice")
+}
+
+pub fn reversed_bounds_stop_test() {
+  stops(fn() { codec.integer_between(5, 1) }, "are reversed")
+  let assert Ok(low) = number.parse("0.5", number.default_limits())
+  let assert Ok(high) = number.parse("1.5", number.default_limits())
+  stops(fn() { codec.number_between(high, low) }, "are reversed")
+}
+
+pub fn a_union_stops_test() {
+  stops(
+    fn() { codec.union(codec.match(fn(_: Shape) { panic })) },
+    "no variants",
+  )
+  stops(
+    fn() {
+      codec.union({
+        use circle <- codec.variant("x", codec.int(), Circle)
+        use label <- codec.variant("x", codec.string(), Label)
+        codec.match(fn(shape) {
+          case shape {
+            Circle(n) -> circle(n)
+            Label(s) -> label(s)
+          }
+        })
+      })
+    },
+    "\"x\" appears twice",
+  )
+}
+
+pub fn a_format_set_stops_test() {
+  stops(
+    fn() { codec.formats(codec.format_of(fn(_: Shape) { panic })) },
+    "no format",
+  )
+  stops(
+    fn() {
+      codec.formats({
+        use circle <- codec.format(codec.int(), Circle)
+        use _ <- codec.format(codec.integer_between(0, 1), Circle)
+        codec.format_of(fn(shape) {
+          case shape {
+            Circle(n) -> circle(n)
+            Label(_) -> panic
+          }
+        })
+      })
+    },
+    "can match the same document",
+  )
+}
+
+pub fn a_nullable_of_a_nullable_stops_test() {
+  let stopped = fn(inner: Codec(a)) {
+    stops(fn() { codec.nullable(inner) }, "already be null")
+  }
+  stopped(codec.nullable(codec.int()))
+  stopped(codec.value())
+  stopped(codec.describe(codec.nullable(codec.int()), "x"))
+  stopped(codec.map(codec.nullable(codec.int()), fn(x) { x }, fn(x) { x }))
+}
+
+pub type Order {
+  Order(id: Int, kind: Option(Int), items: List(Int))
+}
+
+/// The mistake is in the last field. Each document here never reaches it:
+/// the field is absent, or its list is empty, or an earlier field failed.
+fn order() -> Codec(Order) {
+  let kind = fn() { codec.string_enum([#("a", 1), #("a", 2)]) }
+  use <- codec.record
+  use id <- codec.field("id", codec.int(), get: fn(o: Order) { o.id })
+  use items <- codec.field("items", codec.list(codec.int()), get: fn(o: Order) {
+    o.items
+  })
+  use found <- codec.optional_field("kind", kind(), get: fn(o: Order) { o.kind })
+  codec.build(fn(row) {
+    Order(id: id(row), kind: found(row), items: items(row))
+  })
+}
+
+pub fn a_record_stops_whatever_the_document_reaches_test() {
+  list.each(
+    ["{\"id\":1,\"items\":[]}", "{\"id\":\"wrong\",\"items\":[]}", "[]"],
+    fn(document) {
+      stops(fn() { codec.decode_json(order(), document) }, "\"a\" appears")
+    },
+  )
+  stops(
+    fn() { codec.encode(order(), Order(1, option.None, [])) },
+    "\"a\" appears",
+  )
+}
+
+pub fn loaded_labels_and_bounds_give_an_error_test() {
+  assert codec.try_string_enum([#("a", 1), #("a", 2)])
+    == Error(codec.DuplicateEnumLabel("a"))
+  assert codec.try_integer_between(5, 1)
+    == Error(codec.ReversedIntegerBounds(5, 1))
+  let assert Ok(low) = number.parse("0.5", number.default_limits())
+  let assert Ok(high) = number.parse("1.5", number.default_limits())
+  assert codec.try_number_between(high, low)
+    == Error(codec.ReversedNumberBounds(high, low))
+  let assert Ok(labels) = codec.try_string_enum([#("a", 1), #("b", 2)])
+  assert codec.decode_json(labels, "\"b\"") == Ok(2)
+}
+
+fn repeated() -> Codec(Int) {
+  use <- codec.record
+  use a <- codec.field("a", codec.int(), get: fn(n: Int) { n })
+  use _ <- codec.field("a", codec.int(), get: fn(n: Int) { n })
+  codec.build(a)
+}
+
+/// A record's own mistakes stop as soon as anything that holds the record is
+/// used, whatever the document reaches.
+pub fn a_record_inside_a_codec_stops_whatever_the_document_reaches_test() {
+  let because = "\"a\" appears twice"
+  stops(fn() { codec.decode_json(codec.list(repeated()), "[]") }, because)
+  stops(fn() { codec.decode_json(codec.nullable(repeated()), "null") }, because)
+  let holder = {
+    use <- codec.record
+    use a <- codec.optional_field("x", repeated(), get: fn(n) { n })
+    codec.build(a)
+  }
+  stops(fn() { codec.decode_json(holder, "{}") }, because)
+  stops(fn() { codec.encode(holder, option.None) }, because)
+}
+
+pub fn a_check_placed_at_no_field_stops_test() {
+  let misplaced =
+    codec.record(fn() {
+      codec.field(
+        "total",
+        codec.int(),
+        get: fn(n: Int) { n },
+        then: codec.build,
+      )
+      |> codec.verify(at: "totl", check: fn(_) { Ok(Nil) })
+    })
+  stops(fn() { codec.decode_json(codec.list(misplaced), "[]") }, "\"totl\"")
+}
+
+/// Asking for the schema is how a program finds a record's mistake at startup,
+/// so it walks the whole codec, past the parts that have no schema.
+pub fn the_schema_finds_a_bad_record_behind_an_unknown_schema_test() {
+  let unknown =
+    codec.custom(
+      encode: Ok,
+      decode: Ok,
+      schema: option.None,
+      placeholder: value.Null,
+    )
+  let because = "\"a\" appears twice"
+  stops(fn() { codec.schema(codec.pair(unknown, repeated())) }, because)
+  let union =
+    codec.union({
+      use first <- codec.variant("first", unknown, fn(_) { Circle(0) })
+      use second <- codec.variant("second", repeated(), Circle)
+      codec.match(fn(shape) {
+        case shape {
+          Circle(n) -> second(n)
+          Label(_) -> first(value.Null)
+        }
+      })
+    })
+  stops(fn() { codec.schema(union) }, because)
+  let set =
+    codec.record(fn() {
+      use a <- codec.field("a", unknown, get: fn(_: Int) { value.Null })
+      use b <- codec.field("b", repeated(), get: fn(n: Int) { n })
+      codec.build(fn(row) {
+        let _ = a(row)
+        b(row)
+      })
+    })
+  stops(fn() { codec.schema(set) }, because)
+}

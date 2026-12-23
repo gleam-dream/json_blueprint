@@ -105,20 +105,6 @@ pub fn wider_records_cost_no_more_to_copy_per_layer_test() {
   { wide <= narrow + 64 } |> should.be_true
 }
 
-pub fn nullable_copy_cost_grows_by_equal_steps_test() {
-  use <- on_beam
-  let one = codec.nullable(fixtures.profile_codec())
-  let two = codec.nullable(one)
-  let three = codec.nullable(two)
-  let four = codec.nullable(three)
-  grows_by_equal_steps(
-    flat_size_words(one),
-    flat_size_words(two),
-    flat_size_words(three),
-    flat_size_words(four),
-  )
-}
-
 pub fn pair_copy_cost_grows_by_equal_steps_test() {
   use <- on_beam
   let one = codec.pair(codec.int(), fixtures.profile_codec())
