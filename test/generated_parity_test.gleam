@@ -4,7 +4,8 @@ import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
 import gleeunit/should
-import json/blueprint/codec
+import json/blueprint/codec.{EncodeError, Index}
+import json/blueprint/internal/generated
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures as fixtures
@@ -77,6 +78,17 @@ pub fn invalid_encoding_parity_test() {
       })
     })
   })
+}
+
+pub fn generated_list_encoding_reports_the_failing_index_test() {
+  let refused = EncodeError([Index(1)], codec.IntegerOutsideRange(1, 3))
+  generated.encode_list(generated.encode_integer_between(1, 3, _), [1, 9])
+  |> should.equal(Error(refused))
+  generated.encode_native_list(
+    generated.encode_native_integer_between(1, 3, _),
+    [1, 9],
+  )
+  |> should.equal(Error(refused))
 }
 
 fn numeric(n: Int) -> value.Value {

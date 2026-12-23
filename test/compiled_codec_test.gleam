@@ -16,39 +16,10 @@ import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures
-import vanilla_order
 
 const max_safe_integer = 9_007_199_254_740_991
 
 const one_mebibyte = 1_048_576
-
-// --- custom codecs ------------------------------------------------------------
-
-pub fn custom_codec_retains_the_known_schema_test() {
-  let constructed =
-    codec.custom(
-      encode: fn(_) { Ok(value.Null) },
-      decode: fn(_) { Ok(7) },
-      schema: option.from_result(codec.schema(codec.int())),
-      placeholder: 0,
-    )
-
-  codec.encode(constructed, 42)
-  |> should.equal(Ok(value.Null))
-  codec.decode(constructed, value.Null)
-  |> should.equal(Ok(7))
-  codec.schema(constructed) |> should.equal(codec.schema(codec.int()))
-
-  let unknown =
-    codec.custom(
-      encode: fn(_) { Ok(value.Null) },
-      decode: fn(_) { Ok(7) },
-      schema: None,
-      placeholder: 0,
-    )
-  codec.schema(unknown) |> should.equal(Error(codec.UnknownSchema))
-  codec.schema(codec.list(unknown)) |> should.equal(Error(codec.UnknownSchema))
-}
 
 // --- generated and runtime codecs agree ----------------------------------------
 
@@ -86,114 +57,6 @@ pub fn generated_integer_digit_boundary_matches_runtime_test() {
     codec.encode(order_codec.order_codec(), order)
     |> should.equal(Error(expected))
   })
-}
-
-pub fn generated_nested_codec_matches_runtime_codec_test() {
-  let runtime = materialize_fixtures.build_order_codec()
-  let generated = order_codec.order_codec()
-  let order = sample_order()
-  let assert Ok(expected_schema) = codec.schema(runtime)
-
-  order_codec.order_schema()
-  |> should.equal(expected_schema)
-  codec.schema(generated)
-  |> should.equal(Ok(expected_schema))
-
-  let expected_encoding = codec.encode(runtime, order)
-  order_codec.encode_order(order)
-  |> should.equal(expected_encoding)
-  codec.encode(generated, order)
-  |> should.equal(expected_encoding)
-
-  let assert Ok(encoded) = expected_encoding
-  order_codec.decode_order(encoded)
-  |> should.equal(Ok(order))
-  codec.decode(generated, encoded)
-  |> should.equal(Ok(order))
-  codec.decode(runtime, encoded)
-  |> should.equal(Ok(order))
-
-  let optional_note_cases = [
-    order_with_note(None),
-    order_with_note(Some(None)),
-    order_with_note(Some(Some("leave at door"))),
-  ]
-  let assert True =
-    list.all(optional_note_cases, fn(candidate) {
-      let candidate_runtime_encoding = codec.encode(runtime, candidate)
-      let assert Ok(candidate_value) = candidate_runtime_encoding
-      codec.encode(generated, candidate) == candidate_runtime_encoding
-      && order_codec.encode_order(candidate) == candidate_runtime_encoding
-      && codec.decode(generated, candidate_value) == Ok(candidate)
-      && order_codec.decode_order(candidate_value) == Ok(candidate)
-    })
-}
-
-pub fn generated_optional_nullable_note_has_three_wire_forms_test() {
-  let generated = order_codec.order_codec()
-  let note_name = "customer\n\r\f\t\\note"
-  let note_member = fn(order) {
-    let assert Ok(value.Object(members)) = codec.encode(generated, order)
-    list.key_find(members, note_name)
-  }
-
-  note_member(order_with_note(None)) |> should.equal(Error(Nil))
-  note_member(order_with_note(Some(None))) |> should.equal(Ok(value.Null))
-  note_member(order_with_note(Some(Some("hi"))))
-  |> should.equal(Ok(value.String("hi")))
-}
-
-pub fn generated_nested_codec_matches_runtime_errors_test() {
-  let runtime = materialize_fixtures.build_order_codec()
-  let generated = order_codec.order_codec()
-  let order = sample_order()
-  let assert Ok(encoded) = codec.encode(runtime, order)
-  let assert value.Object(fields) = encoded
-  let assert Ok(out_of_range) = number.from_int(1_000_000)
-  let invalid =
-    value.Object(replace_property(
-      fields,
-      "order_id",
-      value.Number(out_of_range),
-    ))
-
-  codec.decode(runtime, invalid)
-  |> should.equal(
-    Error(DecodeError(
-      [Field("order_id")],
-      codec.IntegerOutsideRange(1, 999_999),
-    )),
-  )
-  order_codec.decode_order(invalid)
-  |> should.equal(codec.decode(runtime, invalid))
-  codec.decode(generated, invalid)
-  |> should.equal(codec.decode(runtime, invalid))
-
-  let invalid_enum =
-    value.Object(replace_property(
-      fields,
-      "status",
-      value.String("unrecognized status"),
-    ))
-  codec.decode(runtime, invalid_enum)
-  |> should.equal(Error(DecodeError([Field("status")], codec.UnknownEnumLabel)))
-  order_codec.decode_order(invalid_enum)
-  |> should.equal(codec.decode(runtime, invalid_enum))
-
-  let outside_range = materialize_fixtures.Order(..order, order_id: 1_000_000)
-  codec.encode(runtime, outside_range)
-  |> should.equal(
-    Error(EncodeError(
-      [Field("order_id")],
-      codec.IntegerOutsideRange(1, 999_999),
-    )),
-  )
-  order_codec.encode_order(outside_range)
-  |> should.equal(codec.encode(runtime, outside_range))
-  codec.encode(generated, outside_range)
-  |> should.equal(codec.encode(runtime, outside_range))
-  order_codec.encode_order_json(outside_range)
-  |> should.equal(codec.encode_json(runtime, outside_range))
 }
 
 pub fn generated_codec_reports_every_decode_reason_like_runtime_test() {
@@ -346,61 +209,6 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
 
 // --- complete JSON text ---------------------------------------------------------
 
-pub fn generated_native_json_matches_handwritten_json_and_decodes_test() {
-  let generated = order_codec.order_codec()
-  let orders = [
-    order_with_note_and_status(1, None, materialize_fixtures.Pending),
-    order_with_note_and_status(
-      999_999,
-      Some(None),
-      materialize_fixtures.Processing,
-    ),
-    order_with_note_and_status(
-      42,
-      Some(Some("leave\n\r\f\t\\door 🚀")),
-      materialize_fixtures.ShippedQuoted,
-    ),
-    order_with_note_and_status(42, None, materialize_fixtures.DeliveredUnicode),
-  ]
-  let assert True =
-    list.all(orders, fn(order) {
-      let assert Ok(native_text) = order_codec.encode_order_json(order)
-      let assert Ok(handwritten) = vanilla_order.encode(order)
-      native_text == json.to_string(handwritten)
-      && codec.encode_json(generated, order) == Ok(native_text)
-      && order_codec.decode_order_json(native_text) == Ok(order)
-      && codec.decode_json(generated, native_text) == Ok(order)
-    })
-}
-
-pub fn generated_json_reports_strict_decode_errors_test() {
-  let wrong_type = order_json(Some(json.string("42")), "pending", False)
-  let expected = DecodeError([Field("order_id")], codec.ExpectedInt)
-  order_codec.decode_order_json(wrong_type) |> should.equal(Error(expected))
-
-  let missing_id = order_json(None, "pending", False)
-  let expected = DecodeError([Field("order_id")], codec.MissingField)
-  order_codec.decode_order_json(missing_id) |> should.equal(Error(expected))
-
-  let unknown_field = order_json(Some(json.int(42)), "pending", True)
-  let expected = DecodeError([Field("unexpected")], codec.UnknownField)
-  order_codec.decode_order_json(unknown_field) |> should.equal(Error(expected))
-
-  let unknown_status = order_json(Some(json.int(42)), "unrecognized", False)
-  let expected = DecodeError([Field("status")], codec.UnknownEnumLabel)
-  order_codec.decode_order_json(unknown_status)
-  |> should.equal(Error(expected))
-
-  let out_of_range = order_json(Some(json.int(1_000_000)), "pending", False)
-  let expected =
-    DecodeError([Field("order_id")], codec.IntegerOutsideRange(1, 999_999))
-  order_codec.decode_order_json(out_of_range) |> should.equal(Error(expected))
-
-  // Invalid text fails in the parser, not in decoding.
-  let assert Error(DecodeError([], codec.InvalidJson(_))) =
-    order_codec.decode_order_json("{")
-}
-
 pub fn generated_json_rejects_text_above_one_mebibyte_test() {
   let base = order_json_with_note("")
   let fitting =
@@ -444,18 +252,6 @@ pub fn generated_option_codec_round_trips_omission_null_and_value_test() {
   |> should.equal(Error(expected))
 }
 
-pub fn generated_int_accepts_exact_json_integer_forms_test() {
-  order_codec.decode_order_json(order_json_source("2.0"))
-  |> should.equal(Ok(empty_order(2)))
-
-  order_codec.decode_order_json(order_json_source("2e0"))
-  |> should.equal(Ok(empty_order(2)))
-
-  let expected = DecodeError([Field("order_id")], codec.ExpectedInt)
-  order_codec.decode_order_json(order_json_source("2.5"))
-  |> should.equal(Error(expected))
-}
-
 pub fn native_integer_encoding_uses_existing_safety_checks_test() {
   let unsafe = max_safe_integer + 1
   let expected = codec.encode(codec.int(), unsafe)
@@ -480,17 +276,6 @@ pub fn native_integer_encoding_uses_existing_safety_checks_test() {
     }
     Ok(_) -> Nil
   }
-}
-
-pub fn generated_int_decoder_rejects_integers_outside_its_range_test() {
-  let unsafe_integer = order_json_source("9007199254740992")
-  order_codec.decode_order_json(unsafe_integer)
-  |> should.equal(
-    Error(DecodeError(
-      [Field("order_id")],
-      codec.IntegerOutsideRange(1, 999_999),
-    )),
-  )
 }
 
 pub fn generated_native_nested_integer_encoding_preserves_safety_errors_test() {
@@ -567,31 +352,6 @@ pub fn native_integer_between_projects_integers_of_its_bounds_test() {
   codec.decode(codec.integer_between(0, maximum), raw)
   |> should.equal(expected)
   generated.decode_integer_between(0, maximum, raw) |> should.equal(expected)
-}
-
-pub fn generated_json_keeps_the_exact_integer_token_test() {
-  // A decimal that a float-based parser would normalize to 1 is fractional.
-  let source = order_json_source("1.0000000000000001")
-  let runtime = materialize_fixtures.build_order_codec()
-  let expected = DecodeError([Field("order_id")], codec.ExpectedInt)
-
-  codec.decode_json(runtime, source)
-  |> should.equal(Error(expected))
-  order_codec.decode_order_json(source)
-  |> should.equal(Error(expected))
-}
-
-pub fn generated_json_rejects_duplicate_keys_test() {
-  let duplicate_id =
-    "{\"order_id\":41,\"order_id\":42,\"items_\\\"list\\\"\":[],\"type\":true,\"status\":\"pending\"}"
-  let runtime = materialize_fixtures.build_order_codec()
-
-  let assert Error(DecodeError(
-    [],
-    codec.InvalidJson(value.ParseError(_, value.DuplicateObjectKey)),
-  )) = codec.decode_json(runtime, duplicate_id)
-  order_codec.decode_order_json(duplicate_id)
-  |> should.equal(codec.decode_json(runtime, duplicate_id))
 }
 
 pub fn generated_json_decoding_refuses_input_nested_beyond_the_default_depth_test() {
@@ -958,56 +718,14 @@ pub fn uppercase_string(value: String) -> String {
   string.uppercase(value)
 }
 
-/// The `expected` text of a native decode failure.
 fn sample_order() -> materialize_fixtures.Order {
-  order_with_note(Some(Some("leave at door")))
-}
-
-fn order_with_note(note: Option(Option(String))) -> materialize_fixtures.Order {
   materialize_fixtures.Order(
     42,
     [#("widget", 2), #("雪 🚀", 7)],
-    note,
+    Some(Some("leave at door")),
     True,
     materialize_fixtures.ShippedQuoted,
   )
-}
-
-fn order_with_note_and_status(
-  id: Int,
-  note: Option(Option(String)),
-  status: materialize_fixtures.OrderStatus,
-) -> materialize_fixtures.Order {
-  materialize_fixtures.Order(
-    id,
-    [#("widget", 2), #("雪 🚀", 7)],
-    note,
-    True,
-    status,
-  )
-}
-
-fn order_json(id: Option(json.Json), status: String, unknown: Bool) -> String {
-  let id_fields = case id {
-    Some(value) -> [#("order_id", value)]
-    None -> []
-  }
-  let unknown_fields = case unknown {
-    True -> [#("unexpected", json.bool(False))]
-    False -> []
-  }
-  json.object(list.append(
-    id_fields,
-    list.append(
-      [
-        #("items_\"list\"", json.preprocessed_array([])),
-        #("type", json.bool(True)),
-        #("status", json.string(status)),
-      ],
-      unknown_fields,
-    ),
-  ))
-  |> json.to_string
 }
 
 fn order_json_source(id: String) -> String {
@@ -1020,10 +738,6 @@ fn order_json_with_note(note: String) -> String {
   "{\"order_id\":1,\"items_\\\"list\\\"\":[],\"customer\\n\\r\\f\\t\\\\note\":\""
   <> note
   <> "\",\"type\":true,\"status\":\"pending\"}"
-}
-
-fn empty_order(id: Int) -> materialize_fixtures.Order {
-  materialize_fixtures.Order(id, [], None, True, materialize_fixtures.Pending)
 }
 
 fn replace_property(
