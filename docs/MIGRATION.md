@@ -56,8 +56,8 @@ accepted the codec and returned `NullInsideNullable` when a value encoded
 `NestedNullable`: `check` returns it and first use panics, like every other
 definition mistake. Keep absence and `null` apart with
 `optional_field(name, nullable(c), ..)`, which is unchanged. The schema
-generator refuses a nested nullable with `UnsupportedShape(path,
-NestedNullable)`.
+generator of 4.0.0 refuses a nested nullable with `UnsupportedShape(path,
+NestedNullable)`; later versions read one in a document as the inner nullable.
 
 A `custom` codec with no schema cannot be checked where it is defined; if it
 writes `null` inside a `nullable`, encoding still returns `NullInsideNullable`.

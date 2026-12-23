@@ -160,20 +160,24 @@ pub fn normalization_retains_ascii_inside_combining_graphemes_test() {
   string.contains(module.content, "codec.field(\"a\u{301}\"") |> should.be_true
 }
 
-pub fn nested_nullable_is_refused_at_its_location_test() {
-  // The codec layer cannot build this shape, so the loaded schema comes from
-  // a document whose outer `anyOf` admits null twice.
-  let input =
-    load(
-      "{\"type\":\"object\",\"properties\":{\"item\":{\"anyOf\":[{\"type\":\"null\"},{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}]}},\"required\":[\"item\"],\"additionalProperties\":false}",
+/// A nested nullable in a document loads as the inner nullable, so it
+/// generates the same module.
+pub fn nested_nullable_generates_the_inner_nullable_test() {
+  let generate = fn(item) {
+    schema.compile(
+      "generated/order",
+      "order",
+      load(
+        "{\"type\":\"object\",\"properties\":{\"item\":"
+        <> item
+        <> "},\"required\":[\"item\"],\"additionalProperties\":false}",
+      ),
     )
-  schema.compile("generated/order", "order", input)
-  |> should.equal(
-    Error(schema.UnsupportedShape(
-      [codec.Field("properties"), codec.Field("item")],
-      schema.NestedNullable,
-    )),
-  )
+  }
+  let nullable = "{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}"
+  let nested = generate("{\"anyOf\":[{\"type\":\"null\"}," <> nullable <> "]}")
+  let assert Ok(_) = nested
+  assert nested == generate(nullable)
 }
 
 /// `test` and `derive` are reserved though Gleam has no use for them yet, so
