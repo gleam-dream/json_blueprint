@@ -36,7 +36,11 @@ codec and when to write it with combinators.
 The move from the removed 1.x API is a compiled test:
 [`migration_test.gleam`](test/migration_test.gleam) moves one record from a 1.x
 `Decoder` to a `Codec`, shows the wire differences that need review, and reads
-a type that contains itself with `codec.recursive`. Build-time code generation, from a schema and from a typed definition, is the
+a type that contains itself with `codec.recursive`.
+[`migration_from_4_test.gleam`](test/migration_from_4_test.gleam) holds the new
+form of each kind of 4.x field.
+
+Build-time code generation, from a schema and from a typed definition, is the
 separate [`examples/codegen`](codegen/README.md).
 
 Follow the [migration guide](../docs/MIGRATION.md) for the package upgrade

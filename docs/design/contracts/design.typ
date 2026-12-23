@@ -240,7 +240,7 @@
       #points(
         [A record holds its block once, so a value bound before the block is copied once, whichever field uses it. The #lnk("../../CODEC-PRACTICE.md")[codec practice guide] states the consumer rules for sending codecs between processes. #adr(18)],
         [Mapping a whole record with try_map reports at the record root; verify reports at a field.],
-        [The #lnk("../../../scripts/convert_records.py")[converter] rewrites the 4.x record form, and #lnk("../../../test/refused")[the refused programs] are the ones that must not compile. The gate runs both checks.],
+        [#lnk("../../../test/refused")[The refused programs] are the ones that must not compile. The gate checks that they do not.],
       )
     ]
     #subsection(title: "Types that contain themselves")[
