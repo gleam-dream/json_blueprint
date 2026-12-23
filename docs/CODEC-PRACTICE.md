@@ -25,10 +25,11 @@ owns that of generated codecs.
 
 ## Require 2.1.1 or later
 
-Depend on `json_blueprint >= 2.1.1`:
+Depend on `json_blueprint` 2.1.1 or later. A new project takes the current major
+version:
 
 ```toml
-json_blueprint = ">= 2.1.1 and < 3.0.0"
+json_blueprint = ">= 4.0.0 and < 5.0.0"
 ```
 
 A BEAM process copy (a message, a spawn argument, a supervisor child
