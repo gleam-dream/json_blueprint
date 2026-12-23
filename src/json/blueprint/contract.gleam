@@ -395,8 +395,10 @@ pub fn decoder(
 /// adds no independent resource limits. Typed and generated codecs do not
 /// gain a validation pass.
 ///
-/// Its placeholder is a small value the contract accepts, such as the first
-/// label of an enum or an object with only its required fields.
+/// Its placeholder is a small value the contract accepts, such as an object
+/// with only its required fields, or the label or variant that comes first in
+/// sorted order. Functions given to `codec.map` and to other combinators
+/// receive it when a codec describes itself.
 pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
   // One stored closure holds the contract; its encode, decode and schema are
   // built from it when the codec is used.
@@ -430,8 +432,9 @@ pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
   )
 }
 
-/// A value the schema accepts: the first label, lower bound, variant or format,
-/// and otherwise the empty value. A contract's enums, unions and format sets
+/// A value the schema accepts: the first label or variant in sorted order, the
+/// lower bound, the first format as written, and otherwise the empty value. A
+/// contract's enums, unions and format sets
 /// are never empty, and its integer bounds are exact on this target.
 fn smallest_value(schema: Tree) -> Value {
   case schema {
