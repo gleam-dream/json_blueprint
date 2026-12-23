@@ -13,7 +13,7 @@ supported contract, and [AGENTS.md](../AGENTS.md#references) points here.
 | `jsonschema` `Draft202012Validator` | <https://github.com/python-jsonschema/jsonschema> | 4.26.0, fixed by `flake.lock` through the repository Nix shell; `scripts/benchmark.sh` records the version it ran | Independent judgment of emitted and normalized schemas against instances |
 | JSON Schema Draft 2020-12 meta-schema | <https://json-schema.org/draft/2020-12/schema> | the copy bundled with the pinned `jsonschema` | `Draft202012Validator.check_schema` over the finite-profile diagnostic fixtures |
 | Frozen manifest [`test/schema_manifest.json`](../test/schema_manifest.json) | this repository | checked-in behavioral fixtures | Case identities, instances, schemas and expected outcomes |
-| Diagnostic fixtures [`test/contract_profile_cases.json`](../test/contract_profile_cases.json) | this repository | checked in; 50 fixtures | Valid, unsupported and malformed schema documents with their diagnostic paths |
+| Diagnostic fixtures [`test/contract_profile_cases.json`](../test/contract_profile_cases.json) | this repository | checked in; 56 fixtures | Valid, unsupported and malformed schema documents with their diagnostic paths |
 | Source baseline 1.7.1 | this repository, commit `0e379c6491d34aca49795f716e87b9003df0130e` (MIT) | commit | The 1.x source and wire forms that the migration guide compares with |
 | JSONTestSuite | <https://github.com/nst/JSONTestSuite> (MIT, Nicolas Seriot) | `1ef36fa01286573e846ac449e8683f8833c5b26a`; all 318 `test_parsing` files, original bytes in [`corpus.zip`](../test/oracle/json-test-suite/corpus.zip), with [license](../test/oracle/json-test-suite/LICENSE) and [hash/provenance](../test/oracle/json-test-suite/provenance.json) | Independent parser acceptance fixtures on both targets |
 | Oversight interface-laboratory probes | sibling workspace, commit `bd0b83743533313eb9b4eee2bf7f99ed68a26750` | commit | Origin of the initial exact-number and finite-schema cases; the source ledger declared no license, so no third-party grant is claimed |
@@ -32,7 +32,8 @@ supported contract, and [AGENTS.md](../AGENTS.md#references) points here.
    validity only; Gleam tests consume the same documents and check the
    diagnostic paths.
 3. **Runtime cases** ([`test/schema_oracle_test.gleam`](../test/schema_oracle_test.gleam))
-   replay the manifest through the Gleam package on both targets.
+   run the corpus that the checker's runner emits through the Gleam package on
+   both targets. They do not read the manifest.
 
 4. **Exact arithmetic** ([`test/number_check.py`](../test/number_check.py)) runs
    `number_oracle_runner` against the public number API on Erlang. Python's
