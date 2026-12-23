@@ -51,9 +51,11 @@ fn format_integer_digits(
   }
 }
 
+/// The words Gleam reserves, including those it does not use yet.
 const gleam_keywords = [
-  "as", "assert", "auto", "case", "const", "echo", "else", "external", "fn",
-  "if", "import", "let", "opaque", "panic", "pub", "todo", "try", "type", "use",
+  "as", "assert", "auto", "case", "const", "delegate", "derive", "echo", "else",
+  "external", "fn", "if", "implement", "import", "let", "macro", "opaque",
+  "panic", "pub", "test", "todo", "try", "type", "use",
 ]
 
 pub fn is_gleam_keyword(name: String) -> Bool {

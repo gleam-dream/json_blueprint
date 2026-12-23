@@ -175,3 +175,18 @@ pub fn nested_nullable_is_refused_at_its_location_test() {
     )),
   )
 }
+
+/// `test` and `derive` are reserved though Gleam has no use for them yet, so
+/// a field with that name needs another in the generated record.
+pub fn reserved_words_are_not_generated_as_names_test() {
+  let assert Ok(module) =
+    schema.compile(
+      "generated/order",
+      "order",
+      load(
+        "{\"type\":\"object\",\"properties\":{\"test\":{\"type\":\"string\"},\"derive\":{\"type\":\"string\"}},\"required\":[\"test\",\"derive\"],\"additionalProperties\":false}",
+      ),
+    )
+  assert string.contains(module.content, "test_: String")
+  assert string.contains(module.content, "derive_: String")
+}
