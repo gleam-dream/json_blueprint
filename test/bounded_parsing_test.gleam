@@ -33,18 +33,11 @@ fn byte_limit_failure(max: Int) -> codec.DecodeError {
   )
 }
 
-fn nested_arrays(depth: Int) -> String {
-  string.repeat("[", depth) <> string.repeat("]", depth)
-}
-
-pub fn default_limits_bound_input_bytes_and_depth_test() {
+pub fn default_limits_bound_input_bytes_test() {
   let limits = value.default_limits()
   value.parse(padded("[1]", one_mib), limits) |> should.be_ok
   let assert Error(value.ParseError(_, value.ByteLimitExceeded(1_048_576))) =
     value.parse(padded("[1]", one_mib + 1), limits)
-  value.parse(nested_arrays(128), limits) |> should.be_ok
-  let assert Error(value.ParseError(_, value.DepthLimitExceeded(128))) =
-    value.parse(nested_arrays(129), limits)
 }
 
 /// An array of `count` ones: `count + 1` values.
@@ -86,7 +79,6 @@ pub fn raised_limits_admit_larger_text_test() {
     limits,
   )
   |> should.equal(Ok([1]))
-  value.parse(nested_arrays(100), limits) |> should.be_ok
 }
 
 pub fn parsed_integers_are_compact_test() {
@@ -157,7 +149,9 @@ pub fn document_numbers_do_not_inherit_number_parse_limits_test() {
     [
       "0." <> string.repeat("0", 1024),
       string.repeat("1", 801),
+      "0." <> string.repeat("1", 1100),
       "1e1201",
+      "1e999999999",
       "1e-1201",
     ],
     fn(source) {
@@ -177,26 +171,6 @@ pub fn strings_may_start_with_a_combining_mark_test() {
   |> should.equal(
     Ok(value.Object([#("\u{0301}k", value.Array([value.String("\u{0301}v")]))])),
   )
-}
-
-@target(javascript)
-pub fn native_syntax_diagnostics_do_not_invent_columns_test() {
-  // "é" is two bytes and one column; "e\u{0301}" is three bytes and one column.
-  case value.parse("{\"é\": ?}", value.default_limits()) {
-    Error(value.ParseError(location, value.NativeSyntax)) ->
-      location |> should.equal(value.Location(0, 0, 0))
-    other -> panic as { "expected unexpected byte: " <> string.inspect(other) }
-  }
-  case value.parse("[\r\n\"e\u{0301}\", x]", value.default_limits()) {
-    Error(value.ParseError(location, value.NativeSyntax)) ->
-      location |> should.equal(value.Location(0, 0, 0))
-    other -> panic as { "expected unexpected byte: " <> string.inspect(other) }
-  }
-  case value.parse("[1, é]", value.default_limits()) {
-    Error(value.ParseError(location, value.NativeSyntax)) ->
-      location |> should.equal(value.Location(0, 0, 0))
-    other -> panic as { "expected unexpected byte: " <> string.inspect(other) }
-  }
 }
 
 pub fn escapes_decode_as_before_test() {

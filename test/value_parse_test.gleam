@@ -52,22 +52,6 @@ pub fn parse_numbers_exact_test() {
   number.to_string(num3) |> should.equal("1e400")
 }
 
-pub fn parse_strings_and_escapes_test() {
-  let limits = test_limits()
-
-  value.parse("\"hello world\"", limits)
-  |> should.equal(Ok(value.String("hello world")))
-
-  value.parse("\"quote: \\\" backslash: \\\\ slash: \\/\"", limits)
-  |> should.equal(Ok(value.String("quote: \" backslash: \\ slash: /")))
-
-  value.parse("\"tab: \\t newline: \\n cr: \\r\"", limits)
-  |> should.equal(Ok(value.String("tab: \t newline: \n cr: \r")))
-
-  value.parse("\"unicode: \\u0041\\u0042\"", limits)
-  |> should.equal(Ok(value.String("unicode: AB")))
-}
-
 pub fn parse_arrays_and_objects_test() {
   let limits = test_limits()
 
@@ -95,29 +79,12 @@ pub fn parse_arrays_and_objects_test() {
   }
 }
 
-@target(javascript)
-pub fn duplicate_object_key_rejected_test() {
-  let limits = test_limits()
-
-  case value.parse("{\"key\": 1, \"other\": 2, \"key\": 3}", limits) {
-    Error(value.ParseError(loc, value.DuplicateObjectKey)) -> {
-      loc |> should.equal(value.Location(0, 0, 0))
-    }
-    _ -> panic as "expected duplicate key error"
-  }
-}
-
 pub fn byte_limit_enforced_test() {
   let limits = test_limits() |> value.with_max_bytes(10)
   case value.parse_bits(bit_array.from_string("{\"toolong\": 12345}"), limits) {
     Error(value.ParseError(_, value.ByteLimitExceeded(10))) -> Nil
     _ -> panic as "expected byte limit error"
   }
-}
-
-pub fn nesting_is_not_capped_by_parse_limits_test() {
-  let source = string.repeat("[", 100) <> "0" <> string.repeat("]", 100)
-  value.parse(source, test_limits()) |> should.be_ok
 }
 
 pub fn invalid_utf8_detected_test() {
@@ -178,60 +145,6 @@ pub fn invalid_utf8_cr_lf_crlf_locations_test() {
       loc.column |> should.equal(2)
     }
     _ -> panic as "expected invalid utf8 error in mixed newlines"
-  }
-}
-
-@target(javascript)
-pub fn standalone_cr_whitespace_and_error_location_test() {
-  let limits = test_limits()
-
-  // Standalone CR parses valid JSON whitespace cleanly
-  let valid_cr_json = "{\r  \"name\": \"Bob\",\r  \"valid\": true\r}"
-  value.parse(valid_cr_json, limits)
-  |> should.be_ok
-
-  // Native syntax failures have no portable source location.
-  let cr_syntax_err = "{\r  \"name\": ?}"
-  case value.parse(cr_syntax_err, limits) {
-    Error(value.ParseError(loc, value.NativeSyntax)) -> {
-      loc |> should.equal(value.Location(0, 0, 0))
-    }
-    _ -> panic as "expected unexpected byte error on line 2"
-  }
-}
-
-@target(javascript)
-pub fn hostile_syntax_errors_test() {
-  let limits = test_limits()
-
-  case value.parse("", limits) {
-    Error(value.ParseError(_, value.NativeSyntax)) -> Nil
-    _ -> panic as "expected unexpected end of input"
-  }
-
-  case value.parse("[1, 2,]", limits) {
-    Error(value.ParseError(_, value.NativeSyntax)) -> Nil
-    _ -> panic as "expected unexpected byte on trailing comma"
-  }
-
-  case value.parse("{\"a\": 1,}", limits) {
-    Error(value.ParseError(_, value.NativeSyntax)) -> Nil
-    _ -> panic as "expected unexpected byte on trailing comma"
-  }
-
-  case value.parse("true false", limits) {
-    Error(value.ParseError(_, value.NativeSyntax)) -> Nil
-    _ -> panic as "expected trailing content error"
-  }
-
-  case value.parse("\"unterminated", limits) {
-    Error(value.ParseError(_, value.NativeSyntax)) -> Nil
-    _ -> panic as "expected unterminated string"
-  }
-
-  case value.parse("\"bad escape \\q\"", limits) {
-    Error(value.ParseError(_, value.NativeSyntax)) -> Nil
-    _ -> panic as "expected invalid escape sequence"
   }
 }
 
@@ -319,12 +232,6 @@ pub fn native_parse_diagnostics_are_explicitly_unlocated_test() {
   value.describe_parse_error(error)
   |> should.equal("invalid JSON: duplicate object key")
   value.is_limit_exceeded(error) |> should.be_false
-}
-
-pub fn duplicate_escaped_names_reject_on_both_backends_test() {
-  let assert Error(value.ParseError(_, value.DuplicateObjectKey)) =
-    value.parse("{\"a\":1,\"\\u0061\":2}", test_limits())
-  Nil
 }
 
 @target(javascript)

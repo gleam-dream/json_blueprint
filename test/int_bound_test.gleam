@@ -61,6 +61,11 @@ pub fn a_literal_longer_than_the_parser_admits_is_refused_test() {
   let assert Error(_) = codec.decode_json(codec.int(), digits(801))
 }
 
+pub fn a_zero_padded_exponent_does_not_count_as_digits_test() {
+  assert codec.decode_json(codec.int(), "1e" <> string.repeat("0", 1100))
+    == Ok(1)
+}
+
 @target(erlang)
 pub fn a_long_integer_round_trips_on_erlang_test() {
   [25, 30, 100, 800]
