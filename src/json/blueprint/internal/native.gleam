@@ -8,7 +8,6 @@
 
 import gleam/option.{type Option, None, Some}
 import gleam/result
-import json/blueprint/internal/text
 import json/blueprint/number
 
 /// Values produced by this parser, or children obtained through its accessors.
@@ -69,7 +68,7 @@ pub fn parse(
 ) -> Result(Raw, ParseError) {
   case max_bytes {
     Some(bytes) ->
-      case text.exceeds_byte_limit(source, bytes) {
+      case exceeds_byte_limit(source, bytes) {
         True -> Error(ByteLimitExceeded(bytes))
         False -> parse_admitted(source, max_depth)
       }
@@ -82,7 +81,7 @@ fn parse_admitted(
   max_depth: Option(Int),
 ) -> Result(Raw, ParseError) {
   use _ <- result.try(
-    text.validate_scalars(source)
+    validate_scalars(source)
     |> result.map_error(fn(_) { InvalidUnicodeScalar }),
   )
   case max_depth {
@@ -154,7 +153,7 @@ fn number_input(_raw: Raw) -> NumberInput {
 
 @target(erlang)
 @external(erlang, "json_blueprint_native_ffi", "integer")
-fn native_integer(_raw: Raw) -> Result(Int, Nil) {
+fn native_integer(_raw: Raw, _digits: Int) -> Result(Int, Nil) {
   Error(Nil)
 }
 
@@ -168,12 +167,13 @@ fn native_float(_raw: Raw) -> Result(Float, Nil) {
 pub const int_digits = 800
 
 @target(erlang)
-/// Exact integer projection retains the codec's 800-digit native contract.
+/// Exact integer projection, of at most `int_digits` digits.
 pub fn int(raw: Raw) -> Result(Int, NumericError) {
   case number_input(raw) {
     Other -> Error(NotNumber)
     Integer(_) ->
-      native_integer(raw) |> result.map_error(fn(_) { Unrepresentable })
+      native_integer(raw, int_digits)
+      |> result.map_error(fn(_) { Unrepresentable })
     Decimal(token) -> {
       use exact <- result.try(
         number.from_json_token(token)
@@ -256,4 +256,18 @@ pub fn number(raw: Raw) -> Result(number.Number, NumericError) {
     },
     ProjectionCapacity,
   )
+}
+
+/// Report whether `source` has more than `max_bytes` bytes of UTF-8, without
+/// encoding it on targets whose strings are not UTF-8.
+@external(erlang, "json_blueprint_ffi", "utf8_byte_size_exceeds")
+@external(javascript, "../../../json_blueprint_ffi.mjs", "utf8_byte_size_exceeds")
+fn exceeds_byte_limit(source: String, max_bytes: Int) -> Bool
+
+/// Check host string scalar validity before UTF-8 conversion can replace an
+/// unpaired UTF-16 surrogate. Failure retains no input text. Erlang strings
+/// already hold UTF-8, so no extra scan is needed.
+@external(javascript, "../../../json_blueprint_ffi.mjs", "validate_scalars")
+fn validate_scalars(_source: String) -> Result(Nil, Nil) {
+  Ok(Nil)
 }
