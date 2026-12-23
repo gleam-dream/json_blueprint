@@ -135,9 +135,6 @@ add(
     "Add explicit array type; non-array instances now reject, other upstream verdicts unchanged.",
 )
 assert len(cases) == 42
-assert cases == json.loads((out / "cases.json").read_text()), (
-    "cases.json differs from pinned upstream selection/adaptations"
-)
 
 
 # Gleam literals contain escaped JSON text, avoiding native numeric projection.
@@ -147,7 +144,7 @@ def lit(x):
 
 lines = [
     "// Derived from the pinned upstream files in test/oracle/upstream-schema/.",
-    "// Cases and adaptation rules are recorded in cases.json; expected verdicts are",
+    "// test/upstream_schema_check.py selects and adapts them; expected verdicts are",
     "// upstream-authored for unchanged cases and independently checked for adaptations.",
     "import gleam/list",
     "import gleam/result",

@@ -1,9 +1,5 @@
 import { Ok, Error } from "./gleam.mjs";
 
-export function do_null() {
-  return null;
-}
-
 // TextEncoder replaces raw lone surrogates. Refuse them while the original
 // UTF-16 code units are still available; valid pairs consume both units.
 export function validate_scalars(source) {

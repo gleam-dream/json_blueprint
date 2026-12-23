@@ -539,15 +539,12 @@ Generated modules have these costs:
 
 The schema-driven generator binds each child codec with `let` before its field
 chain, the form that rule 1 forbids on 2.1.x. There its order codec copies in
-105 kB; on 2.2.0 the same generated source copies in 1.9 kB. The tracker issue
-[`issues/codec-copy-cost/issues/01-schema-generator-captures-child-codecs.md`](../issues/codec-copy-cost/issues/01-schema-generator-captures-child-codecs.md)
-records it.
+105 kB; on 2.2.0 the same generated source copies in 1.9 kB.
 
 On 2.1.x, even when every rule is followed, a record codec holds each
 continuation in about twelve callbacks, so a copied record codec costs several
-times its in-heap size. 2.2.0 holds each continuation once; the tracker issue
-[`issues/record-copy-cost/issues/01-hold-a-record-continuation-once.md`](../issues/record-copy-cost/issues/01-hold-a-record-continuation-once.md)
-records the change.
+times its in-heap size. 2.2.0 holds each continuation once;
+[ADR 0018](adr/0018-hold-each-codec-input-once.md) records the change.
 
 ## Examples
 

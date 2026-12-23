@@ -41,7 +41,7 @@ parse(Source, MaxDepth) ->
         {Value, _, Rest} ->
             case whitespace(Rest) of
                 false ->
-                    {error, {syntax, <<"trailing content">>}};
+                    {error, syntax};
                 true ->
                     case Value of
                         {json_blueprint_parse_error, Error} -> {error, Error};
@@ -49,12 +49,9 @@ parse(Source, MaxDepth) ->
                     end
             end
     catch
-        error:{invalid_byte, Byte} ->
-            {error, {syntax, format({invalid_byte, Byte})}};
-        error:{unexpected_sequence, Bytes} ->
-            {error, {syntax, format({unexpected_sequence, Bytes})}};
-        error:unexpected_end ->
-            {error, {syntax, <<"unexpected end">>}}
+        error:{invalid_byte, _} -> {error, syntax};
+        error:{unexpected_sequence, _} -> {error, syntax};
+        error:unexpected_end -> {error, syntax}
     end.
 
 % A container opened inside a refused one stays refused, so nothing is
@@ -72,7 +69,7 @@ open(Empty, {_, Error}, _) ->
 object_push(K, V, {Map, Depth}) when is_integer(Depth) ->
     Error =
         case maps:is_key(K, Map) of
-            true -> {duplicate_key, K};
+            true -> duplicate_key;
             false -> admission(V)
         end,
     case Error of
@@ -175,4 +172,3 @@ zero_coefficient(_) -> false.
 whitespace(<<>>) -> true;
 whitespace(<<C, Rest/binary>>) when C == 32; C == 9; C == 10; C == 13 -> whitespace(Rest);
 whitespace(_) -> false.
-format(Term) -> iolist_to_binary(io_lib:format("~p", [Term])).

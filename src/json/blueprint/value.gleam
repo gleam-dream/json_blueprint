@@ -251,8 +251,7 @@ pub fn parse_native(
         ParseError(Location(0, 0, 0), DepthLimitExceeded(max))
       native.InvalidUnicodeScalar ->
         ParseError(Location(0, 0, 0), InvalidUnicodeScalar)
-      native.DuplicateKey(_) ->
-        ParseError(Location(0, 0, 0), DuplicateObjectKey)
+      native.DuplicateKey -> ParseError(Location(0, 0, 0), DuplicateObjectKey)
       // Retain explicit JavaScript runtime/number refusals.
       native.RuntimeCapacity ->
         ParseError(Location(0, 0, 0), RuntimeCapacityExceeded)
@@ -260,7 +259,7 @@ pub fn parse_native(
         ParseError(Location(0, 0, 0), InvalidNumber(number.ExponentOutOfRange))
       native.UnsupportedRuntime ->
         ParseError(Location(0, 0, 0), UnsupportedRuntime)
-      native.Syntax(_) -> ParseError(Location(0, 0, 0), NativeSyntax)
+      native.Syntax -> ParseError(Location(0, 0, 0), NativeSyntax)
     }
   })
 }

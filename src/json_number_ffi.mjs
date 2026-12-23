@@ -47,14 +47,6 @@ export function validate_native_int(
   return new Ok(value.toString());
 }
 
-export function integer_divide(dividend, divisor) {
-  return Math.trunc(dividend / divisor);
-}
-
-export function integer_remainder(dividend, divisor) {
-  return dividend % divisor;
-}
-
 export function float_parts(value) {
   const buf = new ArrayBuffer(8);
   const view = new DataView(buf);

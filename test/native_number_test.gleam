@@ -46,7 +46,6 @@ pub fn huge_exponent_remains_exact_on_erlang_test() {
 pub fn unsafe_exponent_remains_a_javascript_representation_failure_test() {
   number.from_json_token("1e9007199254740993")
   |> should.equal(Error(number.ExponentOutOfRange))
-  native.supported() |> should.be_true
   native.parse("1e9007199254740993", Some(1024), None)
   |> should.equal(Error(native.NumberRepresentation))
 }
@@ -134,10 +133,10 @@ pub fn native_duplicate_admission_survives_float_callbacks_test() {
     ["{\"a\":0.1,\"a\":2}", "[0.1,{\"a\":1,\"\\u0061\":2}]"],
     fn(source) {
       native.parse(source, Some(1024), None)
-      |> should.equal(Error(native.DuplicateKey("a")))
+      |> should.equal(Error(native.DuplicateKey))
     },
   )
-  let assert Error(native.Syntax(_)) =
+  let assert Error(native.Syntax) =
     native.parse("[{\"a\":1,\"a\":2},?]", Some(1024), None)
   native.parse("null", Some(3), None)
   |> should.equal(Error(native.ByteLimitExceeded(3)))

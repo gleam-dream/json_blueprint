@@ -5,8 +5,6 @@
     ascii_string/1,
     integer_to_string/1,
     validate_native_int/4,
-    integer_divide/2,
-    integer_remainder/2,
     float_parts/1,
     parse_float_candidate/4,
     float_to_decimal/2,
@@ -32,14 +30,6 @@ validate_native_int(Value, OnNonFinite, _OnFractional, _OnUnsupported) when
     {error, OnNonFinite};
 validate_native_int(_Value, _OnNonFinite, OnFractional, _OnUnsupported) ->
     {error, OnFractional}.
-
-integer_divide(Dividend, Divisor) when is_integer(Dividend), is_integer(Divisor), Divisor =/= 0 ->
-    Dividend div Divisor.
-
-integer_remainder(Dividend, Divisor) when
-    is_integer(Dividend), is_integer(Divisor), Divisor =/= 0
-->
-    Dividend rem Divisor.
 
 float_parts(Value) when is_float(Value) ->
     <<Sign:1, Exponent:11, Fraction:52>> = <<Value:64/float-big>>,

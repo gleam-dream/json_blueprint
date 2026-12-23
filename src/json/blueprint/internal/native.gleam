@@ -16,8 +16,8 @@ import json/blueprint/number
 pub type Raw
 
 pub type ParseError {
-  Syntax(String)
-  DuplicateKey(String)
+  Syntax
+  DuplicateKey
   ByteLimitExceeded(max: Int)
   DepthLimit(max: Int)
   InvalidUnicodeScalar
@@ -47,15 +47,6 @@ pub type NumberInput {
   Decimal(String)
   Other
 }
-
-@target(erlang)
-pub fn supported() -> Bool {
-  True
-}
-
-@target(javascript)
-@external(javascript, "../../../json_blueprint_native_ffi.mjs", "supported")
-pub fn supported() -> Bool
 
 @external(erlang, "json_blueprint_native_ffi", "parse")
 @external(javascript, "../../../json_blueprint_native_ffi.mjs", "parse")

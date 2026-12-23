@@ -952,7 +952,7 @@ type ParsedSchema {
   ParsedSchema(schema: Tree, invariants: List(InvariantLocation))
 }
 
-/// Where a definition mistake found by `from_schema` sits in the document.
+/// Where a definition mistake sits in the document being loaded.
 /// `path` is reversed, innermost segment first.
 type InvariantLocation {
   InvariantLocation(error: DefinitionError, path: List(PathSegment))
