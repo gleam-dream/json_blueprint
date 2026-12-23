@@ -2679,6 +2679,17 @@ pub fn custom(
   schema schema: Option(Schema),
   placeholder placeholder: a,
 ) -> Codec(a) {
+  custom_with(encode:, decode:, schema:, placeholder: fn() { placeholder })
+}
+
+/// `custom` with a placeholder built only when it is asked for.
+@internal
+pub fn custom_with(
+  encode encode: fn(a) -> Result(Value, EncodeError),
+  decode decode: fn(Value) -> Result(a, DecodeError),
+  schema schema: Option(Schema),
+  placeholder placeholder: fn() -> a,
+) -> Codec(a) {
   operations(fn() {
     Ops(
       text_encode: None,
@@ -2695,7 +2706,7 @@ pub fn custom(
             validate_tree(found.tree) |> result.replace(Some(found.tree))
         }
       },
-      placeholder: fn() { placeholder },
+      placeholder:,
       accepts_null: case schema {
         Some(found) -> tree_accepts_null(found.tree)
         None -> False
