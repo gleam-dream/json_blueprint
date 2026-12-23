@@ -125,7 +125,7 @@
     #subsection(title: "Strict document admission")[
       #points(
         [Text parsing checks UTF-8 byte size before allocating the document tree. On JavaScript, a raw unpaired UTF-16 surrogate then fails with InvalidUnicodeScalar before UTF-8 conversion can replace it. Native host-string diagnostics have an unavailable location. Byte parsing additionally reports the first invalid UTF-8 byte. A valid document has exactly one root value followed only by JSON whitespace; trailing content rejects.],
-        [Erlang uses OTP JSON hooks to reject duplicate names and retain exact integer values and decimal tokens. Built-in codecs decode the native tree directly; custom Value callbacks convert only their subtree. JavaScript uses native JSON.parse with numeric source retention, then scans original text for decoded duplicate names and malformed escaped surrogate pairs. Native parsing allocates the complete host tree before that scan. JavaScript runtimes without reviver numeric source text return UnsupportedRuntime. There is no portable parser fallback.],
+        [Erlang uses OTP JSON hooks to reject duplicate names and retain exact integer values and decimal tokens. Built-in codecs decode the native tree directly; custom Value callbacks convert only their subtree. JavaScript uses native JSON.parse with numeric source retention, then scans original text for decoded duplicate names and malformed escaped surrogate pairs. Native parsing allocates the complete host tree before that scan. JavaScript runtimes without reviver numeric source text return UnsupportedRuntime, and so does a document in which the runtime withholds it for one number. There is no portable parser fallback.],
       )
       #md-table(3, (
         [Bound], [Default], [Change],
@@ -140,7 +140,7 @@
         [Native syntax, duplicate and JavaScript raw Unicode-scalar errors have an unavailable location, represented by zeroes; their description does not invent a source position. Malformed escaped surrogates report NativeSyntax. Native grammar and numeric admission can precede duplicate rejection on multiply-invalid input. A malformed document reports its syntax failure before the depth bound on both targets; duplicate and depth failures in one document can report either, depending on the target. Public parse errors retain no input text. Syntax validation completes before typed callbacks run.],
       )
       #behavior(title: "Unsupported JavaScript runtimes refuse strict parsing", level: "boundary", area: "Strict admission")[
-        #given[The JavaScript runtime does not provide numeric source text to JSON.parse revivers.]
+        #given[The JavaScript runtime does not provide numeric source text to JSON.parse revivers, for any number or for one number in the document.]
         #when[The application parses valid JSON within its byte bound through a strict text or byte entry point.]
         #then[Parsing returns UnsupportedRuntime without invoking typed callbacks or silently rounding numbers.]
       ]
