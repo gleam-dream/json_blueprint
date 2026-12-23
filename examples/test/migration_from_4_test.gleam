@@ -1,0 +1,151 @@
+//// The new forms that the migration guide shows for records written for 4.x,
+//// under "Records open with `record` and end with `build`".
+
+import gleam/int
+import gleam/list
+import gleam/option.{type Option, Some}
+import gleam/string
+import json/blueprint/codec.{type Codec}
+
+pub type Line {
+  Line(sku: String, count: Int)
+}
+
+pub type Order {
+  Order(id: String, note: Option(String), lines: List(Line))
+}
+
+pub fn order_codec() -> Codec(Order) {
+  let line = {
+    use <- codec.record
+    use sku <- codec.field("sku", codec.string(), get: fn(l: Line) { l.sku })
+    use count <- codec.field("count", codec.int(), get: fn(l: Line) { l.count })
+    codec.build(fn(row) { Line(sku: sku(row), count: count(row)) })
+  }
+  use <- codec.record
+  use id <- codec.field("id", codec.string(), get: fn(o) { o.id })
+  use note <- codec.optional_field("note", codec.string(), get: fn(o) { o.note })
+  use lines <- codec.field("lines", codec.list(line), get: fn(o) { o.lines })
+  codec.build(fn(row) { Order(id: id(row), note: note(row), lines: lines(row)) })
+}
+
+pub type Label {
+  Label(name: String, shown: String, size: Int)
+}
+
+pub fn label_codec() -> Codec(Label) {
+  use <- codec.record
+  use name <- codec.field("name", codec.string(), get: fn(l) { l.name })
+  use size <- codec.field("size", codec.int(), get: fn(l) { l.size })
+  codec.build(fn(row) {
+    let name = name(row)
+    Label(name:, shown: string.uppercase(name), size: size(row))
+  })
+}
+
+fn text(
+  name: String,
+  get get: fn(r) -> String,
+  then next: fn(fn(codec.Row(r)) -> String) -> codec.Record(r),
+) -> codec.Record(r) {
+  use found <- codec.field(name, codec.string(), get:)
+  next(fn(row) { string.trim(found(row)) })
+}
+
+pub type Basket {
+  Basket(items: List(Int), total: Int)
+}
+
+pub fn basket_codec() -> Codec(Basket) {
+  use <- codec.record
+  use items <- codec.field("items", codec.list(codec.int()), get: fn(b) {
+    b.items
+  })
+  use total <- codec.field("total", codec.int(), get: fn(b) { b.total })
+  codec.build(fn(row) { Basket(items: items(row), total: total(row)) })
+  |> codec.verify(at: "total", check: total_matches)
+}
+
+fn total_matches(basket: Basket) -> Result(Nil, String) {
+  case int.sum(basket.items) == basket.total {
+    True -> Ok(Nil)
+    False -> Error("not the sum of the items")
+  }
+}
+
+fn answers_codec(names: List(String)) -> Codec(List(Int)) {
+  use <- codec.record
+  answers(names, 0, [])
+}
+
+fn answers(
+  names: List(String),
+  index: Int,
+  readers: List(fn(codec.Row(List(Int))) -> Int),
+) -> codec.Record(List(Int)) {
+  case names {
+    [] ->
+      codec.build(fn(row) {
+        list.reverse(readers) |> list.map(fn(read) { read(row) })
+      })
+    [name, ..rest] -> {
+      use answer <- codec.field(name, codec.int(), get: at(_, index))
+      answers(rest, index + 1, [answer, ..readers])
+    }
+  }
+}
+
+fn at(values: List(Int), index: Int) -> Int {
+  case list.drop(values, index) {
+    [value, ..] -> value
+    [] -> 0
+  }
+}
+
+/// Encodes to the text and decodes it back.
+fn holds(codec: Codec(a), item: a, text: String) -> Nil {
+  assert codec.encode_json(codec, item) == Ok(text)
+  assert codec.decode_json(codec, text) == Ok(item)
+}
+
+pub fn records_inside_records_test() {
+  holds(
+    order_codec(),
+    Order(id: "a", note: Some("b"), lines: [Line(sku: "c", count: 2)]),
+    "{\"id\":\"a\",\"note\":\"b\",\"lines\":[{\"sku\":\"c\",\"count\":2}]}",
+  )
+}
+
+pub fn a_value_made_between_two_fields_test() {
+  holds(
+    label_codec(),
+    Label(name: "a", shown: "A", size: 1),
+    "{\"name\":\"a\",\"size\":1}",
+  )
+}
+
+pub fn a_function_that_adds_a_field_test() {
+  let name = {
+    use <- codec.record
+    use name <- text("name", get: fn(n) { n })
+    codec.build(fn(row) { name(row) })
+  }
+  assert codec.decode_json(name, "{\"name\":\" a \"}") == Ok("a")
+}
+
+pub fn a_record_without_fields_test() {
+  holds(codec.record(fn() { codec.build(fn(_) { Nil }) }), Nil, "{}")
+}
+
+pub fn a_check_of_one_field_against_another_test() {
+  holds(basket_codec(), Basket([1, 2], 3), "{\"items\":[1,2],\"total\":3}")
+  assert codec.decode_json(basket_codec(), "{\"items\":[1,2],\"total\":4}")
+    == Error(codec.DecodeError(
+      [codec.Field("total")],
+      codec.Custom("not the sum of the items"),
+    ))
+}
+
+pub fn fields_made_from_a_list_test() {
+  holds(answers_codec(["a", "b"]), [1, 2], "{\"a\":1,\"b\":2}")
+}
