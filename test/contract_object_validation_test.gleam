@@ -7,7 +7,6 @@ import gleeunit/should
 import json/blueprint/codec.{Field, Index}
 import json/blueprint/contract
 import json/blueprint/value
-import value_codec_support
 
 fn names(width: Int) -> List(String) {
   list.append(
@@ -56,10 +55,12 @@ fn accepts(bound: contract.Contract, raw: value.Value) {
   contract.validate(bound, raw)
   |> result.map(contract.value)
   |> should.equal(Ok(raw))
-  let payload = value_codec_support.raw(bound)
-  codec.encode(payload, raw) |> should.equal(Ok(raw))
-  codec.decode(payload, raw) |> should.equal(Ok(raw))
-  codec.encode_json(payload, raw) |> should.equal(Ok(value.to_string(raw)))
+  let payload = contract.value_codec(bound)
+  let assert Ok(validated) = codec.decode(payload, raw)
+  contract.value(validated) |> should.equal(raw)
+  codec.encode(payload, validated) |> should.equal(Ok(raw))
+  codec.encode_json(payload, validated)
+  |> should.equal(Ok(value.to_string(raw)))
 }
 
 fn rejects(
@@ -70,13 +71,8 @@ fn rejects(
 ) {
   contract.validate(bound, raw)
   |> should.equal(Error(contract.ValidationError(path, reason)))
-  let payload = value_codec_support.raw(bound)
-  codec.encode(payload, raw)
-  |> should.equal(Error(codec.EncodeError(path, reason)))
-  codec.decode(payload, raw)
+  codec.decode(contract.value_codec(bound), raw)
   |> should.equal(Error(codec.DecodeError(path, reason)))
-  codec.encode_json(payload, raw)
-  |> should.equal(Error(codec.EncodeError(path, reason)))
 }
 
 pub fn object_validation_retains_member_order_at_different_widths_test() {
