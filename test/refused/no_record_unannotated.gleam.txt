@@ -1,0 +1,17 @@
+//// expect: Expected type:
+//// Without a return type, the block is refused where a codec is needed.
+import json/blueprint/codec
+
+pub type User {
+  User(name: String, age: Int)
+}
+
+fn user_codec() {
+  use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
+  use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
+  codec.build(fn(row) { User(name: name(row), age: age(row)) })
+}
+
+pub fn users_codec() {
+  codec.list(user_codec())
+}
