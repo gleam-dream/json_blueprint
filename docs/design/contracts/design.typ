@@ -190,7 +190,7 @@
         [nullable], [Option(a) / null or inner], [None is null; the inner codec's JSON cannot be null; a custom inner codec without a schema that encodes Some as null returns NullInsideNullable],
         [value], [Value / any], [Identity conversion with AnySchema; text admission still applies],
         [record], [Caller record / closed object], [Every declared field and no other; a record without fields is the empty object],
-        [recursive], [a / the inner codec's JSON], [Opens the inner codec when a value reaches it; has no schema],
+        [recursive], [a / the inner codec's JSON], [Opens the inner codec when a value reaches it or the schema is asked for; has no schema],
       ))
       #points(
         [Generated codecs may register a specialized text encoder and native-tree decoder through the internal registration seam, which carries the generated-helper compatibility contract. Ordinary codec operations dispatch to those functions; composing a new ordinary container or mapping retains Value encoding semantics rather than propagating the text shortcut. The generation context owns emitted source. #adr(16)],
@@ -207,7 +207,7 @@
       #behavior(title: "A mistake inside a record stops at its first use", level: "boundary", area: "Constructor acceptance")[
         #given[A record whose block repeats a field name, checks at no field, or holds a wrong constructor.]
         #when[The application converts through the record, or through a codec that opens it, or asks for the schema.]
-        #then[The program panics whatever the document holds. A union opens only the selected variant's record, and schema opens every record outside recursive.]
+        #then[The program panics whatever the document holds. A union opens only the selected variant's record, and schema opens every record, also inside recursive.]
       ]
       #behavior(title: "Encoding fails with a typed error", level: "boundary", area: "Constructor acceptance")[
         #given[A codec without a definition mistake and a native value it cannot write.]
@@ -256,7 +256,7 @@
     ]
     #subsection(title: "Types that contain themselves")[
       #points(
-        [recursive takes the function that makes a codec and calls it only when a value reaches the codec, so a record or a union can hold itself. The profile has no references, so such a codec has no schema and cannot describe a tool's input. The parser's depth bound limits how deep a document nests. #adr(28)],
+        [recursive takes the function that makes a codec and calls it only when a value reaches the codec or its schema is asked for, so a record or a union can hold itself. The profile has no references, so such a codec has no schema and cannot describe a tool's input. Asking for the schema opens each inner codec once, at most 128 of them, so a mistake inside panics there instead of waiting for a value. The parser's depth bound limits how deep a document nests. #adr(28)],
         [Opening a record counts the records open around it, in the process on Erlang and in the module on JavaScript, and the count goes back when the record closes, also by a panic that a caller catches. It guards against a definition without an end, so it does not depend on the document.],
       )
       #behavior(title: "A record that contains itself stops", level: "boundary", area: "Types that contain themselves")[

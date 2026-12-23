@@ -531,13 +531,33 @@ type Ops(a) {
     encode: fn(a) -> Result(Value, EncodeError),
     decode: fn(Value) -> Result(a, DecodeError),
     native_decode: fn(native.Raw) -> Result(a, DecodeError),
-    // The schema, `None` when unknown. It walks every part, so that asking
-    // for it finds a mistaken record wherever it is.
-    // Computed on demand, so record codecs built inside a decode stay cheap.
-    definition: fn() -> Option(Tree),
+    // It walks every part, so that asking for it finds a mistaken record
+    // wherever it is. Computed on demand, so record codecs built inside a
+    // decode stay cheap.
+    definition: fn() -> Result(Tree, List(Unopened)),
     // A value of `a` for describing records and for failed `decoder` runs.
     placeholder: fn() -> a,
   )
+}
+
+/// A `recursive` met while describing a codec. A codec that holds one, or a
+/// `custom` without a schema, is described by `Error` with the ones it holds,
+/// and `schema` opens those to find a mistake inside. `make` tells two apart.
+type Unopened {
+  Unopened(make: Make, describe: fn() -> Result(Tree, List(Unopened)))
+}
+
+/// The function given to `recursive`, whatever its codec's type.
+type Make
+
+/// The parts' schemas, or what every part without one holds.
+fn all_described(
+  parts: List(Result(part, List(Unopened))),
+) -> Result(List(part), List(Unopened)) {
+  case result.partition(parts) {
+    #(described, []) -> Ok(list.reverse(described))
+    #(_, unopened) -> Error(list.flatten(list.reverse(unopened)))
+  }
 }
 
 /// Panic on a definition mistake.
@@ -694,15 +714,42 @@ pub fn placeholder(codec: Codec(a)) -> a {
 /// The codec's schema, or `Error(UnknownSchema)` for a codec that holds a
 /// `custom` without a schema or a `recursive`.
 ///
-/// This opens every record of the codec, except inside a `recursive`, and
+/// This opens every record of the codec, also inside a `recursive`, and
 /// panics on a mistake in one. A library that needs a schema, for a tool's
 /// input for example, asks for it when the tool is defined.
 pub fn schema(codec: Codec(a)) -> Result(Schema, SchemaError) {
   case ops(codec).definition() {
-    Some(found) -> Ok(Schema(found))
-    None -> Error(UnknownSchema)
+    Ok(found) -> Ok(Schema(found))
+    Error(unopened) -> {
+      open_each(unopened, [])
+      Error(UnknownSchema)
+    }
   }
 }
+
+/// Open each `recursive` once, and those found inside, the nearest first.
+///
+/// A type that contains itself leads back to a function already opened. A
+/// function made anew at each opening never does, so the count ends the walk.
+fn open_each(waiting: List(Unopened), opened: List(Make)) -> Nil {
+  case waiting {
+    [] -> Nil
+    [next, ..rest] ->
+      case list.contains(opened, next.make) {
+        True -> open_each(rest, opened)
+        False ->
+          case list.length(opened) == max_opened {
+            True -> Nil
+            False -> {
+              let found = result.unwrap_error(next.describe(), [])
+              open_each(list.append(rest, found), [next.make, ..opened])
+            }
+          }
+      }
+  }
+}
+
+const max_opened = 128
 
 /// The complete Draft 2020-12 schema document as JSON text.
 pub fn schema_json(codec: Codec(a)) -> Result(String, SchemaError) {
@@ -746,8 +793,8 @@ const string_operations =
     placeholder: string_placeholder,
   )
 
-fn string_definition() -> Option(Tree) {
-  Some(tree.StringSchema)
+fn string_definition() -> Result(Tree, List(Unopened)) {
+  Ok(tree.StringSchema)
 }
 
 fn encode_string(item: String) -> Result(Value, EncodeError) {
@@ -800,8 +847,8 @@ const int_operations =
     placeholder: int_placeholder,
   )
 
-fn int_definition() -> Option(Tree) {
-  Some(tree.IntSchema)
+fn int_definition() -> Result(Tree, List(Unopened)) {
+  Ok(tree.IntSchema)
 }
 
 /// The most digits `int()` reads or writes. It is the default number
@@ -867,8 +914,8 @@ const float_operations =
     placeholder: float_placeholder,
   )
 
-fn float_definition() -> Option(Tree) {
-  Some(tree.NumberSchema)
+fn float_definition() -> Result(Tree, List(Unopened)) {
+  Ok(tree.NumberSchema)
 }
 
 fn encode_float(item: Float) -> Result(Value, EncodeError) {
@@ -922,8 +969,8 @@ const number_operations =
     placeholder: zero,
   )
 
-fn number_definition() -> Option(Tree) {
-  Some(tree.NumberSchema)
+fn number_definition() -> Result(Tree, List(Unopened)) {
+  Ok(tree.NumberSchema)
 }
 
 fn encode_number(item: Number) -> Result(Value, EncodeError) {
@@ -991,8 +1038,8 @@ const bool_operations =
     placeholder: bool_placeholder,
   )
 
-fn bool_definition() -> Option(Tree) {
-  Some(tree.BoolSchema)
+fn bool_definition() -> Result(Tree, List(Unopened)) {
+  Ok(tree.BoolSchema)
 }
 
 fn encode_bool(item: Bool) -> Result(Value, EncodeError) {
@@ -1042,8 +1089,8 @@ const value_operations =
     placeholder: value_placeholder,
   )
 
-fn value_definition() -> Option(Tree) {
-  Some(tree.AnySchema)
+fn value_definition() -> Result(Tree, List(Unopened)) {
+  Ok(tree.AnySchema)
 }
 
 fn pass_value(item: Value) -> Result(Value, a) {
@@ -1130,7 +1177,7 @@ fn sound_integer_between(minimum: Int, maximum: Int) -> Codec(Int) {
             }
         }
       },
-      definition: fn() { Some(tree.IntegerRangeSchema(minimum, maximum)) },
+      definition: fn() { Ok(tree.IntegerRangeSchema(minimum, maximum)) },
       placeholder: fn() { minimum },
     )
   })
@@ -1197,7 +1244,7 @@ fn sound_number_between(minimum: Number, maximum: Number) -> Codec(Number) {
           False -> fail(NumberOutsideRange(minimum, maximum))
         }
       },
-      definition: fn() { Some(tree.NumberRangeSchema(minimum, maximum)) },
+      definition: fn() { Ok(tree.NumberRangeSchema(minimum, maximum)) },
       placeholder: fn() { minimum },
     )
   })
@@ -1259,9 +1306,7 @@ fn sound_string_enum(variants: List(#(String, a))) -> Codec(a) {
         |> result.replace_error(DecodeError([], UnknownEnumLabel))
       },
       definition: fn() {
-        Some(
-          tree.StringEnumSchema(list.map(variants, fn(variant) { variant.0 })),
-        )
+        Ok(tree.StringEnumSchema(list.map(variants, fn(variant) { variant.0 })))
       },
       placeholder: fn() {
         case variants {
@@ -1321,7 +1366,7 @@ pub fn describe(codec: Codec(a), description: String) -> Codec(a) {
     let inner = ops(codec)
     let definition = inner.definition
     Ops(..inner, definition: fn() {
-      option.map(definition(), fn(found) {
+      result.map(definition(), fn(found) {
         case found {
           tree.DescribedSchema(_, inner) ->
             tree.DescribedSchema(description, inner)
@@ -1364,7 +1409,7 @@ pub fn list(of item: Codec(a)) -> Codec(List(a)) {
           DecodeError([], ExpectedArray),
         )
       },
-      definition: fn() { item_definition() |> option.map(tree.ListSchema) },
+      definition: fn() { item_definition() |> result.map(tree.ListSchema) },
       placeholder: fn() { [] },
     )
   })
@@ -1439,8 +1484,12 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
       },
       definition: fn() {
         case left_definition(), right_definition() {
-          Some(first), Some(second) -> Some(tree.PairSchema(first, second))
-          _, _ -> None
+          Ok(first), Ok(second) -> Ok(tree.PairSchema(first, second))
+          first, second ->
+            Error(list.append(
+              result.unwrap_error(first, []),
+              result.unwrap_error(second, []),
+            ))
         }
       },
       placeholder: fn() { #(left_placeholder(), right_placeholder()) },
@@ -1491,7 +1540,7 @@ pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
           False -> decode_native_inner(raw) |> result.map(Some)
         }
       },
-      definition: fn() { inner_definition() |> option.map(tree.NullableSchema) },
+      definition: fn() { inner_definition() |> result.map(tree.NullableSchema) },
       placeholder: fn() { None },
     )
   })
@@ -1571,7 +1620,7 @@ type MemberOps(r) {
     native_decode: fn(native.Raw) -> Result(Dynamic, DecodeError),
     // The value of an absent member, or `None` when it is required.
     missing: Option(Dynamic),
-    definition: fn() -> Option(Tree),
+    definition: fn() -> Result(Tree, List(Unopened)),
     placeholder: fn() -> Dynamic,
   )
 }
@@ -1758,7 +1807,8 @@ pub fn verify(
 }
 
 /// A codec for a type that contains itself. `make` is called only when a
-/// value reaches the codec, so put it around the inner use:
+/// value reaches the codec or its `schema` is asked for, so put it around the
+/// inner use:
 ///
 /// ```gleam
 /// pub fn tree_codec() -> Codec(Tree) {
@@ -1779,7 +1829,8 @@ pub fn verify(
 /// memory.
 ///
 /// The schema profile has no references, so a codec that holds a `recursive`
-/// has no schema: `schema` returns `UnknownSchema`. How deep a document may
+/// has no schema: `schema` returns `UnknownSchema`, after it has opened what
+/// is inside to find a mistake. How deep a document may
 /// nest is the parser's limit.
 pub fn recursive(make: fn() -> Codec(a)) -> Codec(a) {
   use <- never_null
@@ -1788,7 +1839,9 @@ pub fn recursive(make: fn() -> Codec(a)) -> Codec(a) {
     encode: fn(item) { ops(make()).encode(item) },
     decode: fn(raw) { ops(make()).decode(raw) },
     native_decode: fn(raw) { ops(make()).native_decode(raw) },
-    definition: fn() { None },
+    definition: fn() {
+      Error([Unopened(coerce(make), fn() { ops(make()).definition() })])
+    },
     placeholder: fn() {
       nested(max_open_records, fn() { ops(make()).placeholder() }, fn() {
         panic as "json_blueprint: invalid codec definition: a `codec.recursive` has no finite placeholder; make the union's first variant one that does not contain the union"
@@ -1875,11 +1928,11 @@ fn record_ops(record: Record(r)) -> Ops(r) {
       // Every field is described before one without a schema ends it, so a
       // mistake in a later field is found too.
       list.map2(fields, members, fn(field, member) {
-        use schema <- option.map(member.definition())
+        use schema <- result.map(member.definition())
         tree.PropertySchema(field.name, field.required, schema)
       })
-      |> option.all
-      |> option.map(tree.ObjectSchema)
+      |> all_described
+      |> result.map(tree.ObjectSchema)
     },
     placeholder: fn() {
       make(list.map(members, fn(member) { member.placeholder() }))
@@ -2069,7 +2122,7 @@ type VariantOps(t) {
     encode: fn(Dynamic) -> Result(Value, EncodeError),
     decode: fn(Value) -> Result(t, DecodeError),
     native_decode: fn(native.Raw) -> Result(t, DecodeError),
-    definition: fn() -> Option(Tree),
+    definition: fn() -> Result(Tree, List(Unopened)),
     placeholder: fn() -> t,
   )
 }
@@ -2133,7 +2186,7 @@ pub fn union(variants: Union(t)) -> Codec(t) {
       encode: fn(item) { encode_union(variants, select(item)) },
       decode: fn(raw) { decode_union(variants, raw) },
       native_decode: fn(raw) { decode_native_union(variants, raw) },
-      definition: fn() { union_schema(variants, []) },
+      definition: fn() { union_schema(variants) },
       placeholder: fn() {
         case variants {
           [first, ..] -> first.ops().placeholder()
@@ -2190,7 +2243,7 @@ pub fn unit_variant(
         encode: fn(_) { Ok(value.Null) },
         decode: fn(_) { Ok(item) },
         native_decode: fn(_) { Ok(item) },
-        definition: fn() { None },
+        definition: fn() { Error([]) },
         placeholder: fn() { item },
       )
     }),
@@ -2256,26 +2309,21 @@ fn foreign_tag_panic(variants: List(Variant(t))) -> b {
   }
 }
 
-fn union_schema(
-  variants: List(Variant(t)),
-  done: List(tree.VariantSchema),
-) -> Option(Tree) {
-  case variants {
-    [] -> Some(tree.UnionSchema(list.reverse(done)))
-    [variant, ..rest] -> {
-      let payload = variant.ops().definition()
-      case variant.has_payload, payload {
-        // A payload without a schema leaves the union without one, but a
-        // later variant may still hold a mistaken record.
-        True, None -> {
-          let _ = union_schema(rest, done)
-          None
-        }
-        _, _ ->
-          union_schema(rest, [tree.VariantSchema(variant.tag, payload), ..done])
-      }
+fn union_schema(variants: List(Variant(t))) -> Result(Tree, List(Unopened)) {
+  // Every variant is described before one without a schema ends the union, so
+  // a mistake in a later one is found too.
+  list.map(variants, fn(variant) {
+    case variant.has_payload {
+      True ->
+        variant.ops().definition()
+        |> result.map(fn(payload) {
+          tree.VariantSchema(variant.tag, Some(payload))
+        })
+      False -> Ok(tree.VariantSchema(variant.tag, None))
     }
-  }
+  })
+  |> all_described
+  |> result.map(tree.UnionSchema)
 }
 
 fn decode_union(
@@ -2406,12 +2454,12 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
   // Checked here, once: a schema comparison on every use costs more than the
   // conversion itself.
   let definitions = format_definitions(formats)
-  ensure(formats_defect(definitions))
+  ensure(formats_defect(list.map(definitions, option.from_result)))
   let accepts_null =
     list.any(definitions, fn(definition) {
       case definition {
-        Some(schema) -> tree_accepts_null(schema)
-        None -> False
+        Ok(schema) -> tree_accepts_null(schema)
+        Error(_) -> False
       }
     })
   Codec(accepts_null, fn() {
@@ -2429,7 +2477,9 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
         )
       },
       definition: fn() {
-        format_definitions(formats) |> option.all |> option.map(formats_schema)
+        format_definitions(formats)
+        |> all_described
+        |> result.map(formats_schema)
       },
       placeholder: fn() {
         case formats {
@@ -2513,7 +2563,9 @@ fn formats_schema(schemas: List(Tree)) -> Tree {
   }
 }
 
-fn format_definitions(formats: List(Format(t))) -> List(Option(Tree)) {
+fn format_definitions(
+  formats: List(Format(t)),
+) -> List(Result(Tree, List(Unopened))) {
   list.map(formats, fn(found) { found.ops().definition() })
 }
 
@@ -2787,7 +2839,12 @@ pub fn custom_with(
         use raw <- result.try(native_value(raw))
         decode(raw)
       },
-      definition: fn() { option.map(schema, fn(found) { found.tree }) },
+      definition: fn() {
+        case schema {
+          Some(found) -> Ok(found.tree)
+          None -> Error([])
+        }
+      },
       placeholder:,
     )
   })
@@ -3151,7 +3208,7 @@ pub fn generated(
       encode:,
       decode:,
       native_decode: strict_decode,
-      definition: fn() { Some(schema.tree) },
+      definition: fn() { Ok(schema.tree) },
       placeholder:,
     )
   })

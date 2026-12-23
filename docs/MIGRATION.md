@@ -284,7 +284,7 @@ could stay hidden behind an empty list or an absent field.
   `codec.schema(user_codec())`. A record's block runs only when the codec is
   used, so a repeated field name, or a wrong enum inside the block, stops the
   program at the first use of the record. `schema` reads the whole codec, also
-  past a part without a schema, but not inside `codec.recursive`.
+  past a part without a schema and inside `codec.recursive`.
 
 What a caller sees at each call. "Stops" is a panic whose message begins with
 `json_blueprint: invalid codec definition:` and names the mistake. It is never
@@ -298,9 +298,10 @@ an error value.
 | `encode`, `encode_json` | Stops, also when the value is wrong | The text or `Error(EncodeError)` |
 | `schema`, `schema_json`, `contract.from_codec` | Stops | `Error(UnknownSchema)` |
 
-Two mistakes can wait longer. One inside a union variant's record stops when
-that variant or the schema is used. One inside `codec.recursive` stops when a
-value reaches it, and `schema` does not find it.
+A mistake inside a union variant's record, or inside `codec.recursive`, waits
+until a value reaches it or somebody asks for the schema. For a type that
+contains itself, `schema` still stops at a mistake inside, and answers
+`Error(UnknownSchema)` only when there is none.
 
 **For a library that takes a codec to define a tool:** ask for the schema when
 the tool is defined. `Error(UnknownSchema)` is an answer to handle: the codec
