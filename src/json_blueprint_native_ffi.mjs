@@ -31,6 +31,7 @@ class DecimalToken {
   }
 }
 const representationFailure = {};
+const lostSource = {};
 
 // JSON.parse already validated grammar. Match the existing exact Number target
 // representation, without constructing its digit list for a Float-only codec.
@@ -68,6 +69,8 @@ function representable(token) {
 function revive(_key, value, context) {
   if (typeof value !== "number") return value;
   const token = context.source;
+  // A runtime can give source text and still withhold it for one number.
+  if (token === undefined) throw lostSource;
   if (Number.isSafeInteger(value) && !/[.eE]/.test(token))
     return value === 0 ? 0 : value;
   if (!representable(token)) throw representationFailure;
@@ -156,6 +159,7 @@ export function parse(source, maxDepthOption) {
   } catch (error) {
     if (error === representationFailure)
       return new GleamError(new NumberRepresentation());
+    if (error === lostSource) return new GleamError(new UnsupportedRuntime());
     if (error instanceof SyntaxError) return new GleamError(new Syntax());
     if (error instanceof RangeError)
       return new GleamError(

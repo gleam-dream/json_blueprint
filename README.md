@@ -228,6 +228,37 @@ converted subtree. Native parsing changes object order and precise parse
 locations; typed field/index errors remain. See [the migration guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/MIGRATION.md)
 and [browser support and executed checks](https://github.com/gleam-dream/json_blueprint/blob/main/docs/BROWSER-SUPPORT.md).
 
+### Node versions that return wrong keys
+
+Some Node versions misread object keys that are written with an escape, such as
+`"\n"` or `"\u00A0"`. An earlier document decides which wrong key you get, and
+no error is raised. This is a bug in Node's own `JSON.parse`, so it also happens
+without this package:
+
+```js
+JSON.parse('[{"":{"\\uE000":"","\\u005C":0}}]');
+Object.keys(JSON.parse('{"\uE000":true,"\\u00A0":3}'));
+// the second key is "\\" instead of "\u00A0"
+```
+
+| Node | Wrong keys | Use |
+| --- | --- | --- |
+| 22 | no | any supported release |
+| 24 | 24.0.0 to 24.22.0 | 24.22.1 or later |
+| 26 | 26.0.0 to 26.12.0 | 26.15.1 or later |
+
+Node 26.12.1 corrects the keys, but releases before 26.15.1 have a separate
+[critical `JSON.parse` vulnerability](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability).
+Node 23 and 25 are no longer supported and contain the same faulty code. The
+correction is V8 commit
+[`93cd21e8254b`](https://github.com/v8/v8/commit/93cd21e8254b65c15ff131b2dcadf19beadb559d),
+which Node 24 includes as
+[`fca511adc5`](https://github.com/nodejs/node/commit/fca511adc5). Other programs
+built on V8, such as Chrome and Deno, were not checked.
+
+JSON Blueprint does not detect or repair a wrong key. If Node also loses the
+source text of a number under such a key, parsing returns `UnsupportedRuntime`.
+
 ## Schema support
 
 The runtime contract loader supports the finite profile described by codecs:
