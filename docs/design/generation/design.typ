@@ -147,7 +147,7 @@
         #then[Schema queries preserve the definition's supported structure and constraints.]
       ]
       #points(
-        [Generated fixture tests format and compare regenerated source, compile retained modules, compare schema bytes and behavior, and run both targets. Named mapping references need parity evidence beyond source type checking.],
+        [The package gate formats regenerated source and compares it with the retained modules. Generated fixture tests compile those modules, compare schema bytes and behavior, and run both targets. Named mapping references need parity evidence beyond source type checking.],
         [A separate consumer regenerates its module, compares it with committed output, runs its tests on both targets, and builds an isolated production copy without development dependencies. The same consumer owns the acceptance corpus and the comparison harness for cost measurements.],
         [Benchmarks of generation, codec construction, and conversion are observations rather than semantic limits. #adr(10) records the method and the accepted findings.],
       )

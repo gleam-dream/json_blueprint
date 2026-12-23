@@ -7,9 +7,18 @@
 //// name their functions (`named_mapping`, `enum_variant`) because the
 //// generated source must call them. `runtime` returns the definition's codec.
 //// `compile` returns a `GeneratedModule` whose content the caller writes
-//// under `src/`, formats with `gleam format`, and keeps fresh with a test
-//// that compiles again and compares. A definition mistake, such as a
-//// property named twice, is a `CompileError`.
+//// under `src/` and formats with `gleam format`. A definition mistake, such as
+//// a property named twice, is a `CompileError`.
+////
+//// The content is not formatted, so a test cannot compare it with the
+//// committed file as it is. To check that a committed module is current, let a
+//// script generate it again, format it, and compare the texts:
+////
+//// ```sh
+//// gleam run -m my_generator
+//// gleam format src/generated
+//// git diff --exit-code -- src/generated
+//// ```
 ////
 //// Generated modules call `json/blueprint/internal/generated`, whose names
 //// json_blueprint keeps stable within a major version. They decode text with

@@ -313,8 +313,9 @@ pub fn example() {
 - `runtime(definition)` returns its codec for interpreted use. Applications
   using generated functions need JSON Blueprint and generated source.
 - `compile(module_path, name, definition)` returns the module source. Write
-  it under `src/`, run `gleam format` on it, and add a test that compiles it
-  again and compares, as the [compiled fixture test](https://github.com/gleam-dream/json_blueprint/blob/main/test/compiled_codec_test.gleam)
+  it under `src/` and run `gleam format` on it. To check that a committed module
+  is current, let a script generate it again, format it and compare the texts,
+  as the [schema consumer check](https://github.com/gleam-dream/json_blueprint/blob/main/scripts/check-schema-consumer.sh)
   does here. Generation does not write files or start a process.
 - A generated module exports `encode_<name>`, `decode_<name>`,
   `encode_<name>_json`, `decode_<name>_json` (the strict parser with the
