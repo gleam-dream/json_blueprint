@@ -833,7 +833,7 @@ fn validate_union(
 const draft_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
 /// An observed schema violation, such as a wrong keyword type or duplicate
-/// name. Historical profile-shape reasons remain available for compatibility.
+/// name.
 pub type MalformedReason {
   ExpectedObject
   ExpectedText
@@ -841,17 +841,11 @@ pub type MalformedReason {
   ExpectedNumber
   ExpectedBoolean
   ExpectedArray
-  MissingKeyword(name: String)
   DuplicateKey(name: String)
   DuplicateRequiredName(name: String)
-  UndeclaredRequiredName(name: String)
   InvalidNullableAlternatives
   InvalidTaggedAlternatives
   InvalidTupleShape
-  IncompleteIntegerRange
-  IncompleteNumberRange
-  ExpectedObjectSchema
-  ExpectedClosedTag
 }
 
 /// An encountered keyword or form outside the codec profile. This is not
@@ -952,19 +946,12 @@ fn describe_malformed(reason: MalformedReason) -> String {
     ExpectedNumber -> "expected a number"
     ExpectedBoolean -> "expected a boolean"
     ExpectedArray -> "expected an array"
-    MissingKeyword(name) -> "missing keyword " <> codec.quote(name)
     DuplicateKey(name) -> "duplicate key " <> codec.quote(name)
     DuplicateRequiredName(name) ->
       "required name " <> codec.quote(name) <> " repeats"
-    UndeclaredRequiredName(name) ->
-      "required name " <> codec.quote(name) <> " is not a property"
     InvalidNullableAlternatives -> "invalid nullable alternatives"
     InvalidTaggedAlternatives -> "invalid tagged alternatives"
     InvalidTupleShape -> "invalid tuple shape"
-    IncompleteIntegerRange -> "integer range needs minimum and maximum"
-    IncompleteNumberRange -> "number range needs minimum and maximum"
-    ExpectedObjectSchema -> "expected an object schema"
-    ExpectedClosedTag -> "expected a closed tag and value"
   }
 }
 

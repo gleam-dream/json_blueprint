@@ -952,17 +952,10 @@ pub fn decode_json_reports_invalid_json_without_a_path_test() {
   let assert Error(error) = codec.decode_json(note_codec(), "{\"title\": ")
   let assert DecodeError([], codec.InvalidJson(parse_error)) = error
   codec.is_limit_exceeded(error) |> should.be_false
-  case parse_error {
-    value.ParseError(value.Location(0, 0, 0), value.NativeSyntax) ->
-      codec.describe_decode_error(error)
-      |> should.equal("invalid JSON: native parser rejected the document")
-    value.ParseError(value.Location(10, 1, 11), value.UnexpectedEndOfInput) ->
-      codec.describe_decode_error(error)
-      |> should.equal(
-        "invalid JSON at line 1, column 11: unexpected end of input",
-      )
-    _ -> should.fail()
-  }
+  assert parse_error
+    == value.ParseError(value.Location(0, 0, 0), value.NativeSyntax)
+  codec.describe_decode_error(error)
+  |> should.equal("invalid JSON: native parser rejected the document")
 }
 
 pub fn describe_errors_omit_input_values_test() {

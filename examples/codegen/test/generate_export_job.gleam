@@ -14,7 +14,7 @@ import json/blueprint/codegen
 fn write_file(path: String, content: String) -> Result(Nil, String)
 
 pub fn main() {
-  let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) =
+  let assert Ok(codegen.GeneratedModule(path:, content:)) =
     codegen.compile(
       "jobs/export_job_codec",
       "export_job",

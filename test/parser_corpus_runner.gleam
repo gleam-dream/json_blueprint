@@ -14,7 +14,6 @@ fn rejection(reason: value.ParseReason) -> String {
   case reason {
     value.DuplicateObjectKey -> "duplicate"
     value.InvalidUtf8 -> "utf8"
-    value.InvalidUnicodeEscape -> "unicode_escape"
     value.InvalidNumber(_) -> "number"
     value.RuntimeCapacityExceeded -> "capacity"
     value.DepthLimitExceeded(_) -> "depth"

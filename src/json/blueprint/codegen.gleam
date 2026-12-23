@@ -7,9 +7,19 @@
 //// name their functions (`named_mapping`, `enum_variant`) because the
 //// generated source must call them. `runtime` returns the definition's codec.
 //// `compile` returns a `GeneratedModule` whose content the caller writes
-//// under `src/`, formats with `gleam format`, and keeps fresh with a test
-//// that compiles again and compares. A definition mistake, such as a
-//// property named twice, is a `CompileError`.
+//// under `src/` and formats with `gleam format`. A definition mistake, such as
+//// a property named twice, is a `CompileError`.
+////
+//// The content is not formatted and the committed file is, so comparing the
+//// two directly always reports a difference. To check that a committed module
+//// is current, generate it again, run `gleam format` on the generated side,
+//// and then compare. The script
+//// [`check-generated.sh`](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/check-generated.sh)
+//// does this and can be copied into your package:
+////
+//// ```sh
+//// sh check-generated.sh my_generator src/generated/names_codec.gleam
+//// ```
 ////
 //// Generated modules call `json/blueprint/internal/generated`, whose names
 //// json_blueprint keeps stable within a major version. They decode text with
@@ -31,14 +41,12 @@
 ////   let assert Ok(["a", "b"]) =
 ////     codec.decode_json(codegen.runtime(names_definition()), "[\"a\",\"b\"]")
 ////   // In a build task: write `content` to "src/" <> path.
-////   let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) =
+////   let assert Ok(codegen.GeneratedModule(path:, content:)) =
 ////     codegen.compile("generated/names_codec", "names", names_definition())
 ////   #(path, content)
 //// }
 //// ```
 
-import gleam/bit_array
-import gleam/crypto
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
@@ -90,7 +98,7 @@ pub opaque type EnumVariant(a) {
 }
 
 pub type GeneratedModule {
-  GeneratedModule(path: String, content: String, fingerprint: String)
+  GeneratedModule(path: String, content: String)
 }
 
 pub type CompileError {
@@ -100,11 +108,8 @@ pub type CompileError {
   MissingTypeImport(String)
   InvalidFunctionReference(String)
   ConflictingImportAlias(String, String, String)
-  DuplicateSchemaAccessor(String)
-  UnsupportedSchemaConstructor(List(String), String)
   NativeNumberUnsupported
   InvalidDefinition(codec.DefinitionError)
-  UnknownSchema(String)
 }
 
 /// The generated functions of one definition or group of properties. Each
@@ -638,31 +643,21 @@ pub fn compile(
   name: String,
   definition: Definition(a),
 ) -> Result(GeneratedModule, CompileError) {
-  case schema_materialize.validate_module_path(module_path) {
-    Error(error) -> Error(translate_schema_error(error))
-    Ok(valid_path) ->
-      case schema_materialize.validate_accessor_name(name) {
-        Error(schema_materialize.InvalidAccessorName(_, reason)) ->
-          Error(InvalidCodecName(name, reason))
-        Error(error) -> Error(translate_schema_error(error))
-        Ok(valid_name) -> compile_valid(valid_path, valid_name, definition)
-      }
-  }
-}
-
-fn translate_schema_error(
-  error: schema_materialize.MaterializationError,
-) -> CompileError {
-  case error {
-    schema_materialize.UnknownSchema(accessor) -> UnknownSchema(accessor)
-    schema_materialize.InvalidModuleName(module_path, reason) ->
-      InvalidModulePath(module_path, reason)
-    schema_materialize.InvalidAccessorName(name, reason) ->
+  use valid_path <- result.try(
+    schema_materialize.validate_module_path(module_path)
+    |> result.map_error(fn(error) {
+      let assert schema_materialize.InvalidModuleName(path, reason) = error
+      InvalidModulePath(path, reason)
+    }),
+  )
+  use valid_name <- result.try(
+    schema_materialize.validate_accessor_name(name)
+    |> result.map_error(fn(error) {
+      let assert schema_materialize.InvalidAccessorName(name, reason) = error
       InvalidCodecName(name, reason)
-    schema_materialize.DuplicateAccessor(name) -> DuplicateSchemaAccessor(name)
-    schema_materialize.UnsupportedConstructor(path, constructor) ->
-      UnsupportedSchemaConstructor(path, constructor)
-  }
+    }),
+  )
+  compile_valid(valid_path, valid_name, definition)
 }
 
 fn compile_valid(
@@ -710,107 +705,85 @@ fn compile_supported(
     )
     |> unique_sorted
   use validated_imports <- result.try(validate_imports(type_reference, imports))
-  case codec.schema(runtime_codec) {
-    Error(codec.UnknownSchema) -> Error(UnknownSchema(name))
-    Ok(schema) ->
-      case schema_materialize.emit_schema_expression(schema, [name]) {
-        Error(error) -> Error(translate_schema_error(error))
-        Ok(schema_expression) -> {
-          let declarations = lowered.declarations
-          let encoder_name = "encode_" <> name
-          let decoder_name = "decode_" <> name
-          let json_encoder_name = "encode_" <> name <> "_json"
-          let json_decoder_name = "decode_" <> name <> "_json"
-          let schema_name = name <> "_schema"
-          let codec_name = name <> "_codec"
-          let body =
-            "// @generated by json_blueprint.codegen; do not edit\n"
-            <> string.join(
-              list.map(validated_imports, fn(module) { "import " <> module }),
-              "\n",
-            )
-            <> "\n\n"
-            <> "const "
-            <> schema_name
-            <> "_value: schema_tree.Tree = "
-            <> schema_expression
-            <> "\n\n"
-            <> string.join(declarations, "\n\n")
-            <> "\n\n"
-            <> "pub fn "
-            <> encoder_name
-            <> "(item: "
-            <> type_reference.expression
-            <> ") -> Result(value.Value, codec.EncodeError) {\n  "
-            <> lowered.prefix
-            <> "_encode(item)\n}\n\n"
-            <> "pub fn "
-            <> decoder_name
-            <> "(raw: value.Value) -> Result("
-            <> type_reference.expression
-            <> ", codec.DecodeError) {\n  "
-            <> lowered.prefix
-            <> "_decode(raw)\n}\n\n"
-            <> "pub fn "
-            <> json_encoder_name
-            <> "(item: "
-            <> type_reference.expression
-            <> ") -> Result(String, codec.EncodeError) {\n"
-            <> "  case "
-            <> lowered.prefix
-            <> "_native_encode(item) {\n    Error(error) -> Error(error)\n    Ok(encoded) -> Ok(json.to_string(encoded))\n  }\n}\n\n"
-            <> "pub fn "
-            <> json_decoder_name
-            <> "(source: String) -> Result("
-            <> type_reference.expression
-            <> ", codec.DecodeError) {\n"
-            <> "  codec.decode_json("
-            <> codec_name
-            <> "(), source)\n}\n\n"
-            <> "pub fn "
-            <> schema_name
-            <> "() -> codec.Schema {\n  generated.schema("
-            <> schema_name
-            <> "_value)\n}\n\n"
-            <> "pub fn "
-            <> codec_name
-            <> "() -> codec.Codec("
-            <> type_reference.expression
-            <> ") {\n  codec.generated(\n    encode: "
-            <> encoder_name
-            <> ",\n    decode: "
-            <> decoder_name
-            <> ",\n    strict_decode: "
-            <> lowered.prefix
-            <> "_strict_decode,\n    text_encode: "
-            <> json_encoder_name
-            <> ",\n    schema: "
-            <> schema_name
-            <> "(),\n    placeholder: fn() { "
-            <> lowered.placeholder
-            <> " },\n  )\n}\n"
-          let fingerprint = fingerprint(body)
-          let content =
-            string.replace(
-              body,
-              "\n\nconst " <> schema_name <> "_value",
-              "\n\npub const generated_fingerprint: String = \""
-                <> fingerprint
-                <> "\"\n\nconst "
-                <> schema_name
-                <> "_value",
-            )
-          Ok(GeneratedModule(module_path <> ".gleam", content, fingerprint))
-        }
-      }
-  }
-}
-
-fn fingerprint(content: String) -> String {
-  content
-  |> bit_array.from_string
-  |> crypto.hash(crypto.Sha1, _)
-  |> bit_array.base16_encode
+  // Every function that builds a `Definition` gives it a schema, and none
+  // builds a number range or a format set, the forms that cannot be emitted.
+  let assert Ok(schema) = codec.schema(runtime_codec)
+  let assert Ok(schema_expression) =
+    schema_materialize.emit_schema_expression(schema, [name])
+  let declarations = lowered.declarations
+  let encoder_name = "encode_" <> name
+  let decoder_name = "decode_" <> name
+  let json_encoder_name = "encode_" <> name <> "_json"
+  let json_decoder_name = "decode_" <> name <> "_json"
+  let schema_name = name <> "_schema"
+  let codec_name = name <> "_codec"
+  let content =
+    "// @generated by json_blueprint.codegen; do not edit\n"
+    <> string.join(
+      list.map(validated_imports, fn(module) { "import " <> module }),
+      "\n",
+    )
+    <> "\n\n"
+    <> "const "
+    <> schema_name
+    <> "_value: schema_tree.Tree = "
+    <> schema_expression
+    <> "\n\n"
+    <> string.join(declarations, "\n\n")
+    <> "\n\n"
+    <> "pub fn "
+    <> encoder_name
+    <> "(item: "
+    <> type_reference.expression
+    <> ") -> Result(value.Value, codec.EncodeError) {\n  "
+    <> lowered.prefix
+    <> "_encode(item)\n}\n\n"
+    <> "pub fn "
+    <> decoder_name
+    <> "(raw: value.Value) -> Result("
+    <> type_reference.expression
+    <> ", codec.DecodeError) {\n  "
+    <> lowered.prefix
+    <> "_decode(raw)\n}\n\n"
+    <> "pub fn "
+    <> json_encoder_name
+    <> "(item: "
+    <> type_reference.expression
+    <> ") -> Result(String, codec.EncodeError) {\n"
+    <> "  case "
+    <> lowered.prefix
+    <> "_native_encode(item) {\n    Error(error) -> Error(error)\n    Ok(encoded) -> Ok(json.to_string(encoded))\n  }\n}\n\n"
+    <> "pub fn "
+    <> json_decoder_name
+    <> "(source: String) -> Result("
+    <> type_reference.expression
+    <> ", codec.DecodeError) {\n"
+    <> "  codec.decode_json("
+    <> codec_name
+    <> "(), source)\n}\n\n"
+    <> "pub fn "
+    <> schema_name
+    <> "() -> codec.Schema {\n  generated.schema("
+    <> schema_name
+    <> "_value)\n}\n\n"
+    <> "pub fn "
+    <> codec_name
+    <> "() -> codec.Codec("
+    <> type_reference.expression
+    <> ") {\n  codec.generated(\n    encode: "
+    <> encoder_name
+    <> ",\n    decode: "
+    <> decoder_name
+    <> ",\n    strict_decode: "
+    <> lowered.prefix
+    <> "_strict_decode,\n    text_encode: "
+    <> json_encoder_name
+    <> ",\n    schema: "
+    <> schema_name
+    <> "(),\n    placeholder: fn() { "
+    <> lowered.placeholder
+    <> " },\n  )\n}\n"
+  Ok(GeneratedModule(module_path <> ".gleam", content))
 }
 
 fn validate_imports(

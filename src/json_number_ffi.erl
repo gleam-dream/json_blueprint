@@ -5,7 +5,7 @@
     ascii_string/1,
     validate_native_int/4,
     float_parts/1,
-    parse_float_candidate/4,
+    parse_float/1,
     float_to_decimal/2,
     decimal_equals_binary/4,
     project_native_int/3
@@ -37,28 +37,17 @@ float_parts(Value) when is_float(Value) ->
         _ -> {ok, {Sign =:= 1, (1 bsl 52) bor Fraction, Exponent - 1023 - 52}}
     end.
 
-parse_float_candidate(Token, OnValue, OnOverflow, OnInvalid) when is_binary(Token) ->
-    case
-        re:run(
-            Token,
-            <<"^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$">>,
-            [{capture, none}]
-        )
-    of
-        nomatch ->
-            OnInvalid;
-        match ->
-            FloatToken = ensure_float_lexeme(Token),
-            try list_to_float(binary_to_list(FloatToken)) of
-                Value ->
-                    case float_parts(Value) of
-                        {error, _} -> OnOverflow;
-                        _ -> OnValue(Value)
-                    end
-            catch
-                error:badarg -> OnOverflow;
-                _:_ -> OnOverflow
+% The nearest float of a rendered Number, whose text is always a JSON number,
+% so the only refusal is a magnitude beyond the largest float.
+parse_float(Token) ->
+    try list_to_float(binary_to_list(ensure_float_lexeme(Token))) of
+        Value ->
+            case float_parts(Value) of
+                {error, _} -> {error, nil};
+                _ -> {ok, Value}
             end
+    catch
+        error:badarg -> {error, nil}
     end.
 
 ensure_float_lexeme(Token) ->

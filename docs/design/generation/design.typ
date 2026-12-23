@@ -47,12 +47,12 @@
         [Properties(r, a)], [Record builder, type expression, names, property lowering], [Duplicate names fail definition checking; object closes the accumulated fields],
         [Mapping(a, b)], [Two runtime functions and two source references], [Source forms validate; callback/reference behavioral equality remains caller-owned],
         [EnumVariant(a)], [Wire label, native value, source constructor reference], [Reference syntax checks before admission; enum definition checks label/value uniqueness],
-        [GeneratedModule], [Relative path, content, optional codec fingerprint], [No file is written automatically; compile and materialization return distinct result records],
+        [GeneratedModule], [Relative path and content], [No file is written automatically],
       ))
       #points(
         [#term("term-codegen-definition") carries a Codec(a), a native type expression, and lowering instructions. Properties combines typed required/optional fields for a closed object. Mapping joins runtime functions with explicit qualified references because Gleam cannot recover source names from closures.],
         [Supported definitions are string, int, number, bool, integer ranges, pair, list, nullable, finite string enum, required/optional properties, object, imap with named_mapping, and descriptions. A definition can exist at runtime while its native generated path is unsupported; compile refuses exact-number forms lacking supported native lowering with NativeNumberUnsupported.],
-        [compile validates module path and accessor name, parses native type references, calls codec.check, lowers the definition, checks native support and import agreement, then returns a #term("term-generated-module"). The result contains relative .gleam path, content, and SHA-1 content fingerprint.],
+        [compile validates module path and accessor name, parses native type references, calls codec.check, lowers the definition, checks native support and import agreement, then returns a #term("term-generated-module"). The result contains the relative .gleam path and the content. #adr(27)],
         [Generated schema helpers trust generator-checked trees. Direct caller construction through internal tree helpers bypasses ordinary schema admission and owns the resulting invariants.],
         [Qualified callback/constructor names and type/import references are validated as source forms. Compilation checks referenced function types; same-typed callbacks paired with different source references remain a caller trust boundary. Parity tests must compare interpreted and generated behavior.],
         [A generated module exports Value encode/decode, strict text encode/decode, a schema accessor, and a codec accessor. Its text decoder calls codec.decode_json on the codec accessor, so text has one parser: the shared strict parser with the default byte and depth bounds. The codec accessor registers specialized text encoding and typed decoding of that parser's native tree. Strict admission retains duplicate-key rejection, Unicode validation, exact numeric evidence and both bounds before invoking typed callbacks; codec.decode_json_with_limits selects other bounds. Generated modules do not import gleam/dynamic, so an output type from that module is named by a mapping reference into it. #adr(16), #adr(20)],
@@ -92,7 +92,7 @@
       ))
       #points(
         [Optional nullable properties use Option(Option(a)). None means missing, Some(None) means explicit null, and Some(Some(value)) means present non-null data. No admitted schema holds a nullable directly inside a nullable: codec definition refuses it, and document loading reads it as the inner nullable. #adr(24) #adr(25)],
-        [Schema descriptions and exact numeric bounds survive generation. Object properties are sorted by Unicode codepoint order of their original wire names before traversal and source emission, so input property order does not select names, layout, or the fingerprint.],
+        [Schema descriptions and exact numeric bounds survive generation. Object properties are sorted by Unicode codepoint order of their original wire names before traversal and source emission, so input property order does not select names or layout.],
         [Native Int bounds retain the ordinary codec's target-specific limits. A bound admitted on Erlang may exceed JavaScript's safe-integer range; generated source must be checked on each intended target, where warnings-as-errors compilation and codec definition validation refuse unsafe integer bounds. Exact Number bounds remain independent of native Int and Float representation.],
         [String enums, tagged unions, AnySchema, future OtherSchema, and every unsupported root produce located generation failures. Admitting a schema for runtime validation does not imply admitting it for native generation.],
       )
@@ -102,7 +102,7 @@
           [A nested object stem joins its parent stem and normalized field name with an underscore. List children append `_item`; pair children append `_first` or `_second`; nullable wrappers keep the stem. Pascal-case conversion supplies record type and constructor names.],
           [Native field collisions are rejected within one record. Generated type collisions are rejected across the module, including conflicts with builtin or used imported type names. Failures retain both origins as schema locations or reserved-name markers; the generator never assigns ordinal suffixes to hide a collision.],
           [CompileError distinguishes invalid module paths, invalid root or field names, name collisions, and unsupported shapes. Locations use codec.PathSegment in the logical canonical rendered schema, including properties and collection positions; they are not byte offsets in the original document.],
-          [Module source and its content fingerprint are returned as a #term("term-generated-module"). The caller owns writing, formatting, compiling, reviewing, and drift checking the source. Generation starts no process, stores no global state, and adds no runtime cache.],
+          [Module source is returned as a #term("term-generated-module"). The caller owns writing, formatting, compiling, reviewing, and drift checking the source. Generation starts no process, stores no global state, and adds no runtime cache.],
         )
       ]
       #behavior(title: "A supported schema supplies compilable native records", level: "boundary", area: "Schema generation")[
@@ -131,7 +131,7 @@
       #behavior(title: "Equivalent property order regenerates identical source", level: "boundary", area: "Schema generation")[
         #given[Two supported schemas differ only in object property order and use the same selected module path and root name.]
         #when[The caller generates both modules.]
-        #then[Their source and content fingerprints are identical.]
+        #then[Their sources are identical.]
       ]
       #points(
         [The #lnk("../../../examples/codegen/README.md")[separate consumer] loads an order schema, compiles generated records, adds an application-owned envelope and dispatch policy, and tests failure recovery. Its separate generation task owns file effects and works before the generated application module exists. The same consumer generates a fixed queue payload from a typed definition whose enum names every constructor; that definition refers to the application's native types, so it and its runner are development modules of the consumer. The #lnk("../../../scripts/check-schema-consumer.sh")[consumer check] regenerates source into a disposable consumer, requires the regenerated typed module to equal the committed one, builds with warnings as errors and runs the consumer tests on both targets, and compiles a production copy without development dependencies.],
@@ -147,7 +147,7 @@
         #then[Schema queries preserve the definition's supported structure and constraints.]
       ]
       #points(
-        [Generated fixture tests format and compare regenerated source, compile retained modules, compare schema bytes and behavior, and run both targets. Named mapping references need parity evidence beyond source type checking.],
+        [The package gate formats regenerated source and compares it with the retained modules. Generated fixture tests compile those modules, compare schema bytes and behavior, and run both targets. Named mapping references need parity evidence beyond source type checking.],
         [A separate consumer regenerates its module, compares it with committed output, runs its tests on both targets, and builds an isolated production copy without development dependencies. The same consumer owns the acceptance corpus and the comparison harness for cost measurements.],
         [Benchmarks of generation, codec construction, and conversion are observations rather than semantic limits. #adr(10) records the method and the accepted findings.],
       )

@@ -297,7 +297,7 @@ pub fn example() {
   let assert Ok(["a", "b"]) =
     codec.decode_json(codegen.runtime(names_definition()), "[\"a\",\"b\"]")
   // In a build task: write `content` to "src/" <> path.
-  let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) =
+  let assert Ok(codegen.GeneratedModule(path:, content:)) =
     codegen.compile("generated/names_codec", "names", names_definition())
   #(path, content)
 }
@@ -313,9 +313,11 @@ pub fn example() {
 - `runtime(definition)` returns its codec for interpreted use. Applications
   using generated functions need JSON Blueprint and generated source.
 - `compile(module_path, name, definition)` returns the module source. Write
-  it under `src/`, run `gleam format` on it, and add a test that compiles it
-  again and compares, as the [compiled fixture test](https://github.com/gleam-dream/json_blueprint/blob/main/test/compiled_codec_test.gleam)
-  does here. Generation does not write files or start a process.
+  it under `src/` and run `gleam format` on it. To check that a committed module
+  is current, format the newly generated side before you compare:
+  [`check-generated.sh`](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/check-generated.sh)
+  does this, and you can copy it. Generation does not write files or start a
+  process.
 - A generated module exports `encode_<name>`, `decode_<name>`,
   `encode_<name>_json`, `decode_<name>_json` (the strict parser with the
   default limits), `<name>_schema()` and `<name>_codec()`.

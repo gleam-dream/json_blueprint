@@ -108,7 +108,6 @@ fn float_projection(parsed: number.Number) -> #(String, Value, Value) {
     Error(number.FloatOverflow) -> #("overflow", Null, Null)
     Error(number.FloatUnderflow) -> #("underflow", Null, Null)
     Error(number.FloatInexact) -> #("inexact", Null, Null)
-    Error(number.InvalidFloatCandidate) -> #("invalid_candidate", Null, Null)
   }
 }
 

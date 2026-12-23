@@ -8,9 +8,6 @@ import json/blueprint/internal/schema_tree
 import json/blueprint/value
 import materialize_fixtures
 
-pub const generated_fingerprint: String =
-  "B806E456B333EB58C5FFF6B425EBB484DB84E8F6"
-
 const order_schema_value: schema_tree.Tree =
   schema_tree.ObjectSchema(
     [

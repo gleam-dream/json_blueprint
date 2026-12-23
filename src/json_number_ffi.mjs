@@ -67,15 +67,11 @@ export function float_parts(value) {
   return new Ok([sign, sig, exp2]);
 }
 
-export function parse_float_candidate(token, onValue, onOverflow, onInvalid) {
-  if (!/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/.test(token)) {
-    return onInvalid;
-  }
-  const val = Number(token);
-  if (!Number.isFinite(val)) {
-    return onOverflow;
-  }
-  return onValue(val);
+// The nearest float of a rendered Number, whose text is always a JSON number,
+// so the only refusal is a magnitude beyond the largest float.
+export function parse_float(token) {
+  const value = Number(token);
+  return Number.isFinite(value) ? new Ok(value) : new Error(undefined);
 }
 
 export function float_to_decimal(significand, exponent2) {

@@ -142,14 +142,12 @@ pub type Location {
 /// admission failures.
 /// May gain variants in a minor release; match with a `_` branch.
 pub type ParseReason {
-  UnexpectedCharacter
   /// The native parser rejected the document without a portable location.
   NativeSyntax
   /// JavaScript lacks JSON.parse reviver source text; no fallback is used.
   UnsupportedRuntime
   /// The host runtime could not finish parsing, independently of byte limits.
   RuntimeCapacityExceeded
-  UnexpectedEndOfInput
   InvalidUtf8
   InvalidUnicodeScalar
   ByteLimitExceeded(max: Int)
@@ -157,10 +155,6 @@ pub type ParseReason {
   DepthLimitExceeded(max: Int)
   InvalidNumber(number.NumberError)
   DuplicateObjectKey
-  UnterminatedString
-  InvalidEscape
-  InvalidUnicodeEscape
-  TrailingContent
 }
 
 /// A parse failure. It carries no input text.
@@ -178,7 +172,7 @@ pub fn is_limit_exceeded(error: ParseError) -> Bool {
 }
 
 /// Render a parse error as text such as
-/// `invalid JSON at line 2, column 7: unexpected character`. The text names
+/// `invalid JSON at line 2, column 7: invalid UTF-8`. The text names
 /// the setter for a limit error and contains no input text.
 pub fn describe_parse_error(error: ParseError) -> String {
   let ParseError(location, reason) = error
@@ -197,12 +191,10 @@ pub fn describe_parse_error(error: ParseError) -> String {
 
 fn describe_reason(reason: ParseReason) -> String {
   case reason {
-    UnexpectedCharacter -> "unexpected character"
     NativeSyntax -> "native parser rejected the document"
     UnsupportedRuntime ->
       "JavaScript runtime requires JSON.parse reviver context.source"
     RuntimeCapacityExceeded -> "runtime parsing capacity exceeded"
-    UnexpectedEndOfInput -> "unexpected end of input"
     InvalidUtf8 -> "invalid UTF-8"
     InvalidUnicodeScalar -> "invalid Unicode scalar"
     ByteLimitExceeded(max) ->
@@ -217,10 +209,6 @@ fn describe_reason(reason: ParseReason) -> String {
       "number has too many digits"
     InvalidNumber(number.ExponentOutOfRange) -> "number exponent out of range"
     DuplicateObjectKey -> "duplicate object key"
-    UnterminatedString -> "unterminated string"
-    InvalidEscape -> "invalid escape sequence"
-    InvalidUnicodeEscape -> "invalid Unicode escape"
-    TrailingContent -> "trailing content"
   }
 }
 

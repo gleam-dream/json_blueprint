@@ -32,6 +32,7 @@ import gleam/float
 import gleam/int
 import gleam/list
 import gleam/order.{type Order}
+import gleam/result
 
 /// An exact JSON number.
 ///
@@ -81,7 +82,6 @@ pub type FloatProjectionError {
   FloatOverflow
   FloatUnderflow
   FloatInexact
-  InvalidFloatCandidate
 }
 
 /// Why `from_int` refused an `Int`. Only JavaScript produces these: a
@@ -118,12 +118,6 @@ pub fn default_limits() -> Limits {
   Limits(1024, 800, 1200)
 }
 
-type FloatCandidate {
-  CandidateValue(Float)
-  CandidateOverflow
-  CandidateInvalid
-}
-
 @external(erlang, "json_number_ffi", "byte_length")
 @external(javascript, "../../json_number_ffi.mjs", "byte_length")
 fn native_byte_length(value: String) -> Int
@@ -149,14 +143,9 @@ fn native_validate_native_int(
 @external(javascript, "../../json_number_ffi.mjs", "float_parts")
 fn native_float_parts(value: Float) -> Result(#(Bool, Int, Int), Nil)
 
-@external(erlang, "json_number_ffi", "parse_float_candidate")
-@external(javascript, "../../json_number_ffi.mjs", "parse_float_candidate")
-fn native_parse_float_candidate(
-  value: String,
-  on_value: fn(Float) -> FloatCandidate,
-  on_overflow: FloatCandidate,
-  on_invalid: FloatCandidate,
-) -> FloatCandidate
+@external(erlang, "json_number_ffi", "parse_float")
+@external(javascript, "../../json_number_ffi.mjs", "parse_float")
+fn native_parse_float(value: String) -> Result(Float, Nil)
 
 @external(erlang, "json_number_ffi", "float_to_decimal")
 @external(javascript, "../../json_number_ffi.mjs", "float_to_decimal")
@@ -605,18 +594,8 @@ pub fn to_float(number: Number) -> Result(Float, FloatProjectionError) {
   case is_zero(number) {
     True -> Ok(0.0)
     False ->
-      case
-        native_parse_float_candidate(
-          to_string(number),
-          CandidateValue,
-          CandidateOverflow,
-          CandidateInvalid,
-        )
-      {
-        CandidateValue(candidate) -> Ok(candidate)
-        CandidateOverflow -> Error(FloatOverflow)
-        CandidateInvalid -> Error(InvalidFloatCandidate)
-      }
+      native_parse_float(to_string(number))
+      |> result.replace_error(FloatOverflow)
   }
 }
 
@@ -634,17 +613,9 @@ pub fn to_float_exact(number: Number) -> Result(Float, FloatProjectionError) {
   case coefficient == [48] {
     True -> Ok(0.0)
     False ->
-      case
-        native_parse_float_candidate(
-          to_string(number),
-          CandidateValue,
-          CandidateOverflow,
-          CandidateInvalid,
-        )
-      {
-        CandidateOverflow -> Error(FloatOverflow)
-        CandidateInvalid -> Error(InvalidFloatCandidate)
-        CandidateValue(candidate) ->
+      case native_parse_float(to_string(number)) {
+        Error(Nil) -> Error(FloatOverflow)
+        Ok(candidate) ->
           case native_float_parts(candidate) {
             Error(Nil) -> Error(FloatOverflow)
             Ok(#(_, 0, _)) -> Error(FloatUnderflow)

@@ -15,7 +15,7 @@ trap 'rm -rf "$output"' EXIT HUP INT TERM
 )
 
 mkdir -p "$output/consumer"
-cp -R "$consumer/src" "$consumer/test" "$consumer/schema" "$consumer/gleam.toml" "$consumer/manifest.toml" "$output/consumer/"
+cp -R "$consumer/src" "$consumer/test" "$consumer/schema" "$consumer/check-generated.sh" "$consumer/gleam.toml" "$consumer/manifest.toml" "$output/consumer/"
 cp -R "$output/commerce" "$output/projection" "$output/consumer/src/"
 python3 - "$output/consumer/gleam.toml" "$repository" <<'PYCODE'
 import json
@@ -27,11 +27,37 @@ PYCODE
 consumer="$output/consumer"
 (
   cd "$consumer"
-  # The typed-definition export job codec: regenerate it from its definition
-  # and require the committed module to match.
-  gleam run -m generate_export_job
-  gleam format src/jobs/export_job_codec.gleam
-  cmp src/jobs/export_job_codec.gleam "$repository/examples/codegen/src/jobs/export_job_codec.gleam"
+  # The typed-definition export job codec: the committed module must be what its
+  # definition generates.
+  job=src/jobs/export_job_codec.gleam
+  committed="$repository/examples/codegen/$job"
+  sh check-generated.sh generate_export_job "$job"
+  cmp "$job" "$committed"
+  # The check must refuse an edited module, and a file that the generator does
+  # not write, and leave both as they were.
+  echo "// An edit by hand." >>"$job"
+  cp "$job" "$output/edited.gleam"
+  if sh check-generated.sh generate_export_job "$job" >"$output/check.log" 2>&1; then
+    echo "check-generated.sh accepted an edited module" >&2
+    exit 1
+  fi
+  grep -qF "$job is not what generate_export_job generates" "$output/check.log" || {
+    cat "$output/check.log" >&2
+    exit 1
+  }
+  cmp "$job" "$output/edited.gleam"
+  cp "$committed" "$job"
+  other=src/jobs/export_job.gleam
+  if sh check-generated.sh generate_export_job "$other" >"$output/check.log" 2>&1; then
+    echo "check-generated.sh accepted a file that is not generated" >&2
+    exit 1
+  fi
+  grep -qF "$other is not what generate_export_job generates" "$output/check.log" || {
+    cat "$output/check.log" >&2
+    exit 1
+  }
+  cmp "$other" "$repository/examples/codegen/$other"
+  cp "$committed" "$job"
 
   for target in erlang javascript; do
     gleam build --target="$target" --warnings-as-errors

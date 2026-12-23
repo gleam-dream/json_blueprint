@@ -14,7 +14,6 @@ pub type MaterializationError {
   UnknownSchema(accessor: String)
   InvalidModuleName(module_path: String, reason: String)
   InvalidAccessorName(name: String, reason: String)
-  DuplicateAccessor(name: String)
   UnsupportedConstructor(path: List(String), constructor: String)
 }
 
@@ -386,7 +385,8 @@ fn validate_and_check_exports(
         Error(err) -> Error(err)
         Ok(valid_name) ->
           case list.contains(seen, valid_name) {
-            True -> Error(DuplicateAccessor(valid_name))
+            True ->
+              Error(InvalidAccessorName(valid_name, "accessor name repeats"))
             False -> validate_and_check_exports(rest, [valid_name, ..seen])
           }
       }

@@ -13,6 +13,72 @@ The 1.x part compares published 1.7.1 with the current codec API. It does not
 claim complete equivalence for every 1.x schema, error path, or numeric
 boundary.
 
+## From 4.x to the next major version
+
+Not released yet. The compiler finds the changes in sections 1 and 2, not
+those in section 3.
+
+Every version range that ends in `< 5.0.0` must be widened to accept the
+release. Libraries that depend on this package come first and applications
+after them: `llm_wire` is released before the `extractor` application of
+Oversight can upgrade, because both must agree on one version.
+
+### 1. Generated modules have no fingerprint
+
+`codegen.GeneratedModule` holds `path` and `content` only, and a regenerated
+module no longer has the `generated_fingerprint` constant. Modules that 4.x
+generated keep compiling.
+
+```gleam
+// 4.x
+let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) = ..
+
+// next
+let assert Ok(codegen.GeneratedModule(path:, content:)) = ..
+```
+
+Regenerate each committed module and format it once when you upgrade. Without
+this the constant is still in the committed text, and a comparison of texts
+fails.
+
+A test that compared fingerprints, such as `generated_codec_test` in the
+`extractor` application of Oversight, now compares texts. The generator's raw
+output is not formatted, so it never equals the committed file: the generated
+side must go through `gleam format` first. Copy
+[`check-generated.sh`](../examples/codegen/check-generated.sh), which does this
+and leaves the committed files as they were, and run it with your own generator
+module and files:
+
+```sh
+sh check-generated.sh generate_codecs src/extractor/generated/document_job_codec.gleam
+```
+
+It also finds an edit to the committed file, which the fingerprint missed. If the application used `gleam_crypto` only through this package, add it
+to its own `gleam.toml`.
+
+### 2. Errors that were never returned are removed
+
+Delete the branches that name them:
+
+| Type | Removed variants |
+| --- | --- |
+| `value.ParseReason` | `UnexpectedCharacter`, `UnexpectedEndOfInput`, `UnterminatedString`, `InvalidEscape`, `InvalidUnicodeEscape`, `TrailingContent`; malformed text is `NativeSyntax` |
+| `contract.MalformedReason` | `MissingKeyword`, `UndeclaredRequiredName`, `IncompleteIntegerRange`, `IncompleteNumberRange`, `ExpectedObjectSchema`, `ExpectedClosedTag`; an absent keyword is `UnsupportedDocument` |
+| `number.FloatProjectionError` | `InvalidFloatCandidate` |
+| `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
+| `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
+
+### 3. Contracts load and describe some schemas differently
+
+- `null` beside a schema that already accepts `null` loads as that schema
+  alone. For `anyOf [null, {}]`, `contract.decode` with `codec.value()` succeeds
+  where it returned `ContractMismatch`.
+- In a document with several mistakes, a different one may be reported.
+- Error messages escape quotes, backslashes and control characters in names.
+- The placeholder of `contract.value_codec` is a small value the contract
+  accepts, not `null`. Functions given to `codec.map` receive it when a codec
+  describes itself.
+
 ## From 3.x to 4.0
 
 Change the dependency range to `>= 4.0.0 and < 5.0.0`, then run `gleam build

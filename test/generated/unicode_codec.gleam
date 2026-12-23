@@ -6,9 +6,6 @@ import json/blueprint/internal/native
 import json/blueprint/internal/schema_tree
 import json/blueprint/value
 
-pub const generated_fingerprint: String =
-  "E0E92B4962748106A03D4A3F97CCE308930581CD"
-
 const unicode_schema_value: schema_tree.Tree =
   schema_tree.DescribedSchema(
     "quote\"́ slash\\́ control\u{0}",

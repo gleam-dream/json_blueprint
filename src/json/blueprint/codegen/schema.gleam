@@ -35,7 +35,6 @@
 //// ```
 
 import gleam/bit_array
-import gleam/crypto
 import gleam/int
 import gleam/list
 import gleam/option.{None, Some}
@@ -60,10 +59,6 @@ pub type UnsupportedKind {
   TaggedUnion
   AnyValue
   UnknownShape
-  /// Never returned: no schema holds a nullable directly inside another, since
-  /// `contract.load` reads one as the inner nullable. Kept for matches that
-  /// name it, until the next major version.
-  NestedNullable
 }
 
 /// Generation refuses unsupported shapes or source names before returning source.
@@ -107,7 +102,7 @@ type Lowered {
   Lowered(type_: String, expression: String, state: State)
 }
 
-/// Return deterministic source and its SHA-1 content fingerprint.
+/// Return deterministic source.
 /// Object properties are ordered by Unicode codepoint order of their wire names. The input must
 /// already be an admitted `Schema`; this function does not load JSON Schema.
 pub fn compile(
@@ -168,12 +163,7 @@ pub fn compile(
       }),
       "\n",
     )
-  let fingerprint =
-    content
-    |> bit_array.from_string
-    |> crypto.hash(crypto.Sha1, _)
-    |> bit_array.base16_encode
-  Ok(codegen.GeneratedModule(module_path <> ".gleam", content, fingerprint))
+  Ok(codegen.GeneratedModule(module_path <> ".gleam", content))
 }
 
 fn check_import_names(
