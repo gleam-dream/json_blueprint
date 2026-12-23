@@ -18,6 +18,11 @@ boundary.
 Not released yet. The compiler finds the changes in sections 1 and 2, not
 those in section 3.
 
+Every version range that ends in `< 5.0.0` must be widened to accept the
+release. Libraries that depend on this package come first and applications
+after them: `llm_wire` is released before the `extractor` application of
+Oversight can upgrade, because both must agree on one version.
+
 ### 1. Generated modules have no fingerprint
 
 `codegen.GeneratedModule` holds `path` and `content` only, and a regenerated
@@ -32,12 +37,33 @@ let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) = ..
 let assert Ok(codegen.GeneratedModule(path:, content:)) = ..
 ```
 
-A test that compares fingerprints, such as `generated_codec_test` in the
-`extractor` application of Oversight, compares the generated text instead:
-generate the module, run `gleam format` on it, and require it to equal the
-checked-in file. This also finds an edit to the checked-in file, which the
-fingerprint missed. If the application used `gleam_crypto` only through this
-package, add it to its own `gleam.toml`.
+Regenerate each committed module and format it once when you upgrade. Without
+this the constant is still in the committed text, and a comparison of texts
+fails.
+
+A test that compared fingerprints, such as `generated_codec_test` in the
+`extractor` application of Oversight, now compares texts. The generator's raw
+output is not formatted, so it never equals the committed file: run
+`gleam format` on it first. In a check script, with your own generator module
+and path:
+
+```sh
+gleam run -m generate_codecs
+gleam format src/extractor/generated
+git diff --exit-code -- src/extractor/generated
+```
+
+This writes over the committed files, so run it on a clean checkout. To leave
+them alone, write the raw output elsewhere and format it on the way:
+
+```sh
+gleam format --stdin < raw.gleam > formatted.gleam
+diff formatted.gleam src/extractor/generated/document_job_codec.gleam
+```
+
+Either way also finds an edit to the committed file, which the fingerprint
+missed. If the application used `gleam_crypto` only through this package, add it
+to its own `gleam.toml`.
 
 ### 2. Errors that were never returned are removed
 
@@ -48,7 +74,7 @@ Delete the branches that name them:
 | `value.ParseReason` | `UnexpectedCharacter`, `UnexpectedEndOfInput`, `UnterminatedString`, `InvalidEscape`, `InvalidUnicodeEscape`, `TrailingContent`; malformed text is `NativeSyntax` |
 | `contract.MalformedReason` | `MissingKeyword`, `UndeclaredRequiredName`, `IncompleteIntegerRange`, `IncompleteNumberRange`, `ExpectedObjectSchema`, `ExpectedClosedTag`; an absent keyword is `UnsupportedDocument` |
 | `number.FloatProjectionError` | `InvalidFloatCandidate` |
-| `codegen.CompileError` | `DuplicateSchemaAccessor` |
+| `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
 | `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
 
 ### 3. Contracts load and describe some schemas differently
