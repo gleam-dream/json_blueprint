@@ -1,5 +1,5 @@
 // Derived from the pinned upstream files in test/oracle/upstream-schema/.
-// Cases and adaptation rules are recorded in cases.json; expected verdicts are
+// test/upstream_schema_check.py selects and adapts them; expected verdicts are
 // upstream-authored for unchanged cases and independently checked for adaptations.
 import gleam/list
 import gleam/result

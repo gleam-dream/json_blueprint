@@ -78,11 +78,9 @@ reviews:
         - Lean. Flag code no test, caller or unit needs: an unset option, an
           unvaried parameter, a wrapper that adds no rule, an unreachable
           branch. Say what to delete.
-        - Migration, never a legacy path. The frozen legacy root and schema
-          surface (ADR 0007) is a designed contract, not a legacy path. Outside
-          it, flag a compatibility shim, a fallback to an old format, a dual
-          read or write, a deprecated alias, and a flag that keeps old
-          behavior. A change to a public module ships as a breaking release
+        - Migration, never a legacy path. Flag a compatibility shim, a fallback
+          to an old format, a dual read or write, a deprecated alias, and a
+          flag that keeps old behavior. A change to a public module ships as a breaking release
           with a migration note.
         - Composable. In a public module, flag hidden call ordering, global
           state, a mandatory framework where functions compose, a concept the
@@ -171,9 +169,8 @@ reviews:
     - path: "{src,examples}/**/*.gleam"
       instructions: |
         JSON Blueprint codecs (json-blueprint).
-        - Flag a change to a union envelope (`type`/`data` for legacy unions,
-          `tag`/`value` for modern codecs) or to legacy wire output in a
-          change that claims wire compatibility.
+        - Flag a change to the union envelope (`tag`/`value`) in a change that
+          claims wire compatibility.
         - Flag a callback passed to `field`, `optional_field`, `success` or a
           getter that has an effect or is not synchronous and pure, and a
           placeholder value from schema discovery stored as data.

@@ -530,7 +530,7 @@ fn ops(codec: Codec(a)) -> Ops(a) {
 fn fields_of(codec: Codec(a)) -> Option(Fields(a)) {
   case codec.build() {
     RecordStep(fields, _) -> Some(fields)
-    Operations(found) -> found.fields
+    Operations(_) -> None
   }
 }
 
@@ -553,7 +553,6 @@ type Ops(a) {
     definition: fn() -> Result(Option(Tree), DefinitionError),
     // A value of `a` for describing records and for failed `decoder` runs.
     placeholder: fn() -> a,
-    fields: Option(Fields(a)),
     // Whether this codec's JSON can be `null`, so `nullable` can refuse it.
     accepts_null: Bool,
   )
@@ -788,7 +787,6 @@ const string_operations =
     native_decode: native_decode_string,
     definition: string_definition,
     placeholder: string_placeholder,
-    fields: None,
     accepts_null: False,
   )
 
@@ -846,7 +844,6 @@ const int_operations =
     native_decode: native_decode_int,
     definition: int_definition,
     placeholder: int_placeholder,
-    fields: None,
     accepts_null: False,
   )
 
@@ -917,7 +914,6 @@ const float_operations =
     native_decode: native_decode_float,
     definition: float_definition,
     placeholder: float_placeholder,
-    fields: None,
     accepts_null: False,
   )
 
@@ -976,7 +972,6 @@ const number_operations =
     native_decode: native_number,
     definition: number_definition,
     placeholder: zero,
-    fields: None,
     accepts_null: False,
   )
 
@@ -1049,7 +1044,6 @@ const bool_operations =
     native_decode: native_decode_bool,
     definition: bool_definition,
     placeholder: bool_placeholder,
-    fields: None,
     accepts_null: False,
   )
 
@@ -1104,7 +1098,6 @@ const value_operations =
     native_decode: native_value,
     definition: value_definition,
     placeholder: value_placeholder,
-    fields: None,
     accepts_null: True,
   )
 
@@ -1190,7 +1183,6 @@ pub fn integer_between(minimum: Int, maximum: Int) -> Codec(Int) {
         }
       },
       placeholder: fn() { minimum },
-      fields: None,
       accepts_null: False,
     )
   })
@@ -1251,7 +1243,6 @@ pub fn number_between(minimum: Number, maximum: Number) -> Codec(Number) {
         }
       },
       placeholder: fn() { minimum },
-      fields: None,
       accepts_null: False,
     )
   })
@@ -1319,7 +1310,6 @@ pub fn string_enum(variants: List(#(String, a))) -> Codec(a) {
           [] -> definition_panic(EmptyEnum)
         }
       },
-      fields: None,
       accepts_null: False,
     )
   })
@@ -1372,20 +1362,16 @@ pub fn describe(codec: Codec(a), description: String) -> Codec(a) {
   operations(fn() {
     let inner = ops(codec)
     let definition = inner.definition
-    Ops(
-      ..inner,
-      definition: fn() {
-        use found <- result.map(definition())
-        option.map(found, fn(found) {
-          case found {
-            tree.DescribedSchema(_, inner) ->
-              tree.DescribedSchema(description, inner)
-            other -> tree.DescribedSchema(description, other)
-          }
-        })
-      },
-      fields: None,
-    )
+    Ops(..inner, definition: fn() {
+      use found <- result.map(definition())
+      option.map(found, fn(found) {
+        case found {
+          tree.DescribedSchema(_, inner) ->
+            tree.DescribedSchema(description, inner)
+          other -> tree.DescribedSchema(description, other)
+        }
+      })
+    })
   })
 }
 
@@ -1423,7 +1409,6 @@ pub fn list(of item: Codec(a)) -> Codec(List(a)) {
       },
       definition: fn() { item_definition() |> map_schema(tree.ListSchema) },
       placeholder: fn() { [] },
-      fields: None,
       accepts_null: False,
     )
   })
@@ -1505,7 +1490,6 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
         }
       },
       placeholder: fn() { #(left_placeholder(), right_placeholder()) },
-      fields: None,
       accepts_null: False,
     )
   })
@@ -1564,7 +1548,6 @@ pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
         }
       },
       placeholder: fn() { None },
-      fields: None,
       accepts_null: True,
     )
   })
@@ -1903,7 +1886,6 @@ fn record(fields: Fields(r), placeholder: fn() -> r) -> Ops(r) {
       |> option.from_result
     },
     placeholder:,
-    fields: Some(fields),
     accepts_null: False,
   )
 }
@@ -2053,7 +2035,6 @@ pub fn union(variants: Union(t)) -> Codec(t) {
           [] -> definition_panic(EmptyUnion)
         }
       },
-      fields: None,
       accepts_null: False,
     )
   })
@@ -2348,7 +2329,6 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
           [] -> definition_panic(EmptyFormats)
         }
       },
-      fields: None,
       accepts_null: list.any(formats, fn(found) {
         case found.ops().definition() {
           Ok(Some(schema)) -> tree_accepts_null(schema)
@@ -2613,7 +2593,6 @@ pub fn map(
       native_decode: fn(raw) { decode_native_inner(raw) |> result.map(from) },
       definition: codec_ops.definition,
       placeholder: fn() { from(inner_placeholder()) },
-      fields: None,
       accepts_null: codec_ops.accepts_null,
     )
   })
@@ -2671,7 +2650,6 @@ pub fn try_map(
       },
       definition: codec_ops.definition,
       placeholder: fn() { placeholder },
-      fields: None,
       accepts_null: codec_ops.accepts_null,
     )
   })
@@ -2708,7 +2686,6 @@ pub fn custom(
         }
       },
       placeholder: fn() { placeholder },
-      fields: None,
       accepts_null: case schema {
         Some(found) -> tree_accepts_null(found.tree)
         None -> False
@@ -3074,7 +3051,6 @@ pub fn generated(
       native_decode: strict_decode,
       definition: fn() { Ok(Some(schema.tree)) },
       placeholder:,
-      fields: None,
       accepts_null: tree_accepts_null(schema.tree),
     )
   })

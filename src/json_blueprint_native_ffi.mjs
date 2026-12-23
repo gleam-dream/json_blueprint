@@ -24,9 +24,6 @@ JSON.parse("1", (_key, value, context) => {
   sourceContext = context?.source === "1";
   return value;
 });
-export function supported() {
-  return sourceContext;
-}
 class DecimalToken {
   constructor(token, rounded) {
     this.token = token;
@@ -82,7 +79,7 @@ function revive(_key, value, context) {
 // counts the nesting depth of arrays and objects in the same pass.
 function strictScan(source, maxDepth) {
   const objects = [];
-  let duplicate,
+  let duplicate = false,
     depth = 0;
   for (let i = 0; i < source.length;) {
     const c = source.charCodeAt(i);
@@ -117,13 +114,12 @@ function strictScan(source, maxDepth) {
       const unit = parseInt(source.slice(i + 2, i + 6), 16);
       if (unit >= 0xd800 && unit <= 0xdbff) {
         if (source.charCodeAt(i + 6) !== 92 || source.charCodeAt(i + 7) !== 117)
-          return new Syntax("unpaired escaped surrogate");
+          return new Syntax();
         const low = parseInt(source.slice(i + 8, i + 12), 16);
-        if (!(low >= 0xdc00 && low <= 0xdfff))
-          return new Syntax("unpaired escaped surrogate");
+        if (!(low >= 0xdc00 && low <= 0xdfff)) return new Syntax();
         i += 12;
       } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-        return new Syntax("unpaired escaped surrogate");
+        return new Syntax();
       } else i += 6;
     }
     const end = ++i;
@@ -139,11 +135,11 @@ function strictScan(source, maxDepth) {
         ? JSON.parse(source.slice(start, end))
         : source.slice(start + 1, end - 1);
       const keys = objects[objects.length - 1];
-      if (keys.has(key)) duplicate ??= key;
+      if (keys.has(key)) duplicate = true;
       else keys.add(key);
     }
   }
-  return duplicate === undefined ? undefined : new DuplicateKey(duplicate);
+  return duplicate ? new DuplicateKey() : undefined;
 }
 // JSON.parse checks the grammar first, so a malformed document reports its
 // syntax error on both targets. The depth scan runs after it; when the
@@ -160,8 +156,7 @@ export function parse(source, maxDepthOption) {
   } catch (error) {
     if (error === representationFailure)
       return new GleamError(new NumberRepresentation());
-    if (error instanceof SyntaxError)
-      return new GleamError(new Syntax("invalid JSON"));
+    if (error instanceof SyntaxError) return new GleamError(new Syntax());
     if (error instanceof RangeError)
       return new GleamError(
         exceedsDepth(source, maxDepth)
