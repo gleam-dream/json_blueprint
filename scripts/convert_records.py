@@ -203,9 +203,7 @@ class Conversion:
             text = self.convert_helper_calls(prepared[file])
             text = self.convert_blocks(file, text)
             text = self.convert_empty_records(file, text)
-            text = re.sub(
-                r"//@@(\d+)@@\n", lambda mark: file.kept[int(mark[1])], text
-            )
+            text = re.sub(r"//@@(\d+)@@\n", lambda mark: file.kept[int(mark[1])], text)
             if text != file.text:
                 converted[file] = text
         return converted
@@ -363,9 +361,7 @@ class Block:
         self.in_helper = in_helper
 
     def is_field_step(self, statement):
-        step = re.match(
-            r"use (\w+)(?:: [^<]+)? <- ((?:\w+\.)?\w+)", statement
-        )
+        step = re.match(r"use (\w+)(?:: [^<]+)? <- ((?:\w+\.)?\w+)", statement)
         if not step:
             return False
         function = step[2]
@@ -377,9 +373,7 @@ class Block:
     def convert(self, body, names=(), opens_record=True):
         """The converted body, or None when it has no field step."""
         lines = [
-            line
-            for line in body.split("\n")[1:]
-            if not line.strip().startswith("//")
+            line for line in body.split("\n")[1:] if not line.strip().startswith("//")
         ]
         indent = indentation(lines)
         starts = statement_starts(body, indent)

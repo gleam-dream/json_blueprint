@@ -18,7 +18,9 @@ failed=0
 for program in test/refused/*.gleam.txt; do
   name=$(basename "$program" .gleam.txt)
   expected=$(sed -n '1s|^//// expect: ||p' "$program")
-  [ -n "$expected" ] || { echo "$program names no expected message" >&2; exit 1; }
+  [ -n "$expected" ] || {
+    echo "$program names no expected message" >&2; exit 1
+  }
   cp "$program" "$work/src/refused_program.gleam"
   if (cd "$work" && gleam check) >"$work/log" 2>&1; then
     echo "$name compiles, and must not" >&2

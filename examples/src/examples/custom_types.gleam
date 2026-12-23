@@ -1,4 +1,4 @@
-//// Your own types and dependent fields.
+//// Your own types and checks across fields.
 ////
 //// `codec.map` converts with total functions, `codec.try_map` with functions
 //// that may fail, and `codec.custom` builds a codec from functions over
@@ -7,10 +7,8 @@
 ////
 //// A failed conversion is the reason `Custom(message)` at the codec's path.
 //// A `try_map` over a whole record fails at the record's own path, `[]` at
-//// the root. To report a check across fields at the field it concerns, build
-//// that field's codec inside the record from the fields decoded before it, as
-//// `order_codec` does. When the codec describes itself, `total_of` receives
-//// placeholder values, so its schema must not depend on them.
+//// the root. To report a check across fields at the field it concerns, use
+//// `codec.verify`, as `order_codec` does.
 
 import gleam/int
 import gleam/string

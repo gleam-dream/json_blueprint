@@ -41,14 +41,15 @@ authorization, protocol policy, and effects in custom callbacks.
 
 - A `Codec(a)` combines native encoding and decoding; built-in codecs also
   describe their JSON schema.
-- Record codecs declare required and optional fields. Combine `optional_field`
+- Record codecs declare required and optional fields. The published schema is
+  the shape that is enforced, because no field can depend on a decoded value. Combine `optional_field`
   with `nullable` when absence and JSON `null` must have different meanings.
 - Tagged unions represent sum types as `{"tag": "...", "value": ...}`;
   unit variants omit `value`.
 - Built-in codecs cover strings, booleans, integers, exact numbers, lists,
   pairs, enums, nullable values, and inclusive numeric bounds.
-- `map`, `try_map`, and `custom` adapt application types; later fields can be
-  checked against fields already decoded.
+- `map`, `try_map`, and `custom` adapt application types, `verify` checks one
+  field against another, and `recursive` reads types that contain themselves.
 - Encode and decode failures carry JSON paths, and definition mistakes have
   typed errors. Native parse-error locations are unavailable.
 - `value.parse` admits bounded text, preserves exact JSON numbers, and rejects
@@ -134,6 +135,7 @@ pub type User {
 }
 
 pub fn user_codec() -> Codec(User) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
   use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
     u.age
@@ -146,7 +148,9 @@ pub fn user_codec() -> Codec(User) {
     codec.string_enum([#("admin", Admin), #("member", Member)]),
     get: fn(u) { u.role },
   )
-  codec.success(User(name:, age:, email:, role:))
+  codec.build(fn(row) {
+    User(name: name(row), age: age(row), email: email(row), role: role(row))
+  })
 }
 
 pub fn round_trip() -> Result(User, String) {
@@ -283,16 +287,15 @@ nested input past the default depth bound. The
 maps each 1.x form to its replacement:
 
 1. Record, list, optional, tuple, union and enum decoders become codecs built
-   with `codec.field`, `codec.optional_field`, `codec.list`, `codec.pair`,
+   with `codec.record`, `codec.field`, `codec.optional_field`, `codec.list`, `codec.pair`,
    `codec.union` and `codec.string_enum`. Codec records reject unknown fields,
    optional fields distinguish absence from `null`, and union/enum wire forms
    differ from the 1.x encoders: replay stored JSON before switching.
 2. `blueprint.decode` becomes `codec.decode_json`, and
    `decode_with_max_bytes` becomes `codec.decode_json_with_limits` with
    `value.with_max_bytes`.
-3. Recursive types (`self_decoder`, `reuse_decoder`) have no codec form. Parse
-   with `value.parse(text, value.default_limits())` and walk the `Value` with
-   your own function; no schema is derived for them.
+3. Recursive types (`self_decoder`, `reuse_decoder`) put `codec.recursive`
+   around the inner codec; no schema is derived for them.
 
 The [compiled migration example](https://github.com/gleam-dream/json_blueprint/blob/main/examples/test/migration_test.gleam)
 shows each replacement and wire difference on Erlang and JavaScript.
@@ -362,8 +365,8 @@ pub fn example() {
   or mapping preserves behavior and direct child decoding, but text encoding
   uses the ordinary Value path. Generate the whole definition to specialize it.
 - A generated object codec can be a field or collection element, but cannot
-  finish a `codec.field` or `codec.optional_field` record continuation. Use an
-  ordinary runtime record builder when extending a record; the generated codec
+  add its fields to another record. Use an ordinary record codec when extending
+  a record; the generated codec
   replaces value, text, and schema operations, not the builder capability.
 - Named source callbacks must be pure and agree with their supplied runtime
   functions. Generated schema and known-field metadata do not replay runtime

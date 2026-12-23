@@ -70,9 +70,7 @@ def main():
 
         for number, (reason, body) in enumerate(BY_HAND.items()):
             text = f"import json/blueprint/codec\n\npub fn c() {{{body}}}\n"
-            left = project(
-                work / f"left{number}", {"good": BEFORE, "left": text}
-            )
+            left = project(work / f"left{number}", {"good": BEFORE, "left": text})
             run = convert(left)
             assert run.returncode == 1, f"converted: {reason}"
             assert f"left.gleam:3: convert by hand: {reason}" in run.stdout, run.stdout
