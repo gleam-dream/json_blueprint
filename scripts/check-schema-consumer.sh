@@ -27,8 +27,6 @@ PYCODE
 consumer="$output/consumer"
 (
   cd "$consumer"
-  rm -rf build/dev/erlang/schema_order_consumer build/dev/javascript/schema_order_consumer
-
   # The typed-definition export job codec: regenerate it from its definition
   # and require the committed module to match.
   gleam run -m generate_export_job
@@ -44,12 +42,10 @@ consumer="$output/consumer"
 mkdir -p "$output/production"
 cp -R "$consumer/src" "$output/production/src"
 python3 - "$consumer" "$output/production" <<'PYCODE'
-import json
 from pathlib import Path
 import sys
 consumer, production = map(Path, sys.argv[1:])
 manifest = (consumer / "gleam.toml").read_text().split("[dev-dependencies]")[0]
-manifest = manifest.replace('path = "../.."', "path = " + json.dumps(str(consumer.parent.parent)))
 (production / "gleam.toml").write_text(manifest)
 PYCODE
 (
@@ -71,5 +67,4 @@ PYCODE
       fi
     done
   done
-
 )

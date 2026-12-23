@@ -7,6 +7,5 @@
 /examples/codegen/generate/build
 erl_crash.dump
 .render/
-**/.render/
 .ci-results/
 __pycache__/
