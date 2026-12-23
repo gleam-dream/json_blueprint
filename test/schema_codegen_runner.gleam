@@ -37,7 +37,8 @@ pub fn main() {
   let assert Ok(module) =
     schema.compile("generated/schema_feature", "feature", feature_schema())
   let assert Ok(_) = write_file("test/" <> module.path, module.content)
-  let assert Ok(empty) = codec.schema(codec.success(Nil))
+  let assert Ok(empty) =
+    codec.schema(codec.record(fn() { codec.build(fn(_) { Nil }) }))
   let assert Ok(module) =
     schema.compile("generated/schema_empty", "empty", empty)
   let assert Ok(_) = write_file("test/" <> module.path, module.content)

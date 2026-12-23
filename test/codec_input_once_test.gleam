@@ -117,8 +117,9 @@ type Point {
 pub fn field_holds_its_inputs_once_test() {
   held_once(
     {
+      use <- codec.record
       use x <- codec.field("x", stateful(), get: fn(p: Point) { p.x })
-      codec.success(Point(x:, label: None))
+      codec.build(fn(row) { Point(x: x(row), label: None) })
     },
     0,
   )
@@ -127,17 +128,23 @@ pub fn field_holds_its_inputs_once_test() {
 pub fn optional_field_holds_its_inputs_once_test() {
   held_once(
     {
+      use <- codec.record
       use label <- codec.optional_field("label", labels_codec(), get: fn(p) {
         p.label
       })
-      codec.success(Point(x: 0, label:))
+      codec.build(fn(row) { Point(x: 0, label: label(row)) })
     },
     0,
   )
 }
 
 pub fn success_holds_its_inputs_once_test() {
-  held_once(codec.success(Point(x: 1, label: Some("origin"))), 0)
+  held_once(
+    codec.record(fn() {
+      codec.build(fn(_) { Point(x: 1, label: Some("origin")) })
+    }),
+    0,
+  )
 }
 
 type Shape {
@@ -275,9 +282,10 @@ type Holder(a) {
 }
 
 fn holder(body: Codec(a)) -> Codec(Holder(a)) {
+  use <- codec.record
   use id <- codec.field("id", codec.int(), get: fn(h: Holder(a)) { h.id })
   use body <- codec.field("body", body, get: fn(h) { h.body })
-  codec.success(Holder(id:, body:))
+  codec.build(fn(row) { Holder(id: id(row), body: body(row)) })
 }
 
 /// A codec captured by a later field is copied once.

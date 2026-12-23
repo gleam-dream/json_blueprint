@@ -17,11 +17,12 @@ type Fixture {
 }
 
 fn fixture_codec() -> codec.Codec(Fixture) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(f) { f.name })
   use schema <- codec.field("schema", codec.value(), get: fn(f) { f.schema })
   use kind <- codec.field("kind", codec.string(), get: fn(f) { f.kind })
   use path <- codec.field("path", codec.string(), get: fn(f) { f.path })
-  codec.success(Fixture(name, schema, kind, path))
+  codec.build(fn(row) { Fixture(name(row), schema(row), kind(row), path(row)) })
 }
 
 pub fn profile_fixture_classification_test() {

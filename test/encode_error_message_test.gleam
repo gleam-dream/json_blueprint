@@ -34,10 +34,11 @@ pub fn an_unlisted_enum_value_is_not_described_test() {
 
 pub fn an_integer_outside_its_range_is_not_described_test() {
   let digit = {
+    use <- codec.record
     use digit <- codec.field("digit", codec.integer_between(0, 9), get: fn(x) {
       x
     })
-    codec.success(digit)
+    codec.build(fn(row) { digit(row) })
   }
   let error = refused_without(codec.encode(digit, 7_654_321), "7654321")
   assert codec.describe_encode_error(error)

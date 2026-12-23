@@ -17,18 +17,26 @@ fn nth(items: List(Int), index: Int) -> Int {
   item
 }
 
-fn fields(
+fn fields(names: List(String)) -> Codec(List(Int)) {
+  use <- codec.record
+  steps(names, 0, [])
+}
+
+fn steps(
   names: List(String),
   index: Int,
-  done: List(Int),
-) -> Codec(List(Int)) {
+  done: List(fn(codec.Row(List(Int))) -> Int),
+) -> codec.Record(List(Int)) {
   case names {
-    [] -> codec.success(list.reverse(done))
+    [] ->
+      codec.build(fn(row) {
+        list.reverse(done) |> list.map(fn(item) { item(row) })
+      })
     [name, ..rest] -> {
       use item <- codec.field(name, codec.int(), get: fn(items) {
         nth(items, index)
       })
-      fields(rest, index + 1, [item, ..done])
+      steps(rest, index + 1, [item, ..done])
     }
   }
 }
@@ -38,7 +46,7 @@ fn names() -> List(String) {
 }
 
 pub fn a_late_repeated_field_panics_on_encode_test() {
-  let wide = fields(names(), 0, [])
+  let wide = fields(names())
   let values = upto(21)
   let assert Ok(message) =
     panic_message(fn() { codec.encode_json(wide, values) })
@@ -46,7 +54,7 @@ pub fn a_late_repeated_field_panics_on_encode_test() {
 }
 
 pub fn a_late_repeated_field_panics_on_decode_test() {
-  let wide = fields(names(), 0, [])
+  let wide = fields(names())
   let text =
     "{"
     <> string.join(

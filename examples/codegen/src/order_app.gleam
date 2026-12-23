@@ -19,11 +19,14 @@ pub type AcceptanceError {
 /// `use` chain would be captured by every later continuation and copied once
 /// per callback when the codec is sent to another process.
 pub fn submission_codec() -> codec.Codec(Submission) {
+  use <- codec.record
   use correlation_id <- codec.field("correlationId", codec.string(), get: fn(s) {
     s.correlation_id
   })
   use order <- codec.field("order", order.order_codec(), get: fn(s) { s.order })
-  codec.success(Submission(correlation_id:, order:))
+  codec.build(fn(row) {
+    Submission(correlation_id: correlation_id(row), order: order(row))
+  })
 }
 
 /// JSON conversion owns schema checks; the application owns dispatch policy.

@@ -11,12 +11,15 @@ pub fn numbers_codec() -> codec.Codec(Numbers) {
   {
     let codec_0 = codec.number()
     let codec_1 = codec.int()
+    use <- codec.record
     use field_0 <- codec.field("decimal", codec_0, get: fn(record) {
       record.decimal
     })
     use field_1 <- codec.field("integer", codec_1, get: fn(record) {
       record.integer
     })
-    codec.success(Numbers(decimal: field_0, integer: field_1))
+    codec.build(fn(row) {
+      Numbers(decimal: field_0(row), integer: field_1(row))
+    })
   }
 }

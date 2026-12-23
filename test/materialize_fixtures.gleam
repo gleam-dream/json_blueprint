@@ -122,18 +122,22 @@ pub type Decision {
 
 pub fn build_decision_codec() -> codec.Codec(Decision) {
   let approve = {
+    use <- codec.record
     use quantity <- codec.field(
       "quantity",
       codec.integer_between(1, 100),
       get: fn(a) { a.quantity },
     )
     use ratio <- codec.field("ratio", codec.number(), get: fn(a) { a.ratio })
-    codec.success(ApprovePayload(quantity:, ratio:))
+    codec.build(fn(row) {
+      ApprovePayload(quantity: quantity(row), ratio: ratio(row))
+    })
   }
   let decline = {
+    use <- codec.record
     use reason <- codec.field("reason", codec.string(), get: fn(d) { d.reason })
     use code <- codec.field("code", codec.int(), get: fn(d) { d.code })
-    codec.success(DeclinePayload(reason:, code:))
+    codec.build(fn(row) { DeclinePayload(reason: reason(row), code: code(row)) })
   }
 
   codec.union({

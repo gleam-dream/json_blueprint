@@ -65,6 +65,7 @@ pub fn a_prebuilt_runtime_enum_is_copied_once_test() {
 /// captured the whole codec, so avoid this form there.
 fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
   let sources = codec.string_enum(list.map(offered, fn(id) { #(id, id) }))
+  use <- codec.record
   use claim <- codec.field("claim", codec.string(), get: fn(c: Citation) {
     c.claim
   })
@@ -72,6 +73,8 @@ fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
     c.source_ids
   })
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
-  codec.success(Citation(claim:, source_ids:, note:))
+  codec.build(fn(row) {
+    Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
+  })
 }
 // snips-end: prebuilt-enum

@@ -39,28 +39,27 @@ pub type Order {
 }
 
 pub fn order_codec() -> Codec(Order) {
+  use <- codec.record
   use items <- codec.field("items", codec.list(codec.int()), get: fn(o) {
     o.items
   })
-  use total <- codec.field("total", total_of(items), get: fn(o) { o.total })
-  codec.success(Order(items:, total:))
+  use total <- codec.field("total", codec.int(), get: fn(o) { o.total })
+  codec.build(fn(row) { Order(items: items(row), total: total(row)) })
+  |> codec.verify(at: "total", check: total_matches)
 }
 
-fn total_of(items: List(Int)) -> Codec(Int) {
-  let sum = int.sum(items)
-  let check = fn(total) {
-    case total == sum {
-      True -> Ok(total)
-      False ->
-        Error(
-          "total "
-          <> int.to_string(total)
-          <> " differs from the item sum "
-          <> int.to_string(sum),
-        )
-    }
+fn total_matches(order: Order) -> Result(Nil, String) {
+  let sum = int.sum(order.items)
+  case order.total == sum {
+    True -> Ok(Nil)
+    False ->
+      Error(
+        "total "
+        <> int.to_string(order.total)
+        <> " differs from the item sum "
+        <> int.to_string(sum),
+      )
   }
-  codec.try_map(codec.int(), decode: check, encode: check, placeholder: sum)
 }
 
 /// Runs the example and returns what it shows.

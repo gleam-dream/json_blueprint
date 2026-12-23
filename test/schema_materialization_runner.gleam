@@ -117,7 +117,7 @@ fn build_order_codec() -> codec.Codec(Order) {
   )
   use active <- codec.field(\"type\", codec.bool(), get: fn(o) { o.active })
   use status <- codec.field(\"status\", status_c, get: fn(o) { o.status })
-  codec.success(Order(order_id:, items:, note:, active:, status:))
+  codec.record(fn() { codec.build(fn(_) { Order(order_id:, items:, note:, active:, status:) }) })
 }
 
 pub type ApprovePayload {
@@ -144,7 +144,7 @@ fn build_decision_codec() -> codec.Codec(Decision) {
     use ratio <- codec.field(\"ratio\", codec.number(), get: fn(a) {
       a.ratio
     })
-    codec.success(ApprovePayload(quantity:, ratio:))
+    codec.record(fn() { codec.build(fn(_) { ApprovePayload(quantity:, ratio:) }) })
   }
   let decline = {
     use reason <- codec.field(\"reason\", codec.string(), get: fn(d) {
@@ -153,7 +153,7 @@ fn build_decision_codec() -> codec.Codec(Decision) {
     use code <- codec.field(\"code\", codec.int(), get: fn(d) {
       d.code
     })
-    codec.success(DeclinePayload(reason:, code:))
+    codec.record(fn() { codec.build(fn(_) { DeclinePayload(reason:, code:) }) })
   }
   codec.union({
     use approve <- codec.variant(\"approve \\\"let\\\"\", approve, Approve)

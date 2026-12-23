@@ -10,7 +10,7 @@ pub type FeaturePairFirst {
 }
 
 fn feature_pair_first_codec() -> codec.Codec(FeaturePairFirst) {
-  { codec.success(FeaturePairFirst) }
+  { codec.record(fn() { codec.build(fn(_) { FeaturePairFirst }) }) }
 }
 
 pub type Feature {
@@ -60,6 +60,7 @@ pub fn feature_codec() -> codec.Codec(Feature) {
       let codec_4 = codec.string()
       let codec_5 = codec.string()
       let codec_6 = codec.string()
+      use <- codec.record
       use field_0 <- codec.field("1 id", codec_0, get: fn(record) {
         record.field_1_id
       })
@@ -81,15 +82,17 @@ pub fn feature_codec() -> codec.Codec(Feature) {
       use field_6 <- codec.optional_field("𐀀a", codec_6, get: fn(record) {
         record.a
       })
-      codec.success(Feature(
-        field_1_id: field_0,
-        pair: field_1,
-        range: field_2,
-        type_: field_3,
-        wire_x: field_4,
-        b: field_5,
-        a: field_6,
-      ))
+      codec.build(fn(row) {
+        Feature(
+          field_1_id: field_0(row),
+          pair: field_1(row),
+          range: field_2(row),
+          type_: field_3(row),
+          wire_x: field_4(row),
+          b: field_5(row),
+          a: field_6(row),
+        )
+      })
     },
     "escaped \u{0} \u{8} \u{C} \u{9} \u{A} \u{D} \" \\ 雪",
   )

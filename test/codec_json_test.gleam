@@ -108,8 +108,9 @@ pub fn gleam_json_bridges_use_the_value_functions_test() {
 
   // A codec nested in a record keeps its failures at the field's path.
   let nested = {
+    use <- codec.record
     use name <- codec.field("name", custom, get: fn(name) { name })
-    codec.success(name)
+    codec.build(fn(row) { name(row) })
   }
   let assert Error(json.UnableToDecode([decode.DecodeError(expected:, ..)])) =
     json.parse("{\"name\":1}", codec.decoder(nested))
@@ -131,8 +132,9 @@ pub fn custom_codec_failure_helpers_build_custom_reasons_test() {
       placeholder: "",
     )
   let wrapped = {
+    use <- codec.record
     use text <- codec.field("text", refusing, get: fn(text) { text })
-    codec.success(text)
+    codec.build(fn(row) { text(row) })
   }
 
   codec.encode(wrapped, "x")

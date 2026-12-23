@@ -44,14 +44,16 @@ pub fn record_codec() -> Codec(Record) {
 }
 
 fn v1_codec() -> Codec(V1) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: V1) { r.id })
-  codec.success(V1(id:))
+  codec.build(fn(row) { V1(id: id(row)) })
 }
 
 fn v2_codec() -> Codec(V2) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: V2) { r.id })
   use note <- codec.field("note", codec.string(), get: fn(r: V2) { r.note })
-  codec.success(V2(id:, note:))
+  codec.build(fn(row) { V2(id: id(row), note: note(row)) })
 }
 
 // snips-end: formats

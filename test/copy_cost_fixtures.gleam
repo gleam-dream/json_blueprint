@@ -103,6 +103,7 @@ fn channel_codec() -> Codec(Channel) {
 }
 
 pub fn profile_codec() -> Codec(Profile) {
+  use <- codec.record
   use regime <- codec.optional_field("regime", regime_codec(), get: fn(p) {
     p.regime
   })
@@ -143,23 +144,26 @@ pub fn profile_codec() -> Codec(Profile) {
     codec.list(codec.string()),
     get: fn(p) { p.notes },
   )
-  codec.success(Profile(
-    regime:,
-    stage:,
-    channel:,
-    legal_name:,
-    trade_name:,
-    document:,
-    city:,
-    state:,
-    employees:,
-    revenue:,
-    partner:,
-    notes:,
-  ))
+  codec.build(fn(row) {
+    Profile(
+      regime: regime(row),
+      stage: stage(row),
+      channel: channel(row),
+      legal_name: legal_name(row),
+      trade_name: trade_name(row),
+      document: document(row),
+      city: city(row),
+      state: state(row),
+      employees: employees(row),
+      revenue: revenue(row),
+      partner: partner(row),
+      notes: notes(row),
+    )
+  })
 }
 
 pub fn entry_codec() -> Codec(Entry) {
+  use <- codec.record
   use profile <- codec.field("profile", profile_codec(), get: fn(e) {
     e.profile
   })
@@ -167,43 +171,50 @@ pub fn entry_codec() -> Codec(Entry) {
   use tags <- codec.field("tags", codec.list(codec.string()), get: fn(e) {
     e.tags
   })
-  codec.success(Entry(profile:, id:, tags:))
+  codec.build(fn(row) {
+    Entry(profile: profile(row), id: id(row), tags: tags(row))
+  })
 }
 
 pub fn agent_input_codec() -> Codec(AgentInput) {
+  use <- codec.record
   use entries <- codec.field("entries", codec.list(entry_codec()), get: fn(i) {
     i.entries
   })
-  codec.success(AgentInput(entries:))
+  codec.build(fn(row) { AgentInput(entries: entries(row)) })
 }
 
 /// A record whose first field is a list of `item`.
 pub fn batch(item: Codec(a)) -> Codec(Batch(a)) {
+  use <- codec.record
   use items <- codec.field("items", codec.list(item), get: fn(b: Batch(a)) {
     b.items
   })
   use cursor <- codec.optional_field("cursor", codec.string(), get: fn(b) {
     b.cursor
   })
-  codec.success(Batch(items:, cursor:))
+  codec.build(fn(row) { Batch(items: items(row), cursor: cursor(row)) })
 }
 
 /// A record whose first field is an optional `item`.
 pub fn maybe(item: Codec(a)) -> Codec(Maybe(a)) {
+  use <- codec.record
   use item <- codec.optional_field("item", item, get: fn(m: Maybe(a)) { m.item })
   use label <- codec.field("label", codec.string(), get: fn(m) { m.label })
-  codec.success(Maybe(item:, label:))
+  codec.build(fn(row) { Maybe(item: item(row), label: label(row)) })
 }
 
 /// A record whose first field is `body`.
 pub fn envelope(body: Codec(a)) -> Codec(Envelope(a)) {
+  use <- codec.record
   use body <- codec.field("body", body, get: fn(e: Envelope(a)) { e.body })
   use label <- codec.field("label", codec.string(), get: fn(e) { e.label })
-  codec.success(Envelope(body:, label:))
+  codec.build(fn(row) { Envelope(body: body(row), label: label(row)) })
 }
 
 /// Like `envelope`, with six more fields after the first.
 pub fn wide_envelope(body: Codec(a)) -> Codec(WideEnvelope(a)) {
+  use <- codec.record
   use body <- codec.field("body", body, get: fn(e: WideEnvelope(a)) { e.body })
   use one <- codec.field("one", codec.string(), get: fn(e) { e.one })
   use two <- codec.field("two", codec.int(), get: fn(e) { e.two })
@@ -211,7 +222,17 @@ pub fn wide_envelope(body: Codec(a)) -> Codec(WideEnvelope(a)) {
   use four <- codec.optional_field("four", codec.string(), get: fn(e) { e.four })
   use five <- codec.field("five", codec.list(codec.int()), get: fn(e) { e.five })
   use six <- codec.optional_field("six", regime_codec(), get: fn(e) { e.six })
-  codec.success(WideEnvelope(body:, one:, two:, three:, four:, five:, six:))
+  codec.build(fn(row) {
+    WideEnvelope(
+      body: body(row),
+      one: one(row),
+      two: two(row),
+      three: three(row),
+      four: four(row),
+      five: five(row),
+      six: six(row),
+    )
+  })
 }
 
 /// A union with a payload variant of `item`.

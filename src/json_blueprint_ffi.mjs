@@ -69,3 +69,25 @@ export function coerce(x) {
 export function identity() {
   return Symbol("json_blueprint variant");
 }
+
+let depth = 0;
+
+// A panic that a caller catches must still restore the depth.
+export function nested(limit, open, tooDeep) {
+  if (depth >= limit) return tooDeep();
+  depth += 1;
+  try {
+    return open();
+  } finally {
+    depth -= 1;
+  }
+}
+
+// A record's decoded fields, read by position counted from 1.
+export function cells(values) {
+  return values.toArray();
+}
+
+export function cell(position, values) {
+  return values[position - 1];
+}

@@ -38,6 +38,7 @@ fn order_items_item_codec() -> codec.Codec(OrderItemsItem) {
           fn() { panic as "Invalid generator-checked number bound" },
         ),
       )
+    use <- codec.record
     use field_0 <- codec.field("quantity", codec_0, get: fn(record) {
       record.quantity
     })
@@ -45,11 +46,13 @@ fn order_items_item_codec() -> codec.Codec(OrderItemsItem) {
     use field_2 <- codec.field("unitPrice", codec_2, get: fn(record) {
       record.unit_price
     })
-    codec.success(OrderItemsItem(
-      quantity: field_0,
-      sku: field_1,
-      unit_price: field_2,
-    ))
+    codec.build(fn(row) {
+      OrderItemsItem(
+        quantity: field_0(row),
+        sku: field_1(row),
+        unit_price: field_2(row),
+      )
+    })
   }
 }
 
@@ -61,13 +64,16 @@ fn order_shipping_codec() -> codec.Codec(OrderShipping) {
   {
     let codec_0 = codec.string()
     let codec_1 = codec.pair(codec.number(), codec.number())
+    use <- codec.record
     use field_0 <- codec.field("address", codec_0, get: fn(record) {
       record.address
     })
     use field_1 <- codec.field("coordinates", codec_1, get: fn(record) {
       record.coordinates
     })
-    codec.success(OrderShipping(address: field_0, coordinates: field_1))
+    codec.build(fn(row) {
+      OrderShipping(address: field_0(row), coordinates: field_1(row))
+    })
   }
 }
 
@@ -97,6 +103,7 @@ pub fn order_codec() -> codec.Codec(Order) {
         )
       let codec_5 = codec.nullable(codec.string())
       let codec_6 = order_shipping_codec()
+      use <- codec.record
       use field_0 <- codec.field("active", codec_0, get: fn(record) {
         record.active
       })
@@ -118,15 +125,17 @@ pub fn order_codec() -> codec.Codec(Order) {
       use field_6 <- codec.field("shipping", codec_6, get: fn(record) {
         record.shipping
       })
-      codec.success(Order(
-        active: field_0,
-        items: field_1,
-        labels: field_2,
-        note: field_3,
-        order_id: field_4,
-        reference: field_5,
-        shipping: field_6,
-      ))
+      codec.build(fn(row) {
+        Order(
+          active: field_0(row),
+          items: field_1(row),
+          labels: field_2(row),
+          note: field_3(row),
+          order_id: field_4(row),
+          reference: field_5(row),
+          shipping: field_6(row),
+        )
+      })
     },
     "An order accepted at the application boundary",
   )

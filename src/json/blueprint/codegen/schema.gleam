@@ -412,7 +412,7 @@ fn emit_record(record: Record, root: String) -> String {
     |> string.join("")
   let arguments =
     list.index_map(record.fields, fn(field, index) {
-      field.name <> ": field_" <> int.to_string(index)
+      field.name <> ": field_" <> int.to_string(index) <> "(row)"
     })
     |> string.join(", ")
   let constructed = case record.fields {
@@ -420,7 +420,18 @@ fn emit_record(record: Record, root: String) -> String {
     _ -> record.name <> "(" <> arguments <> ")"
   }
   let body =
-    "{\n" <> prepared <> steps <> "  codec.success(" <> constructed <> ")\n}"
+    "{\n"
+    <> prepared
+    <> "  use <- codec.record\n"
+    <> steps
+    <> "  codec.build(fn("
+    <> case record.fields {
+      [] -> "_"
+      _ -> "row"
+    }
+    <> ") { "
+    <> constructed
+    <> " })\n}"
   let visibility = case record.stem == root {
     True -> "pub "
     False -> ""

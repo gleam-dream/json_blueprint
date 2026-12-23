@@ -7,5 +7,5 @@ pub type Empty {
 }
 
 pub fn empty_codec() -> codec.Codec(Empty) {
-  { codec.success(Empty) }
+  { codec.record(fn() { codec.build(fn(_) { Empty }) }) }
 }

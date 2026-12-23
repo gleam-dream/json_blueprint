@@ -190,8 +190,9 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   codec.decode(codec.list(generated), both)
   |> should.equal(codec.decode(codec.list(runtime), both))
   let wrapped = fn(inner) {
+    use <- codec.record
     use order <- codec.field("order", inner, get: fn(o) { o })
-    codec.success(order)
+    codec.build(fn(row) { order(row) })
   }
   codec.schema(wrapped(generated))
   |> should.equal(codec.schema(wrapped(runtime)))

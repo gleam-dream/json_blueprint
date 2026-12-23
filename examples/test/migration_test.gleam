@@ -17,9 +17,10 @@ pub type Person {
 // 1.x: `blueprint.decode2(Person, blueprint.field("name", blueprint.string()),
 // blueprint.field("age", blueprint.int()))`.
 pub fn person_codec() -> Codec(Person) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(p) { p.name })
   use age <- codec.field("age", codec.int(), get: fn(p) { p.age })
-  codec.success(Person(name:, age:))
+  codec.build(fn(row) { Person(name: name(row), age: age(row)) })
 }
 
 pub fn one_way_decoder_to_schema_bearing_codec_test() {
@@ -44,10 +45,11 @@ pub type Contact {
 pub fn optional_fields_distinguish_null_test() {
   // 1.x `optional_field` decoded both `{}` and `{"email":null}` to `None`.
   let contact = {
+    use <- codec.record
     use email <- codec.optional_field("email", codec.string(), get: fn(c) {
       c.email
     })
-    codec.success(Contact(email:))
+    codec.build(fn(row) { Contact(email: email(row)) })
   }
   codec.decode_json(contact, "{}") |> should.equal(Ok(Contact(None)))
   codec.decode_json(contact, "{\"email\":null}") |> should.be_error

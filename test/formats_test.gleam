@@ -23,14 +23,16 @@ pub type V2 {
 }
 
 fn v1_codec() -> Codec(V1) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: V1) { r.id })
-  codec.success(V1(id:))
+  codec.build(fn(row) { V1(id: id(row)) })
 }
 
 fn v2_codec() -> Codec(V2) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: V2) { r.id })
   use note <- codec.field("note", codec.string(), get: fn(r: V2) { r.note })
-  codec.success(V2(id:, note:))
+  codec.build(fn(row) { V2(id: id(row), note: note(row)) })
 }
 
 /// What releases 2 and 3 hold: a value in one of the formats they read.
@@ -64,9 +66,10 @@ pub type GetterTrick {
 
 /// Release 2 as the guide used to teach it: read the note, never write it.
 fn getter_trick_codec() -> Codec(GetterTrick) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: GetterTrick) { r.id })
   use note <- codec.optional_field("note", codec.string(), get: fn(_) { None })
-  codec.success(GetterTrick(id:, note:))
+  codec.build(fn(row) { GetterTrick(id: id(row), note: note(row)) })
 }
 
 /// Why the guide changed: the getter trick reads the note and drops it when
@@ -447,9 +450,10 @@ fn take() -> List(String)
 /// formats again: it runs each record function as often as the record alone.
 pub fn a_kept_set_does_not_check_its_formats_again_test() {
   let logged = {
+    use <- codec.record
+    log("record")
     use id <- codec.field("id", codec.string(), get: fn(r: V1) { r.id })
-    log("id")
-    codec.success(V1(id:))
+    codec.build(fn(row) { V1(id: id(row)) })
   }
   let set =
     codec.formats({

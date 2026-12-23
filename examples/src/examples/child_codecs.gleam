@@ -36,8 +36,8 @@ fn text(
   name: String,
   description: String,
   get: fn(Contact) -> Option(String),
-  next: fn(Option(String)) -> Codec(Contact),
-) -> Codec(Contact) {
+  next: fn(fn(codec.Row(Contact)) -> Option(String)) -> codec.Record(Contact),
+) -> codec.Record(Contact) {
   codec.optional_field(
     name,
     codec.string() |> codec.describe(description),
@@ -47,6 +47,7 @@ fn text(
 }
 
 pub fn contact_codec() -> Codec(Contact) {
+  use <- codec.record
   use name <- text("name", "The person's full name", fn(c) { c.name })
   use email <- text("email", "A work email address", fn(c) { c.email })
   use phone <- text("phone", "A phone number with country code", fn(c) {
@@ -55,12 +56,22 @@ pub fn contact_codec() -> Codec(Contact) {
   use company <- text("company", "The company's legal name", fn(c) { c.company })
   use role <- text("role", "The person's role at the company", fn(c) { c.role })
   use city <- text("city", "The city the person works from", fn(c) { c.city })
-  codec.success(Contact(name:, email:, phone:, company:, role:, city:))
+  codec.build(fn(row) {
+    Contact(
+      name: name(row),
+      email: email(row),
+      phone: phone(row),
+      company: company(row),
+      role: role(row),
+      city: city(row),
+    )
+  })
 }
 
 // snips-start: built-in-fields
 /// Each field builds its child codec by calling `contact_codec`.
 pub fn answer_codec() -> Codec(Answer) {
+  use <- codec.record
   use summary <- codec.field("summary", codec.string(), get: fn(a) { a.summary })
   use primary <- codec.field("primary", contact_codec(), get: fn(a) {
     a.primary
@@ -68,7 +79,9 @@ pub fn answer_codec() -> Codec(Answer) {
   use backup <- codec.optional_field("backup", contact_codec(), get: fn(a) {
     a.backup
   })
-  codec.success(Answer(summary:, primary:, backup:))
+  codec.build(fn(row) {
+    Answer(summary: summary(row), primary: primary(row), backup: backup(row))
+  })
 }
 
 // snips-end: built-in-fields
@@ -79,10 +92,13 @@ pub fn answer_codec() -> Codec(Answer) {
 /// 2.2.0 it is copied once.
 pub fn captured_answer_codec() -> Codec(Answer) {
   let contact = contact_codec()
+  use <- codec.record
   use summary <- codec.field("summary", codec.string(), get: fn(a) { a.summary })
   use primary <- codec.field("primary", contact, get: fn(a) { a.primary })
   use backup <- codec.optional_field("backup", contact, get: fn(a) { a.backup })
-  codec.success(Answer(summary:, primary:, backup:))
+  codec.build(fn(row) {
+    Answer(summary: summary(row), primary: primary(row), backup: backup(row))
+  })
 }
 
 // snips-end: let-bound
@@ -97,9 +113,10 @@ pub type Reply(a) {
 /// later field, so every continuation after the first field captures it, as a
 /// `let`-bound child codec would be. From 2.2.0 it is copied once.
 pub fn captured_reply_codec(answer: Codec(a)) -> Codec(Reply(a)) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r) { r.id })
   use answer <- codec.field("answer", answer, get: fn(r) { r.answer })
-  codec.success(Reply(id:, answer:))
+  codec.build(fn(row) { Reply(id: id(row), answer: answer(row)) })
 }
 
 /// On 2.1.x the first field keeps only the operations its callbacks call, so
@@ -107,9 +124,10 @@ pub fn captured_reply_codec(answer: Codec(a)) -> Codec(Reply(a)) {
 /// parameter once. This changes the order of the encoded members and of the
 /// schema's properties; decoding accepts members in any order.
 pub fn reply_codec(answer: Codec(a)) -> Codec(Reply(a)) {
+  use <- codec.record
   use answer <- codec.field("answer", answer, get: fn(r) { r.answer })
   use id <- codec.field("id", codec.string(), get: fn(r) { r.id })
-  codec.success(Reply(id:, answer:))
+  codec.build(fn(row) { Reply(id: id(row), answer: answer(row)) })
 }
 
 // snips-end: parameter
