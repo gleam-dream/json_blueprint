@@ -1,12 +1,12 @@
 import gleam/int
 import gleam/list
+import gleam/result
 import gleam/string
 import gleeunit/should
 import json/blueprint/codec.{Field}
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
-import value_codec_support
 
 fn default_test_limits() -> value.Limits {
   value.default_limits()
@@ -135,6 +135,7 @@ pub fn hostile_repeated_label_document_test() {
 pub fn hostile_large_enum_document_test() {
   let assert Ok(remote) =
     contract.parse(enum_document(100_000), value.default_limits())
-  codec.decode(value_codec_support.raw(remote), value.String("l99999"))
+  codec.decode(contract.value_codec(remote), value.String("l99999"))
+  |> result.map(contract.value)
   |> should.equal(Ok(value.String("l99999")))
 }
