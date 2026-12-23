@@ -47,94 +47,183 @@ pub fn user_codec() -> Codec(User) {
 ```
 
 The JSON, the errors and their paths do not change, with the two exceptions
-under "A check of one field against another" below.
+under [a check of one field against another](#a-check-of-one-field-against-another).
 
 In 4.x a later field could be built from an earlier value, such as
 `codec.integer_between(0, max)`. The published schema then described the
 placeholder and not the document, so it could refuse a document that the codec
 reads. That code no longer compiles.
 
-#### Convert with the script
+In every case below, a name that held a value now holds a function that reads
+the value from `row`. The examples of the new form are compiled in
+[`migration_from_4_test.gleam`](../examples/test/migration_from_4_test.gleam).
 
-[`scripts/convert_records.py`](../scripts/convert_records.py) in this
-repository does most of the work. It needs Python 3.9 or later and nothing
-else. Copy it, commit your work, and name every package that shares codec
-helpers in one call:
+#### Required fields, optional fields and records inside records
 
-```sh
-python3 convert_records.py path/to/package path/to/other_package
-gleam format
-gleam check
+```gleam
+// 4.x
+pub fn order_codec() -> Codec(Order) {
+  let line = {
+    use sku <- codec.field("sku", codec.string(), get: fn(l: Line) { l.sku })
+    use count <- codec.field("count", codec.int(), get: fn(l: Line) { l.count })
+    codec.success(Line(sku:, count:))
+  }
+  use id <- codec.field("id", codec.string(), get: fn(o) { o.id })
+  use note <- codec.optional_field("note", codec.string(), get: fn(o) { o.note })
+  use lines <- codec.field("lines", codec.list(line), get: fn(o) { o.lines })
+  codec.success(Order(id:, note:, lines:))
+}
+
+// next
+pub fn order_codec() -> Codec(Order) {
+  let line = {
+    use <- codec.record
+    use sku <- codec.field("sku", codec.string(), get: fn(l: Line) { l.sku })
+    use count <- codec.field("count", codec.int(), get: fn(l: Line) { l.count })
+    codec.build(fn(row) { Line(sku: sku(row), count: count(row)) })
+  }
+  use <- codec.record
+  use id <- codec.field("id", codec.string(), get: fn(o) { o.id })
+  use note <- codec.optional_field("note", codec.string(), get: fn(o) { o.note })
+  use lines <- codec.field("lines", codec.list(line), get: fn(o) { o.lines })
+  codec.build(fn(row) { Order(id: id(row), note: note(row), lines: lines(row)) })
+}
 ```
 
-It writes all files or none. When it meets a record it cannot convert, it
-names the file, the line and the reason. Convert that record by hand and run it
-again.
+`note(row)` is an `Option`, as `note` was.
 
-#### What is left to do by hand
+#### A value made between two fields
 
-- **A check of one field against another.** Move it out of the field's codec
-  into `codec.verify`, which names the field it reports at:
+A `let`, a pattern, a call or an assertion between two fields saw decoded
+values. Move it into `build`:
 
-  ```gleam
-  // 4.x
-  use total <- codec.field("total", total_of(items), get: fn(o) { o.total })
-  codec.success(Order(items:, total:))
+```gleam
+// 4.x
+pub fn label_codec() -> Codec(Label) {
+  use name <- codec.field("name", codec.string(), get: fn(l) { l.name })
+  let shown = string.uppercase(name)
+  use size <- codec.field("size", codec.int(), get: fn(l) { l.size })
+  codec.success(Label(name:, shown:, size:))
+}
 
-  // next
-  use total <- codec.field("total", codec.int(), get: fn(o) { o.total })
-  codec.build(fn(row) { Order(items: items(row), total: total(row)) })
+// next
+pub fn label_codec() -> Codec(Label) {
+  use <- codec.record
+  use name <- codec.field("name", codec.string(), get: fn(l) { l.name })
+  use size <- codec.field("size", codec.int(), get: fn(l) { l.size })
+  codec.build(fn(row) {
+    let name = name(row)
+    Label(name:, shown: string.uppercase(name), size: size(row))
+  })
+}
+```
+
+#### A function that adds a field
+
+```gleam
+// 4.x
+fn text(
+  name: String,
+  get get: fn(r) -> String,
+  then next: fn(String) -> Codec(r),
+) -> Codec(r) {
+  use found <- codec.field(name, codec.string(), get:)
+  next(string.trim(found))
+}
+
+// next
+fn text(
+  name: String,
+  get get: fn(r) -> String,
+  then next: fn(fn(codec.Row(r)) -> String) -> codec.Record(r),
+) -> codec.Record(r) {
+  use found <- codec.field(name, codec.string(), get:)
+  next(fn(row) { string.trim(found(row)) })
+}
+```
+
+Calls to `text` stay as they are, inside a record.
+
+#### A record without fields
+
+```gleam
+// 4.x
+codec.success(Nil)
+
+// next
+codec.record(fn() { codec.build(fn(_) { Nil }) })
+```
+
+#### A check of one field against another
+
+Move it out of the field's codec into `codec.verify`, which names the field it
+reports at:
+
+```gleam
+// 4.x
+pub fn basket_codec() -> Codec(Basket) {
+  use items <- codec.field("items", codec.list(codec.int()), get: fn(b) {
+    b.items
+  })
+  use total <- codec.field("total", total_of(items), get: fn(b) { b.total })
+  codec.success(Basket(items:, total:))
+}
+
+// next
+pub fn basket_codec() -> Codec(Basket) {
+  use <- codec.record
+  use items <- codec.field("items", codec.list(codec.int()), get: fn(b) {
+    b.items
+  })
+  use total <- codec.field("total", codec.int(), get: fn(b) { b.total })
+  codec.build(fn(row) { Basket(items: items(row), total: total(row)) })
   |> codec.verify(at: "total", check: total_matches)
-  ```
+}
+```
 
-  `total_matches` takes the whole `Order` and returns `Result(Nil, String)`.
-  The check now runs after all fields, so a wrong later field or an unknown
-  field is reported before it. It always runs on encoding too, before any
-  field is encoded. The script does not see such a field; the compiler does.
+`total_matches` takes the whole `Basket` and returns `Result(Nil, String)`.
+The check now runs after all fields, so a wrong later field or an unknown field
+is reported before it. It always runs on encoding too, before any field is
+encoded.
 
-  When the finished value does not hold the field that the check needs, such as
-  a format name beside a list of messages, build a pair, verify the pair and
-  map it: `codec.map(stored, decode: fn(pair) { pair.1 }, encode: ...)`.
+When the finished value does not hold the field that the check needs, such as a
+format name beside a list of messages, build a pair, verify the pair and map it:
+`codec.map(stored, decode: fn(pair) { pair.1 }, encode: ...)`.
 
-- **A shape chosen by a decoded value**, a `case` over a field. Use
-  `codec.union`. If the shape is truly free, `codec.custom` without a schema
-  says so.
-- **Fields made from a list**, by a function that calls itself. Collect the
-  readers and use them in `build`:
+#### A shape chosen by a decoded value
 
-  ```gleam
-  fn answers_codec(names: List(String)) -> Codec(List(Int)) {
-    use <- codec.record
-    answers(names, 0, [])
-  }
+A `case` over a field becomes `codec.union`. If the shape is truly free,
+`codec.custom` without a schema says so. A `case` over a parameter of the
+function stays: end each branch in `build`.
 
-  fn answers(
-    names: List(String),
-    index: Int,
-    readers: List(fn(codec.Row(List(Int))) -> Int),
-  ) -> codec.Record(List(Int)) {
-    case names {
-      [] ->
-        codec.build(fn(row) {
-          list.reverse(readers) |> list.map(fn(read) { read(row) })
-        })
-      [name, ..rest] -> {
-        use answer <- codec.field(name, codec.int(), get: at(_, index))
-        answers(rest, index + 1, [answer, ..readers])
-      }
+#### Fields made from a list
+
+In 4.x a function that called itself passed the values on. Collect the readers
+and use them in `build`:
+
+```gleam
+fn answers_codec(names: List(String)) -> Codec(List(Int)) {
+  use <- codec.record
+  answers(names, 0, [])
+}
+
+fn answers(
+  names: List(String),
+  index: Int,
+  readers: List(fn(codec.Row(List(Int))) -> Int),
+) -> codec.Record(List(Int)) {
+  case names {
+    [] ->
+      codec.build(fn(row) {
+        list.reverse(readers) |> list.map(fn(read) { read(row) })
+      })
+    [name, ..rest] -> {
+      use answer <- codec.field(name, codec.int(), get: at(_, index))
+      answers(rest, index + 1, [answer, ..readers])
     }
   }
-  ```
-- **A function that adds fields to a record.** The script converts it when its
-  parameter is written as `next: fn(a) -> Codec(r)`. By hand, the parameter
-  becomes `next: fn(fn(codec.Row(r)) -> a) -> codec.Record(r)` and the function
-  returns `codec.Record(r)`.
-- **A `let` pattern, a call or an assertion between two fields.** They saw
-  decoded values. Move them into `build`.
-- **A record on one line, or `field` imported without `codec.`** Write the
-  record over several lines, or import the module.
-- **Text**: README files and documentation comments. The script lists the
-  comments that still show `codec.success`.
+}
+```
 
 #### The block must be pure
 
@@ -195,7 +284,7 @@ could stay hidden behind an empty list or an absent field.
   `codec.schema(user_codec())`. A record's block runs only when the codec is
   used, so a repeated field name, or a wrong enum inside the block, stops the
   program at the first use of the record. `schema` reads the whole codec, also
-  past a part without a schema, but not inside `codec.recursive`.
+  past a part without a schema and inside `codec.recursive`.
 
 What a caller sees at each call. "Stops" is a panic whose message begins with
 `json_blueprint: invalid codec definition:` and names the mistake. It is never
@@ -209,9 +298,10 @@ an error value.
 | `encode`, `encode_json` | Stops, also when the value is wrong | The text or `Error(EncodeError)` |
 | `schema`, `schema_json`, `contract.from_codec` | Stops | `Error(UnknownSchema)` |
 
-Two mistakes can wait longer. One inside a union variant's record stops when
-that variant or the schema is used. One inside `codec.recursive` stops when a
-value reaches it, and `schema` does not find it.
+A mistake inside a union variant's record, or inside `codec.recursive`, waits
+until a value reaches it or somebody asks for the schema. For a type that
+contains itself, `schema` still stops at a mistake inside, and answers
+`Error(UnknownSchema)` only when there is none.
 
 **For a library that takes a codec to define a tool:** ask for the schema when
 the tool is defined. `Error(UnknownSchema)` is an answer to handle: the codec

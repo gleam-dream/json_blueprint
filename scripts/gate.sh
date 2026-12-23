@@ -25,7 +25,6 @@ gleam build --target=javascript --warnings-as-errors
 gleam test --target=erlang
 gleam test --target=javascript
 sh scripts/check-refused-programs.sh
-python3 test/convert_records_check.py
 node test/unsupported_runtime_check.mjs
 node test/lost_source_text_check.mjs
 node test/source_text_oracle_check.mjs

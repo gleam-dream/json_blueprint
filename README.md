@@ -88,6 +88,10 @@ Install JSON Blueprint 4 from Hex:
 gleam add json_blueprint@4
 ```
 
+The rest of this page describes the next major version, which is not released
+yet. For version 4, read
+[its own page](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/README.md).
+
 The 1.x `json/blueprint` and `json/blueprint/schema` modules are removed in
 3.0; 2.x releases still include them. Before upgrading an existing
 application from 3.x or earlier, follow the
