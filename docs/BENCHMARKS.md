@@ -13,7 +13,6 @@ states the verification model, and [AGENTS.md](../AGENTS.md#references) points h
 | --- | --- |
 | `scripts/benchmark.sh` | Runtime and generated codecs versus vanilla native encoding/decoding; construction and schema operations |
 | `scripts/parser_benchmark.py` | Current strict Value parsing versus native parsing, on both targets; fresh-process timing and peak RSS |
-| `scripts/contract_encoding_benchmark.py` | Contract validation and encoding costs |
 | `scripts/schema_generation_benchmark.py` | Generated, handwritten and dynamic schema-consumer operations |
 | `gleam run -m copy_cost_profile_runner` | Copied, serialized and in-heap size of record-heavy codecs on the BEAM |
 | `gleam run -m render_benchmark_runner` | `value.to_string` on deeply nested and wide values, on either target |
@@ -59,8 +58,6 @@ fixtures remain maintained separately.
 
 ```sh
 sh scripts/benchmark.sh                       # current codegen harness on both targets
-nix develop --command python3 scripts/contract_encoding_benchmark.py \
-  --output .ci-results/contract-encoding-local --trials 3
 nix develop --command python3 scripts/schema_generation_benchmark.py \
   --output /tmp/schema-generation-results
 nix develop --command python3 scripts/parser_benchmark.py \
