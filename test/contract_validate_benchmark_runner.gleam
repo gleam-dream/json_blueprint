@@ -49,11 +49,12 @@ fn contract_of(schema: tree.Tree) -> contract.Contract {
 }
 
 fn person_codec() -> Codec(#(String, Int)) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(p: #(String, Int)) {
     p.0
   })
   use age <- codec.field("age", codec.int(), get: fn(p: #(String, Int)) { p.1 })
-  codec.success(#(name, age))
+  codec.build(fn(row) { #(name(row), age(row)) })
 }
 
 fn person() -> Value {

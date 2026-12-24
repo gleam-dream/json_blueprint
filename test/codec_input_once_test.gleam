@@ -117,8 +117,9 @@ type Point {
 pub fn field_holds_its_inputs_once_test() {
   held_once(
     {
+      use <- codec.record
       use x <- codec.field("x", stateful(), get: fn(p: Point) { p.x })
-      codec.success(Point(x:, label: None))
+      codec.build(fn(row) { Point(x: x(row), label: None) })
     },
     0,
   )
@@ -127,17 +128,33 @@ pub fn field_holds_its_inputs_once_test() {
 pub fn optional_field_holds_its_inputs_once_test() {
   held_once(
     {
+      use <- codec.record
       use label <- codec.optional_field("label", labels_codec(), get: fn(p) {
         p.label
       })
-      codec.success(Point(x: 0, label:))
+      codec.build(fn(row) { Point(x: 0, label: label(row)) })
     },
     0,
   )
 }
 
-pub fn success_holds_its_inputs_once_test() {
-  held_once(codec.success(Point(x: 1, label: Some("origin"))), 0)
+pub fn record_holds_its_inputs_once_test() {
+  let child = stateful()
+  let origin = Point(x: 1, label: Some("origin"))
+  held_once(
+    {
+      use <- codec.record
+      use _ <- codec.field("x", child, get: fn(p: Point) { p.x })
+      use _ <- codec.optional_field("y", child, get: fn(p: Point) { Some(p.x) })
+      codec.build(fn(_) { origin })
+    },
+    0,
+  )
+}
+
+pub fn recursive_holds_its_inputs_once_test() {
+  let child = stateful()
+  held_once(codec.recursive(fn() { codec.list(child) }), 0)
 }
 
 type Shape {
@@ -275,9 +292,10 @@ type Holder(a) {
 }
 
 fn holder(body: Codec(a)) -> Codec(Holder(a)) {
+  use <- codec.record
   use id <- codec.field("id", codec.int(), get: fn(h: Holder(a)) { h.id })
   use body <- codec.field("body", body, get: fn(h) { h.body })
-  codec.success(Holder(id:, body:))
+  codec.build(fn(row) { Holder(id: id(row), body: body(row)) })
 }
 
 /// A codec captured by a later field is copied once.

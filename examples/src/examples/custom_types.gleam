@@ -1,4 +1,4 @@
-//// Your own types and dependent fields.
+//// Your own types and checks across fields.
 ////
 //// `codec.map` converts with total functions, `codec.try_map` with functions
 //// that may fail, and `codec.custom` builds a codec from functions over
@@ -7,10 +7,8 @@
 ////
 //// A failed conversion is the reason `Custom(message)` at the codec's path.
 //// A `try_map` over a whole record fails at the record's own path, `[]` at
-//// the root. To report a check across fields at the field it concerns, build
-//// that field's codec inside the record from the fields decoded before it, as
-//// `order_codec` does. When the codec describes itself, `total_of` receives
-//// placeholder values, so its schema must not depend on them.
+//// the root. To report a check across fields at the field it concerns, use
+//// `codec.verify`, as `order_codec` does.
 
 import gleam/int
 import gleam/string
@@ -39,28 +37,27 @@ pub type Order {
 }
 
 pub fn order_codec() -> Codec(Order) {
+  use <- codec.record
   use items <- codec.field("items", codec.list(codec.int()), get: fn(o) {
     o.items
   })
-  use total <- codec.field("total", total_of(items), get: fn(o) { o.total })
-  codec.success(Order(items:, total:))
+  use total <- codec.field("total", codec.int(), get: fn(o) { o.total })
+  codec.build(fn(row) { Order(items: items(row), total: total(row)) })
+  |> codec.verify(at: "total", check: total_matches)
 }
 
-fn total_of(items: List(Int)) -> Codec(Int) {
-  let sum = int.sum(items)
-  let check = fn(total) {
-    case total == sum {
-      True -> Ok(total)
-      False ->
-        Error(
-          "total "
-          <> int.to_string(total)
-          <> " differs from the item sum "
-          <> int.to_string(sum),
-        )
-    }
+fn total_matches(order: Order) -> Result(Nil, String) {
+  let sum = int.sum(order.items)
+  case order.total == sum {
+    True -> Ok(Nil)
+    False ->
+      Error(
+        "total "
+        <> int.to_string(order.total)
+        <> " differs from the item sum "
+        <> int.to_string(sum),
+      )
   }
-  codec.try_map(codec.int(), decode: check, encode: check, placeholder: sum)
 }
 
 /// Runs the example and returns what it shows.

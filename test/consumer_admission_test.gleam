@@ -194,9 +194,10 @@ fn command_codec() -> codec.Codec(Command) {
 }
 
 fn user_codec() -> codec.Codec(#(Int, String)) {
+  use <- codec.record
   use id <- codec.field("id", codec.int(), get: fn(u) { u.0 })
   use name <- codec.field("name", codec.string(), get: fn(u) { u.1 })
-  codec.success(#(id, name))
+  codec.build(fn(row) { #(id(row), name(row)) })
 }
 
 pub type Choice {
@@ -268,17 +269,19 @@ pub fn relay_and_standalone_llm_admission_test() {
 pub fn fabric_schema_admission_policies_test() {
   // Tool schema with an optional property, under a single required field
   let inner = {
+    use <- codec.record
     use id <- codec.field("id", codec.integer_between(1, 10), get: fn(r) { r.0 })
     use labels <- codec.optional_field(
       "labels",
       codec.list(codec.nullable(codec.string())),
       get: fn(r) { r.1 },
     )
-    codec.success(#(id, labels))
+    codec.build(fn(row) { #(id(row), labels(row)) })
   }
   let request = {
+    use <- codec.record
     use request <- codec.field("request", inner, get: fn(r) { r })
-    codec.success(request)
+    codec.build(fn(row) { request(row) })
   }
 
   let reqs = extract_requirements(schema_of(request))
@@ -312,9 +315,10 @@ pub fn fabric_schema_admission_policies_test() {
 
   // A policy without pass-through values finds a `value()` field
   let envelope = {
+    use <- codec.record
     use kind <- codec.field("kind", codec.string(), get: fn(e) { e.0 })
     use body <- codec.field("body", codec.value(), get: fn(e) { e.1 })
-    codec.success(#(kind, body))
+    codec.build(fn(row) { #(kind(row), body(row)) })
   }
   reject_feature(extract_requirements(schema_of(envelope)), AnyValues)
   |> should.equal([

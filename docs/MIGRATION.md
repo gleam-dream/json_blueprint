@@ -1,5 +1,9 @@
 # Migrating to JSON Blueprint 4.0
 
+This page also describes the next major version, which is not released yet. To
+migrate to version 4, read
+[the guide of 4.0.0](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/docs/MIGRATION.md).
+
 JSON Blueprint 4.0 is a breaking release. Encoding still returns a `Result`, as
 in 3.x; the breaks are a few definition mistakes that 4.0 refuses where a codec
 is defined instead of when a value reaches them, and `contract.value_codec`,
@@ -15,19 +19,364 @@ boundary.
 
 ## From 4.x to the next major version
 
-Not released yet. The compiler finds the changes in sections 1 and 2, not
-those in section 3.
+Not released yet. The compiler finds the changes in sections 1 to 3, except
+for a type that contains itself and for code in comments and documentation. It
+does not find those in sections 4 and 5.
 
 Every version range that ends in `< 5.0.0` must be widened to accept the
 release. Libraries that depend on this package come first and applications
 after them: `llm_wire` is released before the `extractor` application of
 Oversight can upgrade, because both must agree on one version.
 
-### 1. Generated modules have no fingerprint
+### 1. Records open with `record` and end with `build`
+
+A field now hands over a reader instead of the decoded value, and `build`
+makes the record. Field lines stay as they are:
+
+```gleam
+// 4.x
+pub fn user_codec() -> Codec(User) {
+  use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
+  use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
+  codec.success(User(name:, age:))
+}
+
+// next
+pub fn user_codec() -> Codec(User) {
+  use <- codec.record
+  use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
+  use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
+  codec.build(fn(row) { User(name: name(row), age: age(row)) })
+}
+```
+
+The JSON does not change. The errors and their paths do not change either, with
+the two exceptions under
+[a check of one field against another](#a-check-of-one-field-against-another)
+and the one under
+[a shape chosen by a decoded value](#a-shape-chosen-by-a-decoded-value).
+
+In 4.x a later field could be built from an earlier value, such as
+`codec.integer_between(0, max)`. The published schema then described the
+placeholder and not the document, so it could refuse a document that the codec
+reads. That code no longer compiles.
+
+In every case below, a name that held a value now holds a function that reads
+the value from `row`. The examples of the new form are compiled in
+[`migration_from_4_test.gleam`](../examples/test/migration_from_4_test.gleam).
+
+#### Required fields, optional fields and records inside records
+
+```gleam
+// 4.x
+pub fn order_codec() -> Codec(Order) {
+  let line = {
+    use sku <- codec.field("sku", codec.string(), get: fn(l: Line) { l.sku })
+    use count <- codec.field("count", codec.int(), get: fn(l: Line) { l.count })
+    codec.success(Line(sku:, count:))
+  }
+  use id <- codec.field("id", codec.string(), get: fn(o) { o.id })
+  use note <- codec.optional_field("note", codec.string(), get: fn(o) { o.note })
+  use lines <- codec.field("lines", codec.list(line), get: fn(o) { o.lines })
+  codec.success(Order(id:, note:, lines:))
+}
+
+// next
+pub fn order_codec() -> Codec(Order) {
+  let line = {
+    use <- codec.record
+    use sku <- codec.field("sku", codec.string(), get: fn(l: Line) { l.sku })
+    use count <- codec.field("count", codec.int(), get: fn(l: Line) { l.count })
+    codec.build(fn(row) { Line(sku: sku(row), count: count(row)) })
+  }
+  use <- codec.record
+  use id <- codec.field("id", codec.string(), get: fn(o) { o.id })
+  use note <- codec.optional_field("note", codec.string(), get: fn(o) { o.note })
+  use lines <- codec.field("lines", codec.list(line), get: fn(o) { o.lines })
+  codec.build(fn(row) { Order(id: id(row), note: note(row), lines: lines(row)) })
+}
+```
+
+`note(row)` is an `Option`, as `note` was.
+
+#### A value made between two fields
+
+A `let`, a pattern, a call or an assertion between two fields saw decoded
+values. Move it into `build`:
+
+```gleam
+// 4.x
+pub fn label_codec() -> Codec(Label) {
+  use name <- codec.field("name", codec.string(), get: fn(l) { l.name })
+  let shown = string.uppercase(name)
+  use size <- codec.field("size", codec.int(), get: fn(l) { l.size })
+  codec.success(Label(name:, shown:, size:))
+}
+
+// next
+pub fn label_codec() -> Codec(Label) {
+  use <- codec.record
+  use name <- codec.field("name", codec.string(), get: fn(l) { l.name })
+  use size <- codec.field("size", codec.int(), get: fn(l) { l.size })
+  codec.build(fn(row) {
+    let name = name(row)
+    Label(name:, shown: string.uppercase(name), size: size(row))
+  })
+}
+```
+
+#### A function that adds a field
+
+```gleam
+// 4.x
+fn text(
+  name: String,
+  get get: fn(r) -> String,
+  then next: fn(String) -> Codec(r),
+) -> Codec(r) {
+  use found <- codec.field(name, codec.string(), get:)
+  next(string.trim(found))
+}
+
+// next
+fn text(
+  name: String,
+  get get: fn(r) -> String,
+  then next: fn(fn(codec.Row(r)) -> String) -> codec.Record(r),
+) -> codec.Record(r) {
+  use found <- codec.field(name, codec.string(), get:)
+  next(fn(row) { string.trim(found(row)) })
+}
+```
+
+Calls to `text` stay as they are, inside a record.
+
+#### A record without fields
+
+```gleam
+// 4.x
+codec.success(Nil)
+
+// next
+codec.record(fn() { codec.build(fn(_) { Nil }) })
+```
+
+#### A check of one field against another
+
+Move it out of the field's codec into `codec.verify`, which names the field it
+reports at:
+
+```gleam
+// 4.x
+pub fn basket_codec() -> Codec(Basket) {
+  use items <- codec.field("items", codec.list(codec.int()), get: fn(b) {
+    b.items
+  })
+  use total <- codec.field("total", total_of(items), get: fn(b) { b.total })
+  codec.success(Basket(items:, total:))
+}
+
+// next
+pub fn basket_codec() -> Codec(Basket) {
+  use <- codec.record
+  use items <- codec.field("items", codec.list(codec.int()), get: fn(b) {
+    b.items
+  })
+  use total <- codec.field("total", codec.int(), get: fn(b) { b.total })
+  codec.build(fn(row) { Basket(items: items(row), total: total(row)) })
+  |> codec.verify(at: "total", check: total_matches)
+}
+```
+
+`total_matches` takes the whole `Basket` and returns `Result(Nil, String)`.
+The check now runs after all fields, so a wrong later field or an unknown field
+is reported before it. It always runs on encoding too, before any field is
+encoded.
+
+When the finished value does not hold the field that the check needs, such as a
+format name beside a list of messages, build a pair, verify the pair and map it.
+On encoding, derive the name from the value:
+
+```gleam
+codec.map(stored, decode: fn(pair) { pair.1 }, encode: fn(messages) {
+  #(format_name(messages), messages)
+})
+```
+
+If the name cannot be derived from the value, keep it in the value.
+
+#### A value that two fields make, and that a function can refuse
+
+`codec.map` cannot fail. Build a pair, name the field of the error with
+`verify`, and make the value with `try_map`:
+
+```gleam
+// 4.x
+use currency <- codec.field("currency", codec.string(), get: fn(m) { m.currency })
+use money <- codec.field("cents", cents_of(currency), get: fn(m) { m })
+codec.success(money)
+
+// next
+pub fn money_codec() -> Codec(Money) {
+  codec.record(fn() {
+    use currency <- codec.field("currency", codec.string(), get: fn(pair) {
+      let #(currency, _) = pair
+      currency
+    })
+    use cents <- codec.field("cents", codec.int(), get: fn(pair) {
+      let #(_, cents) = pair
+      cents
+    })
+    codec.build(fn(row) { #(currency(row), cents(row)) })
+    |> codec.verify(at: "cents", check: fn(pair) {
+      money(pair.0, pair.1) |> result.replace(Nil)
+    })
+  })
+  |> codec.try_map(
+    decode: fn(pair) { money(pair.0, pair.1) },
+    encode: fn(money: Money) { Ok(#(money.currency, money.cents)) },
+    placeholder: Money("EUR", 0),
+  )
+}
+```
+
+`money` returns `Result(Money, String)`. It runs twice on decoding and once on
+encoding. Without `verify` the codec reads the same documents, and the error has
+the path of the record.
+
+#### A shape chosen by a decoded value
+
+A field such as `kind` decided in 4.x which fields came next. To keep the JSON,
+write one record for each kind, whose `kind` has one label, and join them with
+`codec.formats`:
+
+```gleam
+// 4.x, for {"kind":"card","number":"4"} and {"kind":"cash","amount":5}
+use kind <- codec.field("kind", codec.string(), get: kind_of)
+case kind {
+  "card" -> ..
+  _ -> ..
+}
+
+// next
+pub fn payment_codec() -> Codec(Payment) {
+  codec.formats({
+    use card <- codec.format(card_codec(), Card)
+    use cash <- codec.format(cash_codec(), Cash)
+    codec.format_of(fn(payment) {
+      case payment {
+        Card(number:) -> card(number)
+        Cash(amount:) -> cash(amount)
+      }
+    })
+  })
+}
+
+fn card_codec() -> Codec(String) {
+  use <- codec.record
+  use _ <- codec.field("kind", only("card"), get: fn(_) { Nil })
+  use number <- codec.field("number", codec.string(), get: fn(n) { n })
+  codec.build(fn(row) { number(row) })
+}
+
+fn only(kind: String) -> Codec(Nil) {
+  codec.string_enum([#(kind, Nil)])
+}
+```
+
+`cash_codec` is written like `card_codec`. A document that fits no kind fails
+with `NoMatchingFormat`, which holds the failure of each kind.
+
+`codec.union` changes the JSON: `{"kind":"card","number":"4"}` becomes
+`{"tag":"card","value":{"number":"4"}}`, and documents in the old form are
+refused. Use it only when no document in the old form is stored or sent.
+
+If the shape is truly free, `codec.custom` without a schema says so. A `case`
+over a parameter of the function stays: end each branch in `build`.
+
+#### Fields made from a list
+
+In 4.x a function that called itself passed the values on. Collect the readers
+and use them in `build`. Compare the length before encoding: each field reads
+its own place in the list, so a value too many would be left out and a missing
+one written as `0`.
+
+```gleam
+fn answers_codec(names: List(String)) -> Codec(List(Int)) {
+  codec.record(fn() { answers(names, 0, []) })
+  |> codec.try_map(
+    decode: Ok,
+    encode: fn(values) {
+      case list.length(values) == list.length(names) {
+        True -> Ok(values)
+        False -> Error("needs one answer for each name")
+      }
+    },
+    placeholder: list.map(names, fn(_) { 0 }),
+  )
+}
+
+fn answers(
+  names: List(String),
+  index: Int,
+  readers: List(fn(codec.Row(List(Int))) -> Int),
+) -> codec.Record(List(Int)) {
+  case names {
+    [] ->
+      codec.build(fn(row) {
+        list.reverse(readers) |> list.map(fn(read) { read(row) })
+      })
+    [name, ..rest] -> {
+      use answer <- codec.field(name, codec.int(), get: at(_, index))
+      answers(rest, index + 1, [answer, ..readers])
+    }
+  }
+}
+
+fn at(values: List(Int), index: Int) -> Int {
+  case list.drop(values, index) {
+    [value, ..] -> value
+    [] -> 0
+  }
+}
+```
+
+#### The block must be pure
+
+The whole record block runs once for each use of the codec, and no longer once
+for each field with its value. Make a run-time enum or a format set before
+`use <- codec.record`, or it is made again on each use. In a function given to
+`codec.recursive`, take it as a parameter: that function runs for each value.
+
+#### A type that contains itself
+
+A record whose field used the record's own codec worked in 4.x when another
+field came first. It now stops the program at the codec's first use, with a
+message that names the cure, `codec.recursive`:
+
+```gleam
+use children <- codec.field(
+  "children",
+  codec.list(codec.recursive(category_codec)),
+  get: fn(c) { c.children },
+)
+```
+
+Such a codec has no schema: `codec.schema` returns `UnknownSchema`.
+
+#### Modules generated from a JSON Schema
+
+Generate them again: they call `codec.success`, which is gone. Modules
+generated from a typed `Definition` keep compiling.
+
+`DefinitionError` loses `NotARecord`, which can no longer be written, and gains
+`CheckAtNoField`.
+
+### 2. Generated modules have no fingerprint
 
 `codegen.GeneratedModule` holds `path` and `content` only, and a regenerated
 module no longer has the `generated_fingerprint` constant. Modules that 4.x
-generated keep compiling.
+generated from a typed `Definition` keep compiling.
 
 ```gleam
 // 4.x
@@ -56,7 +405,7 @@ sh check-generated.sh generate_codecs src/extractor/generated/document_job_codec
 It also finds an edit to the committed file, which the fingerprint missed. If the application used `gleam_crypto` only through this package, add it
 to its own `gleam.toml`.
 
-### 2. Errors that were never returned are removed
+### 3. Errors that were never returned are removed
 
 Delete the branches that name them:
 
@@ -68,7 +417,7 @@ Delete the branches that name them:
 | `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
 | `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
 
-### 3. Contracts load and describe some schemas differently
+### 4. Contracts load and describe some schemas differently
 
 - `null` beside a schema that already accepts `null` loads as that schema
   alone. For `anyOf [null, {}]`, `contract.decode` with `codec.value()` succeeds
@@ -79,7 +428,7 @@ Delete the branches that name them:
   accepts, not `null`. Functions given to `codec.map` receive it when a codec
   describes itself.
 
-### 4. Format sets are checked in full
+### 5. Format sets are checked in full
 
 `codec.formats` now refuses two sets it used to accept in part. Both fail
 `codec.check` and panic on first use:
@@ -90,7 +439,8 @@ Delete the branches that name them:
   formats overlap. Before, one such format switched the whole check off.
 
 The check runs once, when the set is built. Keep the codec instead of building
-it for each conversion, also when the set is one variant of a union.
+it for each conversion, also when the set is one variant of a union, and build
+it before `use <- codec.record`.
 
 ## From 3.x to 4.0
 
@@ -263,6 +613,10 @@ gleam build --warnings-as-errors
 gleam test
 ```
 
+The rest of this part names the replacements of the next major version. Version
+4 has no `codec.record`, `codec.build` and `codec.recursive`; for version 4, read
+[the guide of 4.0.0](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/docs/MIGRATION.md#from-1x).
+
 Run every target your application supports. Update each independently resolved
 example, adapter, and consumer through Gleam as well. Do not replace a historical
 oracle dependency merely to make it match the application dependency.
@@ -285,28 +639,28 @@ same reason. Code that still uses either does not compile against 3.0.
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `blueprint.decode(using:, from:)`                  | `codec.decode_json(codec, text)`                                                                               |
 | `blueprint.decode_with_max_bytes`                  | `codec.decode_json_with_limits(codec, text, value.default_limits() \|> value.with_max_bytes(n))`               |
-| `decode1`..`decode9` with `field`                  | `codec.field(name, child, get:)` chained with `use`, finished by `codec.success`                               |
+| `decode1`..`decode9` with `field`                  | `codec.field(name, child, get:)` chained with `use` between `codec.record` and `codec.build`                   |
 | `optional_field`                                   | `codec.optional_field`; wrap the child in `codec.nullable` to accept `null`                                    |
 | `list`, `tuple2`, `map`                            | `codec.list`, `codec.pair`, `codec.map` / `codec.try_map`                                                      |
 | `union_type_encoder` / `union_type_decoder`        | `codec.union` with `variant` and `unit_variant`; the envelope changes (below)                                  |
 | `enum_type_encoder` / `enum_type_decoder`          | `codec.string_enum`; the label is no longer wrapped in an object                                               |
 | `generate_json_schema`, `json/blueprint/schema`    | `codec.schema_json` and `codec.schema`, Draft 2020-12                                                          |
 | `get_dynamic_decoder`                              | `codec.decoder(codec)`, a `gleam/dynamic/decode` decoder for data another parser produced                      |
-| `self_decoder`, `reuse_decoder` (recursive types)  | No codec form: `value.parse(text, value.default_limits())`, then walk the `Value` with your own function       |
+| `self_decoder`, `reuse_decoder` (recursive types)  | `codec.recursive` around the inner codec                                                                       |
 | generated `decode_<name>_json_native`              | generated `decode_<name>_json`                                                                                 |
 
-Recursive data loses its derived schema. Read it from a parsed `Value`, as the
-migration example's `parse_category` does: the depth bound then applies before
-your function recurses. Data stored in the 1.x union envelope
+Recursive data loses its derived schema: a codec that holds a
+`codec.recursive`, such as the migration example's `category_codec`, has none.
+The parser's depth bound applies before the codec reads the document. Data stored in the 1.x union envelope
 (`{"type":...,"data":...}`) or enum object (`{"enum":...}`) needs an
 application reader or a data migration before a codec reads it.
 
 ## Adopt codecs one boundary at a time
 
 A `codec.Codec(a)` describes both native conversion directions and a schema.
-Build it with public constructors, use `codec.field` or `codec.optional_field`
-with a native getter for each record member, and finish the record with
-`codec.success`. Use `codec.decode_json`, `codec.encode_json`, and
+Build it with public constructors: open a record with `codec.record`, use
+`codec.field` or `codec.optional_field` with a native getter for each member,
+and finish with `codec.build`. Use `codec.decode_json`, `codec.encode_json`, and
 `codec.schema_json` at the boundary.
 
 The [compiled migration example](https://github.com/gleam-dream/json_blueprint/blob/main/examples/test/migration_test.gleam)
@@ -456,8 +810,8 @@ Generated schema structures are retained, but schema JSON text is rendered on
 demand. Ordinary composition around a generated codec preserves semantics and
 direct child decoding; its outer text encoder uses the ordinary Value path.
 As before, a typed-generated object codec can be nested as a child, but cannot
-finish a `codec.field` or `codec.optional_field` record continuation. Use an
-ordinary runtime record builder to extend a record. Replacement equivalence
+add fields to another record. Use an ordinary record codec to extend a
+record. Replacement equivalence
 covers value, text, and schema operations, not record-builder capability.
 
 Schema-driven generation supports a narrower closed-object subset than runtime

@@ -171,8 +171,8 @@ reviews:
         JSON Blueprint codecs (json-blueprint).
         - Flag a change to the union envelope (`tag`/`value`) in a change that
           claims wire compatibility.
-        - Flag a callback passed to `field`, `optional_field`, `success` or a
-          getter that has an effect or is not synchronous and pure, and a
+        - Flag a getter, or a callback passed to `record`, `build` or `verify`,
+          that has an effect or is not synchronous and pure, and a
           placeholder value from schema discovery stored as data.
         - Flag a change that merges omission, null and a value; over
           `nullable`, `optional_field` yields `None`, `Some(None)` and

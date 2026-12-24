@@ -14,6 +14,7 @@ pub type Profile {
 }
 
 pub fn profile_codec() -> Codec(Profile) {
+  use <- codec.record
   use nickname <- codec.optional_field("nickname", codec.string(), get: fn(p) {
     p.nickname
   })
@@ -22,7 +23,9 @@ pub fn profile_codec() -> Codec(Profile) {
     codec.nullable(codec.string()),
     get: fn(p) { p.website },
   )
-  codec.success(Profile(nickname:, website:))
+  codec.build(fn(row) {
+    Profile(nickname: nickname(row), website: website(row))
+  })
 }
 
 /// Runs the example and returns what it shows.

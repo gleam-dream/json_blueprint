@@ -16,7 +16,11 @@ declares, because that is the oldest version a build may resolve:
 An application decides by its lock file as well: with a minimum of 2.2.0 in
 `gleam.toml`, a build cannot resolve an older version.
 Every Gleam, Erlang and JavaScript block below is synchronised from a compiled
-example that the repository's gate runs on Erlang and JavaScript.
+example that the repository's gate runs on Erlang and JavaScript. The blocks
+use the record form of the next major version. Up to 4.x, a record has no
+`use <- codec.record` line and ends in `codec.success` with the decoded values;
+the [migration guide](MIGRATION.md#1-records-open-with-record-and-end-with-build)
+shows both forms.
 
 The [JSON contracts design](design/contracts/design.typ#typed-codecs) owns the
 copy-cost behaviour of combinators, and the
@@ -83,7 +87,7 @@ worker's start argument, a supervisor child specification.
 | Use | When |
 | --- | --- |
 | Typed-definition generator ([ADR 0016](adr/0016-specialize-generated-codecs-with-runtime-semantics.md)) | The JSON shape is fixed at build time, and the codec is hot, long-lived, or sent to or held by other processes, directly or inside another value. Stored payloads, queue payloads and API bodies usually qualify. |
-| Combinators (`json/blueprint/codec`) | The shape depends on run-time values, such as enum labels known only for one run; the shape needs tagged unions, shared definitions or recursion; the codec uses `codec.custom`, `codec.value` or an arbitrary `try_map`; or the codec is used once. |
+| Combinators (`json/blueprint/codec`) | The shape depends on run-time values, such as enum labels known only for one run; the shape needs tagged unions, shared definitions or `codec.recursive`; the codec uses `codec.custom`, `codec.value` or an arbitrary `try_map`; or the codec is used once. |
 
 A fixed shape that is neither hot nor sent between processes can use either.
 Default to combinators there, and generate the codec when it becomes hot or
@@ -124,8 +128,10 @@ it on 2.1.x.
 ## Write combinator codecs that copy cheaply
 
 With a minimum of 2.2.0, skip rules 1 and 3 and reverse rule 2: a record codec
-holds its continuation once, so a value the continuation captures is copied
-once, whichever field uses it. Code written to rules 1 and 3 stays correct and
+holds its block once, so a value the block captures is copied
+once, whichever field uses it. The block runs again on each use of the codec,
+so make an enum, a format set or another codec that is costly to build before
+`use <- codec.record`. Code written to rules 1 and 3 stays correct and
 small. A run-time enum built in its field stays correct but is rebuilt and
 re-checked on every conversion, so build it once before the chain. Do not move
 a child codec or a run-time enum out of its field while your package still
@@ -156,10 +162,13 @@ Wrong: `contact` is captured by every continuation after the first field.
 /// 2.2.0 it is copied once.
 pub fn captured_answer_codec() -> Codec(Answer) {
   let contact = contact_codec()
+  use <- codec.record
   use summary <- codec.field("summary", codec.string(), get: fn(a) { a.summary })
   use primary <- codec.field("primary", contact, get: fn(a) { a.primary })
   use backup <- codec.optional_field("backup", contact, get: fn(a) { a.backup })
-  codec.success(Answer(summary:, primary:, backup:))
+  codec.build(fn(row) {
+    Answer(summary: summary(row), primary: primary(row), backup: backup(row))
+  })
 }
 
 ```
@@ -174,6 +183,7 @@ Right: each field calls the function that builds its child codec.
 ```gleam
 /// Each field builds its child codec by calling `contact_codec`.
 pub fn answer_codec() -> Codec(Answer) {
+  use <- codec.record
   use summary <- codec.field("summary", codec.string(), get: fn(a) { a.summary })
   use primary <- codec.field("primary", contact_codec(), get: fn(a) {
     a.primary
@@ -181,7 +191,9 @@ pub fn answer_codec() -> Codec(Answer) {
   use backup <- codec.optional_field("backup", contact_codec(), get: fn(a) {
     a.backup
   })
-  codec.success(Answer(summary:, primary:, backup:))
+  codec.build(fn(row) {
+    Answer(summary: summary(row), primary: primary(row), backup: backup(row))
+  })
 }
 
 ```
@@ -205,9 +217,10 @@ a stored format, the record continuation limit below owns the cost.
 /// later field, so every continuation after the first field captures it, as a
 /// `let`-bound child codec would be. From 2.2.0 it is copied once.
 pub fn captured_reply_codec(answer: Codec(a)) -> Codec(Reply(a)) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r) { r.id })
   use answer <- codec.field("answer", answer, get: fn(r) { r.answer })
-  codec.success(Reply(id:, answer:))
+  codec.build(fn(row) { Reply(id: id(row), answer: answer(row)) })
 }
 
 /// On 2.1.x the first field keeps only the operations its callbacks call, so
@@ -215,9 +228,10 @@ pub fn captured_reply_codec(answer: Codec(a)) -> Codec(Reply(a)) {
 /// parameter once. This changes the order of the encoded members and of the
 /// schema's properties; decoding accepts members in any order.
 pub fn reply_codec(answer: Codec(a)) -> Codec(Reply(a)) {
+  use <- codec.record
   use answer <- codec.field("answer", answer, get: fn(r) { r.answer })
   use id <- codec.field("id", codec.string(), get: fn(r) { r.id })
-  codec.success(Reply(id:, answer:))
+  codec.build(fn(row) { Reply(id: id(row), answer: answer(row)) })
 }
 
 ```
@@ -266,6 +280,7 @@ captured by every later continuation on 2.1.x.
 /// captured the whole codec, so avoid this form there.
 fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
   let sources = codec.string_enum(list.map(offered, fn(id) { #(id, id) }))
+  use <- codec.record
   use claim <- codec.field("claim", codec.string(), get: fn(c: Citation) {
     c.claim
   })
@@ -273,7 +288,9 @@ fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
     c.source_ids
   })
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
-  codec.success(Citation(claim:, source_ids:, note:))
+  codec.build(fn(row) {
+    Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
+  })
 }
 ```
 
@@ -290,6 +307,7 @@ captures only the label pairs.
 pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
   // Small data: one label pair per offered id, converted once.
   let labels = list.map(offered, fn(id) { #(id, id) })
+  use <- codec.record
   use claim <- codec.field("claim", codec.string(), get: fn(c) { c.claim })
   use source_ids <- codec.field(
     "source_ids",
@@ -298,7 +316,9 @@ pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
     get: fn(c) { c.source_ids },
   )
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
-  codec.success(Citation(claim:, source_ids:, note:))
+  codec.build(fn(row) {
+    Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
+  })
 }
 
 ```
@@ -447,14 +467,16 @@ pub fn record_codec() -> Codec(Record) {
 }
 
 fn v1_codec() -> Codec(V1) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: V1) { r.id })
-  codec.success(V1(id:))
+  codec.build(fn(row) { V1(id: id(row)) })
 }
 
 fn v2_codec() -> Codec(V2) {
+  use <- codec.record
   use id <- codec.field("id", codec.string(), get: fn(r: V2) { r.id })
   use note <- codec.field("note", codec.string(), get: fn(r: V2) { r.note })
-  codec.success(V2(id:, note:))
+  codec.build(fn(row) { V2(id: id(row), note: note(row)) })
 }
 
 ```
@@ -522,8 +544,7 @@ combinators for these shapes, following the rules above.
 - String-valued enums: `enum_variant` needs a constructor reference, so a
   `String` field with a closed set of labels needs a custom type and `imap`.
 - Record extension: a generated object codec can be a field or a collection
-  element, but cannot finish a `codec.field` or `codec.optional_field`
-  continuation.
+  element, but cannot add its fields to another record.
 
 Generated modules have these costs:
 

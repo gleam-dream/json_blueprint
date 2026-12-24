@@ -50,6 +50,7 @@ pub fn handwritten_codec() -> codec.Codec(order.Order) {
   let price_codec = codec.number_between(decimal("0"), decimal("99999.99"))
   let coordinates_codec = codec.pair(number_codec, number_codec)
   let item = {
+    use <- codec.record
     use quantity <- codec.field("quantity", quantity_codec, get: fn(i) {
       i.quantity
     })
@@ -57,14 +58,23 @@ pub fn handwritten_codec() -> codec.Codec(order.Order) {
     use unit_price <- codec.field("unitPrice", price_codec, get: fn(i) {
       i.unit_price
     })
-    codec.success(order.OrderItemsItem(quantity:, sku:, unit_price:))
+    codec.build(fn(row) {
+      order.OrderItemsItem(
+        quantity: quantity(row),
+        sku: sku(row),
+        unit_price: unit_price(row),
+      )
+    })
   }
   let shipping = {
+    use <- codec.record
     use address <- codec.field("address", string_codec, get: fn(s) { s.address })
     use coordinates <- codec.field("coordinates", coordinates_codec, get: fn(s) {
       s.coordinates
     })
-    codec.success(order.OrderShipping(address:, coordinates:))
+    codec.build(fn(row) {
+      order.OrderShipping(address: address(row), coordinates: coordinates(row))
+    })
   }
   let active_codec = codec.bool()
   let items_codec = codec.list(item)
@@ -74,6 +84,7 @@ pub fn handwritten_codec() -> codec.Codec(order.Order) {
     codec.integer_between(1, 999_999)
     |> codec.describe("Application order identifier")
   {
+    use <- codec.record
     use active <- codec.field("active", active_codec, get: fn(o) { o.active })
     use items <- codec.field("items", items_codec, get: fn(o) { o.items })
     use labels <- codec.optional_field("labels", labels_codec, get: fn(o) {
@@ -87,15 +98,17 @@ pub fn handwritten_codec() -> codec.Codec(order.Order) {
       o.reference
     })
     use shipping <- codec.field("shipping", shipping, get: fn(o) { o.shipping })
-    codec.success(order.Order(
-      active:,
-      items:,
-      labels:,
-      note:,
-      order_id:,
-      reference:,
-      shipping:,
-    ))
+    codec.build(fn(row) {
+      order.Order(
+        active: active(row),
+        items: items(row),
+        labels: labels(row),
+        note: note(row),
+        order_id: order_id(row),
+        reference: reference(row),
+        shipping: shipping(row),
+      )
+    })
   }
   |> codec.describe("An order accepted at the application boundary")
 }

@@ -73,7 +73,8 @@ pub opaque type Properties(r, a) {
   Properties(
     // Continue a record codec of `r` with these properties: `get` reads them
     // from the record and `next` builds the rest from their values.
-    build: fn(fn(r) -> a, fn(a) -> codec.Codec(r)) -> codec.Codec(r),
+    build: fn(fn(r) -> a, fn(fn(codec.Row(r)) -> a) -> codec.Record(r)) ->
+      codec.Record(r),
     gleam_type: String,
     names: List(String),
     lower: fn(String) -> Lowered,
@@ -519,7 +520,7 @@ pub fn combine(
     build: fn(get: fn(r) -> #(a, b), next) {
       build_left(fn(record) { get(record).0 }, fn(first) {
         build_right(fn(record) { get(record).1 }, fn(second) {
-          next(#(first, second))
+          next(fn(row) { #(first(row), second(row)) })
         })
       })
     },
@@ -549,7 +550,7 @@ pub fn object(properties: Properties(a, a)) -> Definition(a) {
   // One stored closure holds the property builders; the record codec they
   // make captures a getter in several closures, so it is built on use.
   let runtime_codec =
-    codec.deferred(fn() { build(fn(item) { item }, codec.success) })
+    codec.record(fn() { build(fn(item) { item }, codec.build) })
   Definition(runtime_codec, object_type, fn(prefix) {
     let inner = lower_properties(prefix <> "_properties")
     let names_name = prefix <> "_property_names"

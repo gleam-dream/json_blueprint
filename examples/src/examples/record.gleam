@@ -1,10 +1,12 @@
 //// A record, both ways: one codec encodes a native value, decodes JSON
 //// strictly and publishes a Draft 2020-12 schema.
 ////
-//// `codec.field` adds a required field and `codec.optional_field` an optional
-//// one; `codec.success` builds the record from the decoded fields. Pass each
-//// getter with its `get:` label; it needs no type annotation, because the rest
-//// of the block, which ends in `success`, fixes the record type first.
+//// `codec.record` opens the record. `codec.field` adds a required field and
+//// `codec.optional_field` an optional one, and each hands over a reader for its
+//// field. `codec.build` makes the record: it calls the readers with the row of
+//// one document. Pass each getter with its `get:` label; it needs no type
+//// annotation, because the rest of the block, which ends in `build`, fixes the
+//// record type first.
 //// Decoding is strict: unknown fields, duplicate keys and wrong types fail,
 //// with the path to the failure. These built-in operations are synchronous
 //// and keep no process or connection to close.
@@ -25,6 +27,7 @@ pub type User {
 }
 
 pub fn user_codec() -> Codec(User) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
   use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
     u.age
@@ -37,7 +40,9 @@ pub fn user_codec() -> Codec(User) {
     codec.string_enum([#("admin", Admin), #("member", Member)]),
     get: fn(u) { u.role },
   )
-  codec.success(User(name:, age:, email:, role:))
+  codec.build(fn(row) {
+    User(name: name(row), age: age(row), email: email(row), role: role(row))
+  })
 }
 
 pub fn round_trip() -> Result(User, String) {

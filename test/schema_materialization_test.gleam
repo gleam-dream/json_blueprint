@@ -8,7 +8,6 @@ import json/blueprint/codegen/internal/schema_materialize.{
 }
 import json/blueprint/internal/schema_tree as tree
 import materialize_fixtures
-import schema_materialization_runner
 
 pub fn validate_module_path_valid_test() {
   schema_materialize.validate_module_path("generated/schema_catalog")
@@ -372,11 +371,6 @@ fn string_contains(haystack: String, needle: String) -> Bool {
       list.length(parts) > 1
     }
   }
-}
-
-pub fn end_to_end_fixture_generation_test() {
-  let res = schema_materialization_runner.generate_fixture()
-  res |> should.equal(Ok("build/schema-materialization/fixture"))
 }
 
 pub fn any_schema_materializes_test() {

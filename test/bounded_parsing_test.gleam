@@ -209,7 +209,7 @@ pub fn unknown_field_errors_do_not_retain_source_test() {
   let key = string.repeat("k", 100)
   let source = "{\"" <> key <> "\":\"" <> string.repeat("b", 100_000) <> "\"}"
   let assert Error(codec.DecodeError([codec.Field(found)], codec.UnknownField)) =
-    codec.decode_json(codec.success(Nil), source)
+    codec.decode_json(codec.record(fn() { codec.build(fn(_) { Nil }) }), source)
   found |> should.equal(key)
   shares_input(found) |> should.be_false
 }

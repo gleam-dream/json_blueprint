@@ -28,6 +28,7 @@ pub type Citation {
 pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
   // Small data: one label pair per offered id, converted once.
   let labels = list.map(offered, fn(id) { #(id, id) })
+  use <- codec.record
   use claim <- codec.field("claim", codec.string(), get: fn(c) { c.claim })
   use source_ids <- codec.field(
     "source_ids",
@@ -36,7 +37,9 @@ pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
     get: fn(c) { c.source_ids },
   )
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
-  codec.success(Citation(claim:, source_ids:, note:))
+  codec.build(fn(row) {
+    Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
+  })
 }
 
 // snips-end: citation-codec

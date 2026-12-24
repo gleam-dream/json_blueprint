@@ -13,6 +13,7 @@ pub type User {
 }
 
 pub fn user_codec() -> Codec(User) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
   use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
     u.age
@@ -25,7 +26,9 @@ pub fn user_codec() -> Codec(User) {
     codec.string_enum([#("admin", Admin), #("member", Member)]),
     get: fn(u) { u.role },
   )
-  codec.success(User(name:, age:, email:, role:))
+  codec.build(fn(row) {
+    User(name: name(row), age: age(row), email: email(row), role: role(row))
+  })
 }
 
 pub fn example() -> Result(String, String) {

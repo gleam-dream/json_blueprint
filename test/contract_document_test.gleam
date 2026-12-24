@@ -136,8 +136,9 @@ pub fn document_any_schema_test() {
       <> "\"required\":[\"body\"],\"additionalProperties\":false",
     ))
   let body = {
+    use <- codec.record
     use body <- codec.field("body", codec.value(), get: fn(b) { b })
-    codec.success(body)
+    codec.build(fn(row) { body(row) })
   }
   let raw = value.Object([#("body", value.Array([int_value(2)]))])
   let assert Ok(validated) = contract.validate(envelope, raw)
@@ -384,9 +385,10 @@ fn shape_codec() -> Codec(Shape) {
 }
 
 fn record_codec() -> Codec(#(Int, Option(String))) {
+  use <- codec.record
   use id <- codec.field("id", codec.int(), get: fn(r) { r.0 })
   use name <- codec.optional_field("name", codec.string(), get: fn(r) { r.1 })
-  codec.success(#(id, name))
+  codec.build(fn(row) { #(id(row), name(row)) })
 }
 
 fn assert_round_trip(c: Codec(a)) -> Nil {
@@ -415,7 +417,7 @@ pub fn document_load_roundtrips_test() {
   assert_round_trip(codec.list(codec.nullable(codec.float())))
   assert_round_trip(codec.number_between(int_num(-1), int_num(1)))
   assert_round_trip(codec.string_enum([#("b", 2), #("a", 1)]))
-  assert_round_trip(codec.success(Nil))
+  assert_round_trip(codec.record(fn() { codec.build(fn(_) { Nil }) }))
   assert_round_trip(codec.describe(codec.list(shape_codec()), "Shapes"))
 }
 

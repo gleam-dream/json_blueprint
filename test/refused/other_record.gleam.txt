@@ -1,0 +1,26 @@
+//// expect: Expected type:
+//// A field read from another record's row is refused.
+import json/blueprint/codec.{type Codec}
+
+pub type R {
+  R(n: Int)
+}
+
+pub type Q {
+  Q(id: Int, r: R)
+}
+
+pub fn c() -> Codec(Q) {
+  use <- codec.record
+  use id <- codec.field("id", codec.int(), get: fn(q: Q) { q.id })
+  use r <- codec.field(
+    "r",
+    {
+      use <- codec.record
+      use _ <- codec.field("n", codec.int(), get: fn(r: R) { r.n })
+      codec.build(fn(row) { R(id(row)) })
+    },
+    get: fn(q: Q) { q.r },
+  )
+  codec.build(fn(row) { Q(id(row), r(row)) })
+}

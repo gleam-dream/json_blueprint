@@ -50,6 +50,7 @@ fn sample(
       })
     })
   let record = {
+    use <- codec.record
     use required <- codec.field("choice", choice, get: fn(s: Sample) { s.0 })
     use optional <- codec.optional_field("maybe", choice, get: fn(s: Sample) {
       s.1
@@ -70,7 +71,16 @@ fn sample(
       get: fn(s: Sample) { s.4 },
     )
     use wrapped <- codec.field("wrapped", wrapped, get: fn(s: Sample) { s.5 })
-    codec.success(#(required, optional, many, nullable, pair, wrapped))
+    codec.build(fn(row) {
+      #(
+        required(row),
+        optional(row),
+        many(row),
+        nullable(row),
+        pair(row),
+        wrapped(row),
+      )
+    })
   }
   codec.describe(record, outer)
 }

@@ -11,28 +11,21 @@ pub type Record {
 }
 
 fn record_codec() -> codec.Codec(Record) {
+  use <- codec.record
   use first <- codec.field("first", codec.int(), get: fn(r) { r.first })
-  use total <- codec.field(
-    "total",
-    codec.try_map(
-      codec.int(),
-      decode: fn(total) {
-        case total == first * 2 {
-          True -> Ok(total)
-          False -> Error("total must be twice first")
-        }
-      },
-      encode: Ok,
-      placeholder: 0,
-    ),
-    get: fn(r) { r.total },
-  )
+  use total <- codec.field("total", codec.int(), get: fn(r) { r.total })
   use note <- codec.optional_field(
     "note",
     codec.nullable(codec.string()),
     get: fn(r) { r.note },
   )
-  codec.success(Record(first, total, note))
+  codec.build(fn(row) { Record(first(row), total(row), note(row)) })
+  |> codec.verify(at: "total", check: fn(r) {
+    case r.total == r.first * 2 {
+      True -> Ok(Nil)
+      False -> Error("total must be twice first")
+    }
+  })
 }
 
 pub fn record_text_decoding_preserves_continuations_and_error_order_test() {

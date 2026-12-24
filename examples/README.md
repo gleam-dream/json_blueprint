@@ -18,7 +18,7 @@ targets.
 | `record`                  | encode, strict decode and schema from one record codec           |
 | `optional_fields`         | absent, `null` and a value for optional and nullable fields      |
 | `unions`                  | tagged union with a unit variant                                 |
-| `custom_types`            | `try_map` conversions and a field checked against earlier fields |
+| `custom_types`            | `try_map` conversions and a check of one field against another   |
 | `errors`                  | paths, limit errors and a definition checked as data             |
 | `gleam_json_bridge`       | the same codec through `gleam/json`                              |
 | `larger_inputs`           | raising parser limits                                            |
@@ -36,7 +36,11 @@ codec and when to write it with combinators.
 The move from the removed 1.x API is a compiled test:
 [`migration_test.gleam`](test/migration_test.gleam) moves one record from a 1.x
 `Decoder` to a `Codec`, shows the wire differences that need review, and reads
-recursive data from a bounded `Value`. Build-time code generation, from a schema and from a typed definition, is the
+a type that contains itself with `codec.recursive`.
+[`migration_from_4_test.gleam`](test/migration_from_4_test.gleam) holds the new
+form of each kind of 4.x field.
+
+Build-time code generation, from a schema and from a typed definition, is the
 separate [`examples/codegen`](codegen/README.md).
 
 Follow the [migration guide](../docs/MIGRATION.md) for the package upgrade

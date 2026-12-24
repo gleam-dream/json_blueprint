@@ -7,8 +7,7 @@ import generated_emitter_fixtures
 import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/list
-import gleam/option.{type Option, None, Some}
-import gleam/result
+import gleam/option.{None, Some}
 import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/codegen
@@ -28,24 +27,6 @@ pub fn generated_names_and_types_test() {
   let assert Ok(wire) = codec.encode_json(runtime, Some("test"))
   codec.encode_json(generated, Some("test")) |> should.equal(Ok(wire))
   codec.decode_json(generated, wire) |> should.equal(Ok(Some("test")))
-}
-
-// Generated codecs are complete values, not continuation record builders.
-pub fn generated_record_continuation_is_rejected_explicitly_test() {
-  let generated = plain_optional_codec.plain_optional_codec()
-  let runtime =
-    codegen.runtime(generated_emitter_fixtures.optional_definition())
-  extend_record(runtime) |> codec.check |> result.is_ok |> should.be_true
-  extend_record(generated)
-  |> codec.check
-  |> result.map(fn(_) { Nil })
-  |> should.equal(Error(codec.NotARecord("lead")))
-}
-
-fn extend_record(
-  inner: codec.Codec(Option(String)),
-) -> codec.Codec(Option(String)) {
-  codec.field("lead", codec.int(), fn(_) { inner }, get: fn(_) { 0 })
 }
 
 // Pure named mappings preserve results and error order inside records. Cached

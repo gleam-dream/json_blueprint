@@ -1,0 +1,9 @@
+//// expect: Expected type:
+//// A record block has to end in `build`.
+import json/blueprint/codec.{type Codec}
+
+pub fn c() -> Codec(Int) {
+  use <- codec.record
+  use _ <- codec.field("n", codec.int(), get: fn(n: Int) { n })
+  codec.int()
+}

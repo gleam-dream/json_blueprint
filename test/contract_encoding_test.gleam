@@ -86,8 +86,9 @@ pub fn value_codec_checks_structure_without_refinements_test() {
 
   let record =
     dynamic({
+      use <- codec.record
       use name <- codec.field("name", codec.string(), get: fn(item) { item })
-      codec.success(name)
+      codec.build(fn(row) { name(row) })
     })
   codec.encode(record, unchecked(parsed("{}")))
   |> should.equal(Error(codec.EncodeError([Field("name")], codec.MissingField)))
@@ -116,13 +117,14 @@ pub fn value_codec_preserves_exact_numbers_and_member_order_test() {
   let assert Ok(huge) = number.parse("1e400", number.default_limits())
   let payload =
     dynamic({
+      use <- codec.record
       use amount <- codec.field(
         "amount",
         codec.number_between(minimum, maximum),
         get: fn(item) { item.0 },
       )
       use note <- codec.field("note", codec.string(), get: fn(item) { item.1 })
-      codec.success(#(amount, note))
+      codec.build(fn(row) { #(amount(row), note(row)) })
     })
   let valid = parsed("{\"note\":\"retained order\",\"amount\":1e400}")
   codec.encode(payload, unchecked(valid)) |> should.equal(Ok(valid))

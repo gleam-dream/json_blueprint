@@ -41,12 +41,14 @@ pub type Decision {
 
 fn decision_codec() -> Codec(Decision) {
   let approve = {
+    use <- codec.record
     use qty <- codec.field("qty", codec.integer_between(1, 10), get: fn(q) { q })
-    codec.success(qty)
+    codec.build(fn(row) { qty(row) })
   }
   let decline = {
+    use <- codec.record
     use reason <- codec.field("reason", codec.string(), get: fn(r) { r })
-    codec.success(reason)
+    codec.build(fn(row) { reason(row) })
   }
   codec.union({
     use approve <- codec.variant("approve", approve, Approve)
@@ -361,9 +363,10 @@ pub type Level {
 }
 
 fn person_codec() -> Codec(#(String, Int)) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(p) { p.0 })
   use age <- codec.field("age", codec.int(), get: fn(p) { p.1 })
-  codec.success(#(name, age))
+  codec.build(fn(row) { #(name(row), age(row)) })
 }
 
 pub fn validation_reasons_match_decoding_test() {
@@ -446,8 +449,9 @@ pub fn validation_reasons_match_decoding_test() {
     codec.DuplicateField,
   )
   let nested = {
+    use <- codec.record
     use user <- codec.field("user", person_codec(), get: fn(user) { user })
-    codec.success(user)
+    codec.build(fn(row) { user(row) })
   }
   agree(
     nested,
@@ -758,9 +762,10 @@ pub fn value_codec_has_the_contract_schema_test() {
 
   // The schema appears inside the schema of codecs built from it
   let envelope = {
+    use <- codec.record
     use id <- codec.field("id", codec.int(), get: fn(e) { e.0 })
     use body <- codec.field("body", payload, get: fn(e) { e.1 })
-    codec.success(#(id, body))
+    codec.build(fn(row) { #(id(row), body(row)) })
   }
   codec.schema(envelope)
   |> result.map(codec.to_tree)
@@ -777,9 +782,10 @@ pub fn value_codec_has_the_contract_schema_test() {
 pub fn value_codec_error_paths_test() {
   let payload = contract.value_codec(limit_contract())
   let envelope = {
+    use <- codec.record
     use id <- codec.field("id", codec.int(), get: fn(e) { e.0 })
     use body <- codec.field("body", payload, get: fn(e) { e.1 })
-    codec.success(#(id, body))
+    codec.build(fn(row) { #(id(row), body(row)) })
   }
 
   let assert Ok(#(1, body)) =

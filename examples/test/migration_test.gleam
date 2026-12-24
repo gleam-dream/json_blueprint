@@ -1,14 +1,12 @@
 //// Moving from the removed 1.x `Decoder` API to codecs: the same record, the
-//// wire differences that need review against stored data, and recursive
-//// data read from a bounded `Value`. The 1.x wire forms appear as literal
+//// wire differences that need review against stored data, and a type
+//// that contains itself. The 1.x wire forms appear as literal
 //// text because the 1.x module no longer exists.
 
 import gleam/list
 import gleam/option.{type Option, None}
-import gleam/result
 import gleeunit/should
 import json/blueprint/codec.{type Codec}
-import json/blueprint/value.{type Value}
 
 pub type Person {
   Person(name: String, age: Int)
@@ -17,9 +15,10 @@ pub type Person {
 // 1.x: `blueprint.decode2(Person, blueprint.field("name", blueprint.string()),
 // blueprint.field("age", blueprint.int()))`.
 pub fn person_codec() -> Codec(Person) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(p) { p.name })
   use age <- codec.field("age", codec.int(), get: fn(p) { p.age })
-  codec.success(Person(name:, age:))
+  codec.build(fn(row) { Person(name: name(row), age: age(row)) })
 }
 
 pub fn one_way_decoder_to_schema_bearing_codec_test() {
@@ -44,10 +43,11 @@ pub type Contact {
 pub fn optional_fields_distinguish_null_test() {
   // 1.x `optional_field` decoded both `{}` and `{"email":null}` to `None`.
   let contact = {
+    use <- codec.record
     use email <- codec.optional_field("email", codec.string(), get: fn(c) {
       c.email
     })
-    codec.success(Contact(email:))
+    codec.build(fn(row) { Contact(email: email(row)) })
   }
   codec.decode_json(contact, "{}") |> should.equal(Ok(Contact(None)))
   codec.decode_json(contact, "{\"email\":null}") |> should.be_error
@@ -90,40 +90,32 @@ pub fn enums_encode_a_bare_label_test() {
 
 // --- recursive data ------------------------------------------------------------
 
-/// 1.x expressed this type with `self_decoder`. Codecs describe finite shapes
-/// only, so read recursive data from a bounded `Value` with your own function.
+/// 1.x expressed this type with `self_decoder`. `codec.recursive` opens the
+/// inner codec only when a child reaches it. Such a codec has no schema.
 pub type Category {
   Category(name: String, children: List(Category))
 }
 
-pub fn parse_category(text: String) -> Result(Category, Nil) {
-  value.parse(text, value.default_limits())
-  |> result.replace_error(Nil)
-  |> result.try(category_from_value)
-}
-
-fn category_from_value(raw: Value) -> Result(Category, Nil) {
-  case raw {
-    value.Object(members) -> {
-      use name <- result.try(case list.key_find(members, "name") {
-        Ok(value.String(name)) -> Ok(name)
-        _ -> Error(Nil)
-      })
-      use children <- result.try(case list.key_find(members, "children") {
-        Ok(value.Array(items)) -> list.try_map(items, category_from_value)
-        _ -> Error(Nil)
-      })
-      Ok(Category(name:, children:))
-    }
-    _ -> Error(Nil)
-  }
-}
-
-pub fn recursive_data_reads_from_a_bounded_value_test() {
-  parse_category(
-    "{\"name\":\"root\",\"children\":[{\"name\":\"leaf\",\"children\":[]}]}",
+pub fn category_codec() -> Codec(Category) {
+  use <- codec.record
+  use name <- codec.field("name", codec.string(), get: fn(c: Category) {
+    c.name
+  })
+  use children <- codec.field(
+    "children",
+    codec.list(codec.recursive(category_codec)),
+    get: fn(c: Category) { c.children },
   )
-  |> should.equal(Ok(Category("root", [Category("leaf", [])])))
+  codec.build(fn(row) { Category(name: name(row), children: children(row)) })
+}
+
+pub fn recursive_data_goes_both_ways_test() {
+  let text =
+    "{\"name\":\"root\",\"children\":[{\"name\":\"leaf\",\"children\":[]}]}"
+  let root = Category("root", [Category("leaf", [])])
+  codec.decode_json(category_codec(), text) |> should.equal(Ok(root))
+  codec.encode_json(category_codec(), root) |> should.equal(Ok(text))
+  codec.schema(category_codec()) |> should.equal(Error(codec.UnknownSchema))
 }
 
 pub fn recursive_data_nested_beyond_the_default_depth_is_refused_test() {
@@ -133,7 +125,6 @@ pub fn recursive_data_nested_beyond_the_default_depth_is_refused_test() {
     |> list.fold("{\"name\":\"leaf\",\"children\":[]}", fn(inner, _) {
       "{\"name\":\"node\",\"children\":[" <> inner <> "]}"
     })
-  parse_category(deep) |> should.equal(Error(Nil))
-  let assert Error(error) = value.parse(deep, value.default_limits())
-  value.is_limit_exceeded(error) |> should.be_true
+  let assert Error(error) = codec.decode_json(category_codec(), deep)
+  codec.is_limit_exceeded(error) |> should.be_true
 }

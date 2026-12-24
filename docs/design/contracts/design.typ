@@ -170,9 +170,9 @@
   ])
 
   #section(title: "Typed codecs", lead: [This unit composes bidirectional conversion for caller-owned native types and discovers the supported schema.], body: [
-    #answers(title: "Codec boundary", responsibility: [Encode and decode native a using one retained definition and known wire shape.], interface: [Primitive codecs, collection codecs, record and union builders, mapping, custom, encode/decode, schema, check, placeholder.], interactions: [On both targets, strict text admission builds a native tree for direct built-in and generated decoding; custom callbacks convert their subtree to Value. Schema publication exposes an opaque schema for consumer admission.], invariants: [Built-in constructors preserve their declared wire shape. Unknown child schema propagates through every enclosing schema query. On Erlang, a codec's #term("term-flat-size") equals its #term("term-in-heap-size") apart from sharing inside the caller's own values, one reference per union variant held by the variant and by its tagging function or tagged value, module literals, which a copy does not copy, and a codec with a definition mistake.], failure: [Encode and decode failures return path and Reason; neither names the value. Source definition mistakes panic at first affected use; check returns DefinitionError instead. The exception is a value tagged by a tagging function or tagged value from another union or format set, which panics when encoded and which check cannot see.])
+    #answers(title: "Codec boundary", responsibility: [Encode and decode native a using one retained definition and known wire shape.], interface: [Primitive codecs, collection codecs, record and union builders, mapping, custom, recursive, encode/decode, schema, check, placeholder.], interactions: [On both targets, strict text admission builds a native tree for direct built-in and generated decoding; custom callbacks convert their subtree to Value. Schema publication exposes an opaque schema for consumer admission.], invariants: [Built-in constructors preserve their declared wire shape. Unknown child schema propagates through every enclosing schema query. On Erlang, a codec's #term("term-flat-size") equals its #term("term-in-heap-size") apart from sharing inside the caller's own values, one reference per union variant held by the variant and by its tagging function or tagged value, module literals, which a copy does not copy, and a codec with a definition mistake.], failure: [Encode and decode failures return path and Reason; neither names the value. Source definition mistakes panic at first affected use; check returns DefinitionError instead. The exception is a value tagged by a tagging function or tagged value from another union or format set, which panics when encoded and which check cannot see.])
     #points(
-      [Each input a combinator receives (child codecs, a record's continuation and getter, enum variants, bounds, caller callbacks) is referenced once by the codec's stored terms, through one stored closure per combinator that builds the codec's operations each time they are needed; a union variant also keeps its tag and its identity. Operations are rebuilt per use and per element: a list of records rebuilds each record's field operations for every element, while input-free leaves return constant operations. Union-heavy conversion therefore allocates more short-lived memory than records of prebuilt closures did, in exchange for a copy that holds every input once. #adr(18)],
+      [Each input a combinator receives (child codecs, a record's block and getters, enum variants, bounds, caller callbacks) is referenced once by the codec's stored terms, through one stored closure per combinator that builds the codec's operations each time they are needed; a union variant also keeps its tag and its identity. Operations are rebuilt per use and per element: a list of records rebuilds each record's field operations for every element, while input-free leaves return constant operations. Union-heavy conversion therefore allocates more short-lived memory than records of prebuilt closures did, in exchange for a copy that holds every input once. #adr(18)],
       [Derived data that grows with the inputs, such as an enum's label list, may replace them but is never kept beside them; it is derived inside the operation that needs it, so a codec keeps no cache. Fixed-size derived data, such as integer bounds, digit counts and a definition mistake, is computed once when a combinator is built and shares no subterm with an input. Copy-size tests check every public function of the package that returns a codec, and a completeness check fails when one has none. The #lnk("../../../test/codec_probe.gleam")[codec probe] pins results, errors, paths, schemas and the order and number of caller callbacks; its expected lines change only with a named design change.],
     )
     #subsection(title: "Constructor acceptance")[
@@ -189,13 +189,14 @@
         [list], [List(a) / array], [Decode and encode each item with its zero-based index],
         [nullable], [Option(a) / null or inner], [None is null; the inner codec's JSON cannot be null; a custom inner codec without a schema that encodes Some as null returns NullInsideNullable],
         [value], [Value / any], [Identity conversion with AnySchema; text admission still applies],
-        [success], [r / empty object], [Decode the retained r from a closed empty object; encoder ignores input],
+        [record], [Caller record / closed object], [Every declared field and no other; a record without fields is the empty object],
+        [recursive], [a / the inner codec's JSON], [Opens the inner codec when a value reaches it; has no schema],
       ))
       #points(
         [Generated codecs may register a specialized text encoder and native-tree decoder through the internal registration seam, which carries the generated-helper compatibility contract. Ordinary codec operations dispatch to those functions; composing a new ordinary container or mapping retains Value encoding semantics rather than propagating the text shortcut. The generation context owns emitted source. #adr(16)],
         [A codec's accepted native domain can be narrower than its schema. Native Int digit limits and Float overflow are projections, not mathematical schema constraints. try_map may impose application checks that its preserved schema cannot express.],
-        [For caller-authored mappings, a successful encode/decode roundtrip is a caller law. The type system proves neither inverse mappings nor equality to a schema language. A constant success codec has the retained constant as its valid native domain.],
-        [DefinitionError distinguishes duplicate names/tags, empty union/enum, duplicate enum native values, reversed bounds, unsafe JavaScript integer bounds, a nullable around a codec whose JSON can be null, an empty or overlapping format set, and a field continuation that does not finish a record. Diagnostics name definition data rather than untrusted input.],
+        [For caller-authored mappings, a successful encode/decode roundtrip is a caller law. The type system proves neither inverse mappings nor equality to a schema language.],
+        [DefinitionError distinguishes duplicate names/tags, empty union/enum, duplicate enum native values, reversed bounds, unsafe JavaScript integer bounds, a nullable around a codec whose JSON can be null, an empty or overlapping format set, and a check that reports at a name no field has. Diagnostics name definition data rather than untrusted input.],
       )
       #behavior(title: "Encoding fails with a typed error", level: "boundary", area: "Constructor acceptance")[
         #given[A codec without a definition mistake and a native value it cannot write.]
@@ -219,12 +220,14 @@
         [Sources: #lnk("../../../src/json/blueprint/codec.gleam")[constructors], #lnk("../../../test/codec_test.gleam")[codec cases], and #lnk("../../../test/api_control_test.gleam")[public failure handling].],
       )
     ]
-    #subsection(title: "Record construction and dependent fields")[
+    #subsection(title: "Record construction")[
       #points(
-        [The #term("term-record-builder") binds each required field's value or each optional field's Option. success ends the continuation with the caller's record value. Getters are passed last with get:, so the continuation fixes the native record type before record access is checked.],
-        [Encoding reads each getter in declaration order, encodes that field, then builds its continuation using the actual native field value. Decoding finds and decodes each named member, then builds the continuation using the decoded value. This permits a later field's application check to depend on earlier fields.],
-        [Schema discovery follows continuations using each codec's #term("term-placeholder") and None for optional fields. Names and schema constraints must be independent of those placeholder values; a dynamic application check may differ, but the declared JSON shape cannot.],
-        [The source computes continuation properties on demand. Neither schema discovery nor arbitrary-width record processing promises constant time or linear time for all public definitions. Caller callbacks must remain deterministic and cheap where they are used to describe a schema.],
+        [record opens the #term("term-record-builder") and build ends it. Each field hands over a #term("term-field-reader"), not a decoded value, and build uses the readers to make the caller's record. Getters are passed last with get:, so build fixes the native record type before record access is checked. #adr(28)],
+        [A record's fields, bounds and labels cannot depend on a document, because no decoded value reaches the code that declares them; the compiler refuses such a program. So the schema is the shape that is enforced, and a document gives a value or an error, never another codec.],
+        [Encoding runs the checks across fields, then reads each getter in declaration order and encodes that field. Decoding finds and decodes each named member in declaration order, refuses unused members, makes the record and runs the checks.],
+        [verify checks a whole record in both directions and reports Custom at the field it names. Checks run in the order written. The schema does not describe them.],
+        [A reader proves by the record's identity that the row it reads was decoded by its own record. The types refuse a reader of another record type; a reader of another record of the same type panics.],
+        [The record's block runs once for each use of the codec, so the block, the function given to build and the checks must be pure. A codec that is costly to build belongs before the block. Schema discovery runs no getter, build function or check. Neither it nor arbitrary-width record processing promises constant time or linear time for all public definitions.],
         [Optional fields omit None and decode absence as None. Required fields reject absence. Explicit null is rejected by a nonnullable inner codec; nesting optional_field with nullable yields None, Some(None), and Some(Some(x)) for absence, null, and a value.],
         [Record decoding visits declared fields before it checks unused members. A missing or invalid declared field can therefore precede an extra/repeated member failure. Runtime contract validation checks all member names before property values; the two first-error orders need not coincide.],
       )
@@ -235,9 +238,24 @@
         #then[Re-encoding includes the field with null.]
       ]
       #points(
-        [A field holds its child codec, continuation and getter once, so a value bound before the field chain is copied once, however late the field that uses it. The #lnk("../../CODEC-PRACTICE.md")[codec practice guide] states the consumer rules for sending codecs between processes. #adr(18)],
-        [A total mapped record has no record-builder continuation capability. A field continuation must remain a field/success record codec; terminating it in another shape is NotARecord.],
-        [An Order total that differs from earlier decoded item quantities can return Custom at Field("total") when the check belongs inside that field's codec. Mapping the whole record reports at the record root. #adr(4) records the builder and definition-error policy.],
+        [A record holds its block once, so a value bound before the block is copied once, whichever field uses it. The #lnk("../../CODEC-PRACTICE.md")[codec practice guide] states the consumer rules for sending codecs between processes. #adr(18)],
+        [Mapping a whole record with try_map reports at the record root; verify reports at a field.],
+        [#lnk("../../../test/refused")[The refused programs] are the ones that must not compile. The gate checks that they do not.],
+      )
+    ]
+    #subsection(title: "Types that contain themselves")[
+      #points(
+        [recursive takes the function that makes a codec and calls it only when a value reaches the codec, so a record or a union can hold itself. The profile has no references, so such a codec has no schema and cannot describe a tool's input. The parser's depth bound limits how deep a document nests. #adr(28)],
+        [Opening a record counts the records open around it, in the process on Erlang and in the module on JavaScript, and the count goes back when the record closes, also by a panic that a caller catches. It guards against a definition without an end, so it does not depend on the document.],
+      )
+      #behavior(title: "A record that contains itself stops", level: "boundary", area: "Types that contain themselves")[
+        #given[A record's field uses the record's own codec without recursive.]
+        #when[The application first encodes, decodes or describes through it.]
+        #then[The program panics with a message that names recursive, and memory does not grow without end.]
+        #then[A union outside any record that contains itself without recursive is not caught: its function calls itself before the library is reached.]
+      ]
+      #points(
+        [Sources: #lnk("../../../test/recursive_test.gleam")[types that contain themselves] and #lnk("../../../test/record_test.gleam")[record cases].],
       )
     ]
     #subsection(title: "Tagged union construction")[

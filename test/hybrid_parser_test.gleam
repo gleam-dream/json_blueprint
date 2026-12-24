@@ -43,8 +43,9 @@ pub fn native_names_have_per_object_scope_and_no_prototype_special_cases_test() 
     fn(source) { value.parse(source, value.default_limits()) |> should.be_ok },
   )
   let c = {
+    use <- codec.record
     use item <- codec.field("__proto__", codec.int(), get: fn(x) { x })
-    codec.success(item)
+    codec.build(fn(row) { item(row) })
   }
   codec.decode_json(c, "{\"__proto__\":7}") |> should.equal(Ok(7))
 }

@@ -62,6 +62,7 @@ fn decorative_codec() -> codec.Codec(DecorativeLabel) {
 }
 
 fn priority_request_codec() -> codec.Codec(PriorityRequest) {
+  use <- codec.record
   use priority <- codec.field("priority", priority_codec(), get: fn(r) {
     r.priority
   })
@@ -70,31 +71,36 @@ fn priority_request_codec() -> codec.Codec(PriorityRequest) {
     codec.nullable(codec.string()),
     get: fn(r) { r.note },
   )
-  codec.success(PriorityRequest(priority:, note:))
+  codec.build(fn(row) {
+    PriorityRequest(priority: priority(row), note: note(row))
+  })
 }
 
 fn update_record_codec() -> codec.Codec(UpdateRecord) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(r) { r.name })
   use note <- codec.optional_field(
     "note",
     codec.nullable(codec.string()),
     get: fn(r) { r.note },
   )
-  codec.success(UpdateRecord(name:, note:))
+  codec.build(fn(row) { UpdateRecord(name: name(row), note: note(row)) })
 }
 
 fn decision_codec() -> codec.Codec(Decision) {
   let approve = {
+    use <- codec.record
     use quantity <- codec.field(
       "quantity",
       codec.integer_between(1, 100),
       get: fn(q) { q },
     )
-    codec.success(quantity)
+    codec.build(fn(row) { quantity(row) })
   }
   let decline = {
+    use <- codec.record
     use reason <- codec.field("reason", codec.string(), get: fn(r) { r })
-    codec.success(reason)
+    codec.build(fn(row) { reason(row) })
   }
   codec.union({
     use approve <- codec.variant("approve", approve, Approve)
@@ -126,14 +132,15 @@ fn signal_codec() -> codec.Codec(Signal) {
 }
 
 fn empty_object_codec() -> codec.Codec(Nil) {
-  codec.success(Nil)
+  codec.record(fn() { codec.build(fn(_) { Nil }) })
 }
 
 /// A record with a pass-through field, whose schema is `{}`.
 fn any_field_codec() -> codec.Codec(#(String, value.Value)) {
+  use <- codec.record
   use kind <- codec.field("kind", codec.string(), get: fn(e) { e.0 })
   use payload <- codec.field("payload", codec.value(), get: fn(e) { e.1 })
-  codec.success(#(kind, payload))
+  codec.build(fn(row) { #(kind(row), payload(row)) })
 }
 
 // --- corpus ------------------------------------------------------------------

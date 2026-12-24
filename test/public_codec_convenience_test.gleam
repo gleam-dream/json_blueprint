@@ -13,6 +13,7 @@ type DescribedPerson =
   #(String, Int, Option(Option(String)))
 
 fn described_person_codec() -> codec.Codec(DescribedPerson) {
+  use <- codec.record
   use name <- codec.field(
     "name",
     codec.describe(codec.string(), "Full name"),
@@ -28,10 +29,11 @@ fn described_person_codec() -> codec.Codec(DescribedPerson) {
     codec.describe(codec.nullable(codec.string()), "Optional nickname"),
     get: fn(p) { p.2 },
   )
-  codec.success(#(name, age, nickname))
+  codec.build(fn(row) { #(name(row), age(row), nickname(row)) })
 }
 
 fn bare_person_codec() -> codec.Codec(DescribedPerson) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(p) { p.0 })
   use age <- codec.field("age", codec.int(), get: fn(p) { p.1 })
   use nickname <- codec.optional_field(
@@ -39,16 +41,19 @@ fn bare_person_codec() -> codec.Codec(DescribedPerson) {
     codec.nullable(codec.string()),
     get: fn(p) { p.2 },
   )
-  codec.success(#(name, age, nickname))
+  codec.build(fn(row) { #(name(row), age(row), nickname(row)) })
 }
 
 fn person_codec() -> codec.Codec(Person) {
+  use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(p) { p.name })
   use age <- codec.field("age", codec.int(), get: fn(p) { p.age })
   use nickname <- codec.optional_field("nickname", codec.string(), get: fn(p) {
     p.nickname
   })
-  codec.success(Person(name:, age:, nickname:))
+  codec.build(fn(row) {
+    Person(name: name(row), age: age(row), nickname: nickname(row))
+  })
 }
 
 fn bare_schema() -> codec.Schema {

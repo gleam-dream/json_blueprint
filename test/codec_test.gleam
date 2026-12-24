@@ -48,10 +48,13 @@ fn fail(
 }
 
 fn note_codec() -> Codec(Note) {
+  use <- codec.record
   use title <- codec.field("title", codec.string(), get: fn(n) { n.title })
   use count <- codec.field("count", codec.int(), get: fn(n) { n.count })
   use note <- codec.optional_field("note", codec.string(), get: fn(n) { n.note })
-  codec.success(Note(title:, count:, note:))
+  codec.build(fn(row) {
+    Note(title: title(row), count: count(row), note: note(row))
+  })
 }
 
 fn shape_codec() -> Codec(Shape) {
@@ -281,12 +284,13 @@ pub type Patch {
 
 pub fn optional_nullable_field_keeps_three_states_test() {
   let patch = {
+    use <- codec.record
     use name <- codec.optional_field(
       "name",
       codec.nullable(codec.string()),
       get: fn(p) { p.name },
     )
-    codec.success(Patch(name:))
+    codec.build(fn(row) { Patch(name: name(row)) })
   }
   codec.decode_json(patch, "{}") |> should.equal(Ok(Patch(None)))
   codec.decode_json(patch, "{\"name\":null}")
@@ -321,7 +325,7 @@ pub fn record_schema_lists_required_and_optional_fields_test() {
 }
 
 pub fn success_alone_is_the_empty_object_test() {
-  let empty = codec.success(Nil)
+  let empty = codec.record(fn() { codec.build(fn(_) { Nil }) })
   codec.encode_json(empty, Nil) |> should.equal(Ok("{}"))
   codec.decode_json(empty, "{}") |> should.equal(Ok(Nil))
   codec.decode_json(empty, "{\"a\":1}")
@@ -348,27 +352,34 @@ fn invoice_codec() -> Codec(Invoice) {
   let priority =
     codec.string_enum([#("low", Low), #("normal", Normal), #("urgent", Urgent)])
   let line = {
+    use <- codec.record
     use sku <- codec.field("sku", codec.string(), get: fn(l) { l.sku })
     use quantity <- codec.field("quantity", codec.int(), get: fn(l) {
       l.quantity
     })
-    codec.success(Line(sku:, quantity:))
+    codec.build(fn(row) { Line(sku: sku(row), quantity: quantity(row)) })
   }
+  use <- codec.record
   use vendor <- codec.field("vendor", codec.string(), get: fn(i) { i.vendor })
   use priority <- codec.field("priority", priority, get: fn(i) { i.priority })
   use lines <- codec.field("lines", codec.list(line), get: fn(i) { i.lines })
   use memo <- codec.optional_field("memo", codec.string(), get: fn(i) { i.memo })
-  let sum = list.fold(lines, 0, fn(acc, l) { acc + l.quantity })
-  let check = fn(total) {
-    case total == sum {
-      True -> Ok(total)
+  use total <- codec.field("total", codec.int(), get: fn(i) { i.total })
+  codec.build(fn(row) {
+    Invoice(
+      vendor: vendor(row),
+      priority: priority(row),
+      lines: lines(row),
+      memo: memo(row),
+      total: total(row),
+    )
+  })
+  |> codec.verify(at: "total", check: fn(i) {
+    case i.total == list.fold(i.lines, 0, fn(acc, l) { acc + l.quantity }) {
+      True -> Ok(Nil)
       False -> Error("total differs from the line sum")
     }
-  }
-  let total =
-    codec.try_map(codec.int(), decode: check, encode: check, placeholder: 0)
-  use total <- codec.field("total", total, get: fn(i) { i.total })
-  codec.success(Invoice(vendor:, priority:, lines:, memo:, total:))
+  })
 }
 
 pub fn record_getters_need_no_annotation_test() {
@@ -395,11 +406,12 @@ pub fn record_getters_need_no_annotation_test() {
 
 pub fn record_getter_may_still_be_annotated_test() {
   let annotated = {
+    use <- codec.record
     use sku <- codec.field("sku", codec.string(), get: fn(l: Line) { l.sku })
     use quantity <- codec.field("quantity", codec.int(), get: fn(l: Line) {
       l.quantity
     })
-    codec.success(Line(sku:, quantity:))
+    codec.build(fn(row) { Line(sku: sku(row), quantity: quantity(row)) })
   }
   codec.encode_json(annotated, Line("a", 1))
   |> should.equal(Ok("{\"sku\":\"a\",\"quantity\":1}"))
@@ -415,17 +427,19 @@ pub type Line {
 
 fn order_codec() -> Codec(Order) {
   let line = {
+    use <- codec.record
     use sku <- codec.field("sku", codec.string(), get: fn(l) { l.sku })
     use quantity <- codec.field(
       "quantity",
       codec.integer_between(1, 99),
       get: fn(l) { l.quantity },
     )
-    codec.success(Line(sku:, quantity:))
+    codec.build(fn(row) { Line(sku: sku(row), quantity: quantity(row)) })
   }
+  use <- codec.record
   use id <- codec.field("id", codec.int(), get: fn(o) { o.id })
   use lines <- codec.field("lines", codec.list(line), get: fn(o) { o.lines })
-  codec.success(Order(id:, lines:))
+  codec.build(fn(row) { Order(id: id(row), lines: lines(row)) })
 }
 
 pub fn nested_errors_carry_the_full_path_test() {
@@ -623,9 +637,10 @@ type Span {
 }
 
 fn span_fields() -> Codec(Span) {
+  use <- codec.record
   use start <- codec.field("start", codec.int(), get: fn(s) { s.start })
   use end <- codec.field("end", codec.int(), get: fn(s) { s.end })
-  codec.success(Span(start:, end:))
+  codec.build(fn(row) { Span(start: start(row), end: end(row)) })
 }
 
 fn ordered(span: Span) -> Result(Span, String) {
@@ -644,8 +659,9 @@ pub fn record_level_try_map_fails_at_the_record_path_test() {
       placeholder: Span(0, 0),
     )
   let nested = {
+    use <- codec.record
     use span <- codec.field("span", span, get: fn(s) { s })
-    codec.success(span)
+    codec.build(fn(row) { span(row) })
   }
   codec.decode_json(span, "{\"start\":2,\"end\":1}")
   |> should.equal(fail([], codec.Custom("end is before start")))
@@ -659,16 +675,13 @@ pub fn record_level_try_map_fails_at_the_record_path_test() {
 
 pub fn cross_field_check_fails_at_the_dependent_field_test() {
   let span = {
+    use <- codec.record
     use start <- codec.field("start", codec.int(), get: fn(s) { s.start })
-    let end =
-      codec.try_map(
-        codec.int(),
-        decode: fn(end) { ordered(Span(start, end)) |> result.replace(end) },
-        encode: fn(end) { ordered(Span(start, end)) |> result.replace(end) },
-        placeholder: start,
-      )
-    use end <- codec.field("end", end, get: fn(s) { s.end })
-    codec.success(Span(start:, end:))
+    use end <- codec.field("end", codec.int(), get: fn(s) { s.end })
+    codec.build(fn(row) { Span(start: start(row), end: end(row)) })
+    |> codec.verify(at: "end", check: fn(span) {
+      ordered(span) |> result.replace(Nil)
+    })
   }
   codec.decode_json(span, "{\"start\":1,\"end\":2}")
   |> should.equal(Ok(Span(1, 2)))
@@ -734,30 +747,28 @@ pub fn check_reports_definition_mistakes_test() {
   codec.check(codec.number_between(int_num(1), int_num(0)))
   |> should.equal(Error(codec.ReversedNumberBounds(int_num(1), int_num(0))))
   let repeated = {
+    use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(p) { p.0 })
     use b <- codec.field("a", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   codec.check(repeated) |> should.equal(Error(codec.DuplicateFieldName("a")))
   let both_optional = {
+    use <- codec.record
     use a <- codec.optional_field("a", codec.int(), get: fn(p) { p.0 })
     use b <- codec.optional_field("a", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   codec.check(both_optional)
   |> should.equal(Error(codec.DuplicateFieldName("a")))
   let one_optional = {
+    use <- codec.record
     use a <- codec.optional_field("a", codec.int(), get: fn(p) { p.0 })
     use b <- codec.field("a", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   codec.check(one_optional)
   |> should.equal(Error(codec.DuplicateFieldName("a")))
-  let not_record = {
-    use a <- codec.field("a", codec.string(), get: fn(s) { s })
-    codec.string() |> codec.map(fn(_) { a }, fn(s) { s })
-  }
-  codec.check(not_record) |> should.equal(Error(codec.NotARecord("a")))
   let repeated_tag =
     codec.union({
       use a <- codec.variant("x", codec.int(), Circle)
@@ -797,8 +808,9 @@ pub fn check_finds_mistakes_inside_composites_test() {
   codec.check(codec.pair(codec.string(), codec.nullable(bad)))
   |> should.equal(Error(codec.DuplicateEnumLabel("a")))
   let record = {
+    use <- codec.record
     use x <- codec.field("x", bad, get: fn(r) { r })
-    codec.success(x)
+    codec.build(fn(row) { x(row) })
   }
   codec.check(record) |> should.equal(Error(codec.DuplicateEnumLabel("a")))
   // An unknown schema elsewhere does not hide a mistake.
@@ -816,9 +828,10 @@ pub fn a_mistaken_definition_panics_with_the_key_at_first_use_test() {
     "json_blueprint: invalid codec definition: enum label \"draft\" appears twice",
   ))
   let repeated = {
+    use <- codec.record
     use a <- codec.field("id", codec.int(), get: fn(p) { p.0 })
     use b <- codec.field("id", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   panic_message(fn() { codec.encode(repeated, #(1, 2)) })
   |> should.equal(Ok(
@@ -834,9 +847,10 @@ pub fn a_mistaken_definition_panics_with_the_key_at_first_use_test() {
 
 pub fn duplicate_record_fields_panic_on_both_decode_paths_test() {
   let repeated = {
+    use <- codec.record
     use a <- codec.field("id", codec.int(), get: fn(p) { p.0 })
     use b <- codec.field("id", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   // The extra member used to make the member count equal the declaration count.
   list.each(["{\"id\":1}", "{\"id\":1,\"extra\":2}"], fn(text) {
@@ -852,9 +866,10 @@ pub fn duplicate_record_fields_panic_on_both_decode_paths_test() {
 
 pub fn duplicate_optional_fields_panic_even_when_absent_test() {
   let repeated = {
+    use <- codec.record
     use a <- codec.optional_field("id", codec.int(), get: fn(p) { p.0 })
     use b <- codec.optional_field("id", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   list.each(["{}", "{\"id\":1}", "{\"id\":1,\"extra\":2}"], fn(text) {
     let assert Ok(raw) = value.parse(text, value.default_limits())
@@ -869,9 +884,10 @@ pub fn duplicate_optional_fields_panic_even_when_absent_test() {
 
 pub fn duplicate_optional_fields_panic_on_encoding_test() {
   let repeated = {
+    use <- codec.record
     use a <- codec.optional_field("id", codec.int(), get: fn(p) { p.0 })
     use b <- codec.optional_field("id", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   let expected =
     Ok("json_blueprint: invalid codec definition: field \"id\" appears twice")
@@ -885,16 +901,18 @@ pub fn duplicate_optional_fields_panic_on_encoding_test() {
     },
   )
   let required_then_optional = {
+    use <- codec.record
     use a <- codec.field("id", codec.int(), get: fn(p) { p.0 })
     use b <- codec.optional_field("id", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   panic_message(fn() { codec.encode(required_then_optional, #(1, None)) })
   |> should.equal(expected)
   let optional_then_required = {
+    use <- codec.record
     use a <- codec.optional_field("id", codec.int(), get: fn(p) { p.0 })
     use b <- codec.field("id", codec.int(), get: fn(p) { p.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   panic_message(fn() { codec.encode(optional_then_required, #(None, 1)) })
   |> should.equal(expected)
@@ -902,8 +920,9 @@ pub fn duplicate_optional_fields_panic_on_encoding_test() {
 
 pub fn record_decode_keeps_declared_field_error_precedence_test() {
   let record = {
+    use <- codec.record
     use id <- codec.field("id", codec.int(), get: fn(p) { p })
-    codec.success(id)
+    codec.build(fn(row) { id(row) })
   }
   list.each(["{\"extra\":2}", "{\"id\":\"bad\",\"extra\":2}"], fn(text) {
     let assert Ok(raw) = value.parse(text, value.default_limits())
@@ -1022,9 +1041,10 @@ pub type Envelope {
 }
 
 fn envelope_codec() -> Codec(Envelope) {
+  use <- codec.record
   use kind <- codec.field("kind", codec.string(), get: fn(e) { e.kind })
   use payload <- codec.field("payload", codec.value(), get: fn(e) { e.payload })
-  codec.success(Envelope(kind:, payload:))
+  codec.build(fn(row) { Envelope(kind: kind(row), payload: payload(row)) })
 }
 
 pub fn value_passes_any_json_through_unchanged_test() {
@@ -1199,6 +1219,7 @@ pub fn view_classifies_every_kind_test() {
 
 pub fn view_exposes_children_with_their_descriptions_test() {
   let point = {
+    use <- codec.record
     use x <- codec.field(
       "x",
       codec.int() |> codec.describe("Across"),
@@ -1209,7 +1230,7 @@ pub fn view_exposes_children_with_their_descriptions_test() {
       codec.list(codec.string()),
       get: fn(p) { p.1 },
     )
-    codec.success(#(x, label))
+    codec.build(fn(row) { #(x(row), label(row)) })
   }
   let schema = schema_of(codec.describe(point, "A point"))
   codec.description(schema) |> should.equal(Some("A point"))

@@ -131,6 +131,7 @@ pub fn run_all_benchmarks() -> List(BenchResult) {
 
   // 3. Runtime contract validation benchmark
   let user_codec = {
+    use <- codec.record
     use name <- codec.field("name", codec.string(), get: fn(u) { u.0 })
     use age <- codec.field("age", codec.integer_between(0, 120), get: fn(u) {
       u.1
@@ -138,7 +139,7 @@ pub fn run_all_benchmarks() -> List(BenchResult) {
     use tags <- codec.field("tags", codec.list(codec.string()), get: fn(u) {
       u.2
     })
-    codec.success(#(name, age, tags))
+    codec.build(fn(row) { #(name(row), age(row), tags(row)) })
   }
   let assert Ok(user_contract) = contract.from_codec(user_codec)
   let assert Ok(num36) = number.from_int(36)
@@ -163,12 +164,15 @@ pub fn run_all_benchmarks() -> List(BenchResult) {
 
   // 4. Codec roundtrip benchmark
   let user_codec = {
+    use <- codec.record
     use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
     use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
     use tags <- codec.field("tags", codec.list(codec.string()), get: fn(u) {
       u.tags
     })
-    codec.success(BenchUser(name:, age:, tags:))
+    codec.build(fn(row) {
+      BenchUser(name: name(row), age: age(row), tags: tags(row))
+    })
   }
   let user_instance = BenchUser("Ada Lovelace", 36, ["computing", "math"])
   let bench_codec =

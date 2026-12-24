@@ -59,7 +59,8 @@ pub fn colliding_fields_report_both_wire_locations_test() {
 }
 
 pub fn invalid_module_root_and_field_names_are_typed_test() {
-  let assert Ok(empty) = codec.schema(codec.success(Nil))
+  let assert Ok(empty) =
+    codec.schema(codec.record(fn() { codec.build(fn(_) { Nil }) }))
   schema.compile("../escape", "order", empty)
   |> should.equal(
     Error(schema.InvalidModuleName(
@@ -110,7 +111,8 @@ pub fn colliding_nested_types_report_both_locations_test() {
 }
 
 pub fn builtin_and_imported_type_names_cannot_be_shadowed_test() {
-  let assert Ok(empty) = codec.schema(codec.success(Nil))
+  let assert Ok(empty) =
+    codec.schema(codec.record(fn() { codec.build(fn(_) { Nil }) }))
   schema.compile("generated/int", "int", empty)
   |> should.equal(
     Error(schema.NameCollision(

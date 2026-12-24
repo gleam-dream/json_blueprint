@@ -82,26 +82,12 @@ fn traced_int(label: String) -> Codec(Int) {
   )
 }
 
-fn total_of(items: List(Int)) -> Codec(Int) {
-  log("total_of " <> ints(items))
-  let check = fn(total) {
-    case total == int.sum(items) {
-      True -> Ok(total)
-      False -> Error("total differs")
-    }
+fn total_matches(order: Order) -> Result(Nil, String) {
+  log("check total")
+  case order.total == int.sum(order.items) {
+    True -> Ok(Nil)
+    False -> Error("total differs")
   }
-  codec.try_map(
-    codec.int(),
-    decode: fn(total) {
-      log("total.decode")
-      check(total)
-    },
-    encode: fn(total) {
-      log("total.encode")
-      check(total)
-    },
-    placeholder: -1,
-  )
 }
 
 fn shape_codec() -> Codec(Shape) {
@@ -135,16 +121,17 @@ fn exact(text: String) -> number.Number {
 
 fn order_codec() -> Codec(Order) {
   log("order_codec")
+  use <- codec.record
+  log("order block")
   use id <- codec.field("id", traced_int("id"), get: fn(o) {
     log("get id")
     o.id
   })
-  log("after id " <> int.to_string(id))
   use items <- codec.field("items", codec.list(traced_int("item")), get: fn(o) {
     log("get items")
     o.items
   })
-  use total <- codec.field("total", total_of(items), get: fn(o) {
+  use total <- codec.field("total", codec.int(), get: fn(o) {
     log("get total")
     o.total
   })
@@ -182,8 +169,19 @@ fn order_codec() -> Codec(Order) {
       o.at
     },
   )
-  log("success")
-  codec.success(Order(id:, items:, total:, note:, shape:, kind:, at:))
+  codec.build(fn(row) {
+    log("build")
+    Order(
+      id: id(row),
+      items: items(row),
+      total: total(row),
+      note: note(row),
+      shape: shape(row),
+      kind: kind(row),
+      at: at(row),
+    )
+  })
+  |> codec.verify(at: "total", check: total_matches)
 }
 
 // --- rendering ---------------------------------------------------------------
@@ -397,17 +395,20 @@ pub fn lines() -> List(String) {
 
 fn definition_cases() -> List(String) {
   let repeated_field = {
+    use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(x: #(Int, Int)) { x.0 })
     use b <- codec.field("a", codec.int(), get: fn(x: #(Int, Int)) { x.1 })
-    codec.success(#(a, b))
+    codec.build(fn(row) { #(a(row), b(row)) })
   }
   let repeated_label = codec.string_enum([#("x", 1), #("y", 2), #("x", 3)])
   let repeated_value = codec.string_enum([#("x", 1), #("y", 1)])
-  let not_record = {
+  let misplaced_check = {
+    use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(x: Int) { x })
-    codec.int() |> codec.map(decode: fn(b) { a + b }, encode: fn(x) { x })
+    codec.build(a) |> codec.verify(at: "b", check: fn(_) { Ok(Nil) })
   }
   let later_mistakes = {
+    use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(x: #(Int, Int, Int)) { x.0 })
     use b <- codec.field(
       "b",
@@ -419,7 +420,7 @@ fn definition_cases() -> List(String) {
       codec.integer_between(5, 1),
       get: fn(x: #(Int, Int, Int)) { x.2 },
     )
-    codec.success(#(a, b, c))
+    codec.build(fn(row) { #(a(row), b(row), c(row)) })
   }
   let repeated_tag =
     codec.union({
@@ -453,9 +454,11 @@ fn definition_cases() -> List(String) {
     case_line("check repeated value", fn() {
       defined(codec.check(repeated_value))
     }),
-    case_line("check not a record", fn() { defined(codec.check(not_record)) }),
-    case_line("encode not a record", fn() {
-      encoded(codec.encode_json(not_record, 1))
+    case_line("check misplaced check", fn() {
+      defined(codec.check(misplaced_check))
+    }),
+    case_line("encode misplaced check", fn() {
+      encoded(codec.encode_json(misplaced_check, 1))
     }),
     case_line("check later mistakes", fn() {
       defined(codec.check(later_mistakes))
@@ -501,6 +504,7 @@ fn mapping_cases(c: Codec(Order), good: Order) -> List(String) {
       placeholder: 0,
     )
   let wrapper = {
+    use <- codec.record
     use x <- codec.field(
       "x",
       custom,
@@ -516,7 +520,7 @@ fn mapping_cases(c: Codec(Order), good: Order) -> List(String) {
       codec.nullable(codec.int()),
       get: fn(w: #(Int, value.Value, Option(Option(Int)))) { w.2 },
     )
-    codec.success(#(x, v, n))
+    codec.build(fn(row) { #(x(row), v(row), n(row)) })
   }
   let show_wrapper = fn(w: #(Int, value.Value, Option(Option(Int)))) {
     int.to_string(w.0)
@@ -722,6 +726,7 @@ fn composite_cases() -> List(String) {
       })
     })
   let nested = {
+    use <- codec.record
     use o <- codec.field("o", order_codec(), get: fn(b: Box) {
       log("get o")
       b.order
@@ -730,8 +735,10 @@ fn composite_cases() -> List(String) {
       log("get n")
       Some(b.n)
     })
-    log("nested success")
-    codec.success(Box(o, option.unwrap(n, 0)))
+    codec.build(fn(row) {
+      log("nested build")
+      Box(o(row), option.unwrap(n(row), 0))
+    })
   }
   [
     case_line("composite list encode", fn() {

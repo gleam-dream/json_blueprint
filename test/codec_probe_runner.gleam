@@ -20,7 +20,9 @@ pub fn main() -> Nil {
     <> "//// the same on both targets, except the `adr-0018` cases: they follow\n"
     <> "//// ADR 0018 (2.2.0), which changed them from 2.1.1. `nullable null\n"
     <> "//// inside` follows ADR 0024, which refuses a nullable around a codec that\n"
-    <> "//// can write null where it is defined. A line changes only in a commit\n"
+    <> "//// can write null where it is defined. The record cases follow ADR 0028:\n"
+    <> "//// a record block runs once for each use and gets no value, and a check\n"
+    <> "//// across fields runs over the whole record. A line changes only in a commit\n"
     <> "//// that names the design or ADR change it follows; new cases are appended.\n\n"
     <> "pub const lines = [\n"
     <> string.join(

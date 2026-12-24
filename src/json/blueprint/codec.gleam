@@ -1,8 +1,8 @@
 //// Bidirectional JSON codecs: one `Codec(a)` encodes a Gleam value, decodes
 //// JSON text, and describes the JSON as a Draft 2020-12 schema.
 ////
-//// Describe a record once with `field`, `optional_field` and `success`, then
-//// use it in both directions:
+//// Describe a record once with `record`, `field`, `optional_field` and
+//// `build`, then use it in both directions:
 ////
 //// ```gleam
 //// import gleam/option.{type Option}
@@ -18,6 +18,7 @@
 //// }
 ////
 //// pub fn user_codec() -> Codec(User) {
+////   use <- codec.record
 ////   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
 ////   use age <- codec.field("age", codec.integer_between(0, 150), get: fn(u) {
 ////     u.age
@@ -30,7 +31,9 @@
 ////     codec.string_enum([#("admin", Admin), #("member", Member)]),
 ////     get: fn(u) { u.role },
 ////   )
-////   codec.success(User(name:, age:, email:, role:))
+////   codec.build(fn(row) {
+////     User(name: name(row), age: age(row), email: email(row), role: role(row))
+////   })
 //// }
 ////
 //// pub fn example() -> Result(String, String) {
@@ -45,11 +48,13 @@
 //// }
 //// ```
 ////
-//// Each getter is passed with its `get:` label and needs no type
-//// annotation: the rest of the `use` block, which ends in `success`, is
-//// checked first and fixes the record type. The body after each `use` runs
-//// with placeholder values when the codec describes itself, so keep it a
-//// plain constructor call.
+//// Each field hands over a reader, and `build` makes the value: `name(row)`
+//// is the decoded name. A field never sees another field's value, so the
+//// schema is the shape that is enforced, whatever the document holds. Check
+//// one field against another with `verify`. Each getter is passed with its
+//// `get:` label and needs no type annotation: the rest of the `use` block,
+//// which ends in `build`, is checked first and fixes the record type. The
+//// block runs again on each use, so keep it pure.
 ////
 //// Sending a codec, or a value that holds one, to another BEAM process
 //// copies it without sharing. Each combinator holds each of its inputs once,
@@ -68,9 +73,8 @@
 //// format can change readers first while records stay closed. `map` and `try_map` convert to your
 //// own types, `custom` builds a codec from functions, and `value` passes any
 //// JSON through as a `Value`. `placeholder` gives a generic wrapper the
-//// value a codec describes itself with. A check across
-//// fields reports its path when the dependent field's codec is built from
-//// the fields before it; see `try_map`.
+//// value a codec describes itself with. `recursive` is for a type that
+//// contains itself, such as a tree.
 ////
 //// `decode_json` applies `value.default_limits()`, a 1 MiB byte bound and a
 //// nesting-depth bound of 128, and rejects duplicate keys.
@@ -136,7 +140,6 @@
 //// codec as it is.
 
 import gleam/bit_array
-import gleam/dict.{type Dict}
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode
 import gleam/int
@@ -395,9 +398,8 @@ pub type SchemaError {
 /// tag or label from the definition, never input data.
 pub type DefinitionError {
   DuplicateFieldName(name: String)
-  /// The codec after a `field` or `optional_field` is not another field or
-  /// `success`.
-  NotARecord(after_field: String)
+  /// `verify` reports at a name that no field of the record has.
+  CheckAtNoField(name: String)
   DuplicateTag(tag: String)
   EmptyUnion
   EmptyEnum
@@ -503,42 +505,12 @@ pub opaque type Codec(a) {
   // One thunk per combinator: it captures the combinator's arguments once and
   // builds the operations when the codec is used, so no captured value is
   // held by several stored closures.
-  Codec(build: fn() -> Built(a))
+  Codec(build: fn() -> Ops(a))
 }
 
-/// What a codec's closure builds on use: its operations, or, for a record
-/// step, only the fields that the rest of the record needs, so a record does
-/// not build its whole operations at every field.
-type Built(a) {
-  Operations(Ops(a))
-  RecordStep(fields: Fields(a), placeholder: fn() -> a)
-}
-
-/// A codec whose closure builds `make`'s operations on use.
-fn operations(make: fn() -> Ops(a)) -> Codec(a) {
-  Codec(fn() { Operations(make()) })
-}
-
+/// The operations of a codec, built for one use.
 fn ops(codec: Codec(a)) -> Ops(a) {
-  case codec.build() {
-    Operations(found) -> found
-    RecordStep(fields, placeholder) -> record(fields, placeholder)
-  }
-}
-
-/// The fields of a record codec, without building its other operations.
-fn fields_of(codec: Codec(a)) -> Option(Fields(a)) {
-  case codec.build() {
-    RecordStep(fields, _) -> Some(fields)
-    Operations(_) -> None
-  }
-}
-
-fn placeholder_of(codec: Codec(a)) -> a {
-  case codec.build() {
-    RecordStep(_, placeholder) -> placeholder()
-    Operations(found) -> found.placeholder()
-  }
+  codec.build()
 }
 
 /// The operations of a codec, built on demand and never stored in a codec.
@@ -556,24 +528,6 @@ type Ops(a) {
     // Whether this codec's JSON can be `null`, so `nullable` can refuse it.
     accepts_null: Bool,
   )
-}
-
-/// The fields of a record codec built by `field`, `optional_field` and
-/// `success`.
-type Fields(a) {
-  Fields(
-    // Thread visited declarations through conversion, without running
-    // placeholder continuations again. Decode results count present members.
-    encode: fn(a, Seen) -> Result(List(#(String, Value)), EncodeError),
-    decode: fn(List(#(String, Value)), Seen) -> Result(#(a, Int), DecodeError),
-    native_decode: fn(native.Raw, Seen) -> Result(#(a, Int), DecodeError),
-    names: fn() -> List(String),
-    properties: fn() -> Result(List(Property), DefinitionError),
-  )
-}
-
-type Property {
-  Property(name: String, required: Bool, schema: Option(Tree))
 }
 
 /// The schema, after panicking on a definition mistake.
@@ -734,7 +688,7 @@ pub fn decoder(codec: Codec(a)) -> decode.Decoder(a) {
 /// }
 /// ```
 pub fn placeholder(codec: Codec(a)) -> a {
-  placeholder_of(codec)
+  ops(codec).placeholder()
 }
 
 /// The codec's schema.
@@ -756,8 +710,8 @@ pub fn schema_json(codec: Codec(a)) -> Result(String, SchemaError) {
 /// A codec with no inputs: its operations are a module constant of named
 /// functions, so using it allocates nothing, and the codec is a few words
 /// that refer to a module literal, which a process copy does not copy.
-fn leaf(built: fn() -> Built(a)) -> Codec(a) {
-  Codec(built)
+fn leaf(operations: fn() -> Ops(a)) -> Codec(a) {
+  Codec(operations)
 }
 
 fn fail(reason: Reason) -> Result(a, DecodeError) {
@@ -773,11 +727,9 @@ pub fn string() -> Codec(String) {
   leaf(string_ops)
 }
 
-fn string_ops() -> Built(String) {
-  string_built
+fn string_ops() -> Ops(String) {
+  string_operations
 }
-
-const string_built = Operations(string_operations)
 
 const string_operations =
   Ops(
@@ -830,11 +782,9 @@ pub fn int() -> Codec(Int) {
   leaf(int_ops)
 }
 
-fn int_ops() -> Built(Int) {
-  int_built
+fn int_ops() -> Ops(Int) {
+  int_operations
 }
-
-const int_built = Operations(int_operations)
 
 const int_operations =
   Ops(
@@ -900,11 +850,9 @@ pub fn float() -> Codec(Float) {
   leaf(float_ops)
 }
 
-fn float_ops() -> Built(Float) {
-  float_built
+fn float_ops() -> Ops(Float) {
+  float_operations
 }
-
-const float_built = Operations(float_operations)
 
 const float_operations =
   Ops(
@@ -958,11 +906,9 @@ pub fn number() -> Codec(Number) {
   leaf(number_ops)
 }
 
-fn number_ops() -> Built(Number) {
-  number_built
+fn number_ops() -> Ops(Number) {
+  number_operations
 }
-
-const number_built = Operations(number_operations)
 
 const number_operations =
   Ops(
@@ -1030,11 +976,9 @@ pub fn bool() -> Codec(Bool) {
   leaf(bool_ops)
 }
 
-fn bool_ops() -> Built(Bool) {
-  bool_built
+fn bool_ops() -> Ops(Bool) {
+  bool_operations
 }
-
-const bool_built = Operations(bool_operations)
 
 const bool_operations =
   Ops(
@@ -1084,11 +1028,9 @@ pub fn value() -> Codec(Value) {
   leaf(value_ops)
 }
 
-fn value_ops() -> Built(Value) {
-  value_built
+fn value_ops() -> Ops(Value) {
+  value_operations
 }
-
-const value_built = Operations(value_operations)
 
 const value_operations =
   Ops(
@@ -1130,7 +1072,7 @@ pub fn integer_between(minimum: Int, maximum: Int) -> Codec(Int) {
   let lower = number.from_int(minimum) |> result.unwrap(zero())
   let upper = number.from_int(maximum) |> result.unwrap(zero())
   let digits = int.max(digit_count(minimum), digit_count(maximum))
-  operations(fn() {
+  Codec(fn() {
     Ops(
       text_encode: None,
       encode: fn(item) {
@@ -1207,7 +1149,7 @@ pub fn number_between(minimum: Number, maximum: Number) -> Codec(Number) {
     order.Gt -> Some(ReversedNumberBounds(minimum, maximum))
     _ -> None
   }
-  operations(fn() {
+  Codec(fn() {
     Ops(
       text_encode: None,
       encode: fn(item) {
@@ -1261,7 +1203,7 @@ pub fn string_enum(variants: List(#(String, a))) -> Codec(a) {
         False -> enum_defect(variants, set.new(), set.new())
       }
   }
-  operations(fn() {
+  Codec(fn() {
     Ops(
       text_encode: None,
       encode: fn(item) {
@@ -1359,7 +1301,7 @@ fn enum_defect(
 /// Add a JSON Schema description without changing encoding or decoding. A
 /// later description at the same node replaces an earlier one.
 pub fn describe(codec: Codec(a), description: String) -> Codec(a) {
-  operations(fn() {
+  Codec(fn() {
     let inner = ops(codec)
     let definition = inner.definition
     Ops(..inner, definition: fn() {
@@ -1379,7 +1321,7 @@ pub fn describe(codec: Codec(a), description: String) -> Codec(a) {
 
 /// A JSON array of items.
 pub fn list(of item: Codec(a)) -> Codec(List(a)) {
-  operations(fn() {
+  Codec(fn() {
     let item_ops = ops(item)
     let encode_item = item_ops.encode
     let decode_item = item_ops.decode
@@ -1433,7 +1375,7 @@ fn decode_items(
 
 /// A two-item JSON array.
 pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
-  operations(fn() {
+  Codec(fn() {
     let left_ops = ops(left)
     let right_ops = ops(right)
     let encode_left = left_ops.encode
@@ -1504,7 +1446,7 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
 /// A `custom` codec without a schema cannot be checked where it is defined;
 /// `Some(x)` whose inner encoding is `null` fails with `NullInsideNullable`.
 pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
-  operations(fn() {
+  Codec(fn() {
     let inner_ops = ops(inner)
     let encode_inner = inner_ops.encode
     let decode_inner = inner_ops.decode
@@ -1580,89 +1522,147 @@ fn at_decode(
 
 // --- records -----------------------------------------------------------------
 
+/// The decoded fields of one record of type `r`. Only the readers that
+/// `field` and `optional_field` hand over look into it.
+pub opaque type Row(r) {
+  Row(record: Identity, values: Cells)
+}
+
+/// The values of a row, in the order of the fields.
+type Cells
+
+@external(erlang, "erlang", "list_to_tuple")
+@external(javascript, "../../json_blueprint_ffi.mjs", "cells")
+fn cells(values: List(Dynamic)) -> Cells
+
+/// The value at `position`, counted from 1.
+@external(erlang, "erlang", "element")
+@external(javascript, "../../json_blueprint_ffi.mjs", "cell")
+fn cell(position: Int, values: Cells) -> a
+
+/// Fields that no `record` has closed into an object yet: what `field` and
+/// `build` return. It is not a codec.
+///
+/// When the compiler expects a `Codec` and finds a `Record`, the block lacks
+/// its first line, `use <- codec.record`. A function that adds fields to
+/// somebody else's record returns a `Record` on purpose.
+pub opaque type Record(r) {
+  // The record's identity and the position of the next field come from the
+  // front, so a field can make its reader before the rest of the block runs.
+  // No document is involved.
+  Record(parts: fn(Identity, Int) -> Parts(r))
+}
+
+type Parts(r) {
+  Parts(
+    fields: List(Member(r)),
+    construct: fn(Row(r)) -> r,
+    checks: List(Check(r)),
+  )
+}
+
+type Check(r) {
+  Check(at: String, run: fn(r) -> Result(Nil, String))
+}
+
+type Member(r) {
+  Member(name: String, required: Bool, ops: fn() -> MemberOps(r))
+}
+
+/// The operations of one field, whose type is erased: only the field's own
+/// reader, made with it, takes the value out of a row again.
+type MemberOps(r) {
+  MemberOps(
+    name: String,
+    // `None` leaves the member out.
+    encode: fn(r) -> Result(Option(Value), EncodeError),
+    decode: fn(Value) -> Result(Dynamic, DecodeError),
+    native_decode: fn(native.Raw) -> Result(Dynamic, DecodeError),
+    // The value of an absent member, or `None` when it is required.
+    missing: Option(Dynamic),
+    definition: fn() -> Result(Option(Tree), DefinitionError),
+    placeholder: fn() -> Dynamic,
+  )
+}
+
+/// The codec of one JSON object with a fixed set of fields. An object with
+/// any other field is refused.
+///
+/// ```gleam
+/// pub fn user_codec() -> Codec(User) {
+///   use <- codec.record
+///   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
+///   use age <- codec.field("age", codec.int(), get: fn(u) { u.age })
+///   codec.build(fn(row) { User(name: name(row), age: age(row)) })
+/// }
+/// ```
+///
+/// Write `use <- codec.record` once for each object, as the first line of its
+/// block, and end the block with `build`. An object inside another has a block
+/// and a first line of its own. A function that only adds fields to somebody
+/// else's record does not write it, and returns a `Record`.
+///
+/// Without the line the block is a `Record` and not a `Codec`, and the program
+/// does not compile: "Expected type: Codec(User). Found type:
+/// codec.Record(User)". The compiler points at the first field when the
+/// function has a return type, and otherwise at the place that needs the
+/// codec.
+///
+/// Each field hands over a reader, not a value, so a document can never
+/// change the record's fields, bounds or labels: the schema is the shape
+/// that is enforced. When a field such as `kind` decides the shape, write one
+/// record for each kind and join them with `formats`; `union` writes a tagged
+/// envelope of its own.
+///
+/// The block runs again each time the codec is used, so it must be pure.
+/// Make a codec that is costly to build, such as a run-time enum, before
+/// `use <- codec.record`.
+///
+/// A mistake in the record, such as a field named twice, is found when the
+/// record is first used, and at the latest when `schema` is asked for.
+pub fn record(body: fn() -> Record(r)) -> Codec(r) {
+  use <- Codec
+  use <- inside_a_record
+  record_ops(body())
+}
+
 /// A required field of a record, followed by the rest of the record:
 ///
 /// ```gleam
 /// use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
 /// ```
 ///
-/// `get` reads the field when encoding. The rest of the record is the codec
-/// that `next` returns: another `field` or `optional_field`, or `success`.
+/// `get` reads the field when encoding. `name` is a reader: in `build`,
+/// `name(row)` is the decoded value.
 ///
 /// Pass the getter with its `get:` label. Gleam checks arguments in
 /// parameter order, and `next` (the rest of the `use` block) comes before
-/// `get`, so the record type is known from `success` by the time the getter
+/// `get`, so the record type is known from `build` by the time the getter
 /// is checked and the getter needs no annotation. Without the label the
 /// getter fills the `then` slot and the call fails to type-check.
 pub fn field(
   named name: String,
   of codec: Codec(a),
-  then next: fn(a) -> Codec(r),
+  then next: fn(fn(Row(r)) -> a) -> Record(r),
   get get: fn(r) -> a,
-) -> Codec(r) {
-  Codec(fn() {
-    let codec_ops = ops(codec)
-    let encode_item = codec_ops.encode
-    let decode_item = codec_ops.decode
-    let decode_native_item = codec_ops.native_decode
-    let item_definition = codec_ops.definition
-    let item_placeholder = codec_ops.placeholder
-    let fields =
-      Fields(
-        encode: fn(record, seen) {
-          let seen = visit_name(name, seen)
-          let item = get(record)
-          use encoded <- result.try(encode_item(item) |> at_encode(Field(name)))
-          use others <- result.map(record_fields(name, next(item)).encode(
-            record,
-            seen,
-          ))
-          [#(name, encoded), ..others]
-        },
-        decode: fn(members, seen) {
-          let seen = visit_name(name, seen)
-          case list.key_find(members, name) {
-            Error(Nil) -> Error(DecodeError([Field(name)], MissingField))
-            Ok(raw) -> {
-              use item <- result.try(decode_item(raw) |> at_decode(Field(name)))
-              use #(record, used) <- result.map(record_fields(name, next(item)).decode(
-                members,
-                seen,
-              ))
-              #(record, used + 1)
-            }
-          }
-        },
-        native_decode: fn(members, seen) {
-          let seen = visit_name(name, seen)
-          case native.field(members, name) {
-            Error(Nil) -> Error(DecodeError([Field(name)], MissingField))
-            Ok(raw) -> {
-              use item <- result.try(
-                decode_native_item(raw) |> at_decode(Field(name)),
-              )
-              use #(record, used) <- result.map(record_fields(name, next(item)).native_decode(
-                members,
-                seen,
-              ))
-              #(record, used + 1)
-            }
-          }
-        },
-        names: fn() {
-          prepend_name(
-            name,
-            record_fields(name, next(item_placeholder())).names(),
-          )
-        },
-        properties: fn() {
-          use found <- result.try(item_definition())
-          let next_codec = next(item_placeholder())
-          property(name, True, found, next_codec)
-        },
-      )
-    RecordStep(fields, fn() { placeholder_of(next(item_placeholder())) })
+) -> Record(r) {
+  Member(name, True, fn() {
+    let found = ops(codec)
+    let encode_item = found.encode
+    let decode_item = found.decode
+    let decode_native_item = found.native_decode
+    let item_placeholder = found.placeholder
+    MemberOps(
+      name:,
+      encode: fn(item) { encode_item(get(item)) |> result.map(Some) },
+      decode: fn(raw) { decode_item(raw) |> result.map(coerce) },
+      native_decode: fn(raw) { decode_native_item(raw) |> result.map(coerce) },
+      missing: None,
+      definition: found.definition,
+      placeholder: fn() { coerce(item_placeholder()) },
+    )
   })
+  |> member(next)
 }
 
 /// An optional field of a record: absent decodes as `None`, and `None`
@@ -1679,215 +1679,372 @@ pub fn field(
 pub fn optional_field(
   named name: String,
   of codec: Codec(a),
-  then next: fn(Option(a)) -> Codec(r),
+  then next: fn(fn(Row(r)) -> Option(a)) -> Record(r),
   get get: fn(r) -> Option(a),
-) -> Codec(r) {
-  Codec(fn() {
-    let codec_ops = ops(codec)
-    let encode_item = codec_ops.encode
-    let decode_item = codec_ops.decode
-    let decode_native_item = codec_ops.native_decode
-    let item_definition = codec_ops.definition
-    let fields =
-      Fields(
-        encode: fn(record, seen) {
-          let seen = visit_name(name, seen)
-          case get(record) {
-            None -> record_fields(name, next(None)).encode(record, seen)
-            Some(item) as found -> {
-              use encoded <- result.try(
-                encode_item(item) |> at_encode(Field(name)),
-              )
-              use others <- result.map(record_fields(name, next(found)).encode(
-                record,
-                seen,
-              ))
-              [#(name, encoded), ..others]
-            }
-          }
-        },
-        decode: fn(members, seen) {
-          let seen = visit_name(name, seen)
-          case list.key_find(members, name) {
-            Error(Nil) -> record_fields(name, next(None)).decode(members, seen)
-            Ok(raw) -> {
-              use item <- result.try(decode_item(raw) |> at_decode(Field(name)))
-              use #(record, used) <- result.map(record_fields(
-                name,
-                next(Some(item)),
-              ).decode(members, seen))
-              #(record, used + 1)
-            }
-          }
-        },
-        native_decode: fn(members, seen) {
-          let seen = visit_name(name, seen)
-          case native.field(members, name) {
-            Error(Nil) ->
-              record_fields(name, next(None)).native_decode(members, seen)
-            Ok(raw) -> {
-              use item <- result.try(
-                decode_native_item(raw) |> at_decode(Field(name)),
-              )
-              use #(record, used) <- result.map(record_fields(
-                name,
-                next(Some(item)),
-              ).native_decode(members, seen))
-              #(record, used + 1)
-            }
-          }
-        },
-        names: fn() {
-          prepend_name(name, record_fields(name, next(None)).names())
-        },
-        properties: fn() {
-          use found <- result.try(item_definition())
-          property(name, False, found, next(None))
-        },
-      )
-    RecordStep(fields, fn() { placeholder_of(next(None)) })
-  })
-}
-
-/// The end of a record: the value built from the decoded fields. Alone,
-/// `success(x)` is the empty object `{}`, which decodes as `x`.
-pub fn success(value: r) -> Codec(r) {
-  Codec(fn() {
-    RecordStep(
-      Fields(
-        encode: fn(_, _) { Ok([]) },
-        decode: fn(_, _) { Ok(#(value, 0)) },
-        native_decode: fn(_, _) { Ok(#(value, 0)) },
-        names: fn() { [] },
-        properties: fn() { Ok([]) },
-      ),
-      fn() { value },
+) -> Record(r) {
+  Member(name, False, fn() {
+    let found = ops(codec)
+    let encode_item = found.encode
+    let decode_item = found.decode
+    let decode_native_item = found.native_decode
+    MemberOps(
+      name:,
+      encode: fn(item) {
+        case get(item) {
+          None -> Ok(None)
+          Some(item) -> encode_item(item) |> result.map(Some)
+        }
+      },
+      decode: fn(raw) {
+        decode_item(raw) |> result.map(fn(item) { coerce(Some(item)) })
+      },
+      native_decode: fn(raw) {
+        decode_native_item(raw) |> result.map(fn(item) { coerce(Some(item)) })
+      },
+      missing: Some(coerce(None)),
+      definition: found.definition,
+      placeholder: fn() { coerce(None) },
     )
   })
+  |> member(next)
 }
 
-fn property(
-  name: String,
-  required: Bool,
-  found: Option(Tree),
-  next_codec: Codec(r),
-) -> Result(List(Property), DefinitionError) {
-  case fields_of(next_codec) {
-    None -> Error(NotARecord(name))
-    Some(fields) -> {
-      use others <- result.try(fields.properties())
-      case list.any(others, fn(other) { other.name == name }) {
-        True -> Error(DuplicateFieldName(name))
-        False -> Ok([Property(name, required, found), ..others])
-      }
+fn member(
+  field: Member(r),
+  next: fn(fn(Row(r)) -> a) -> Record(r),
+) -> Record(r) {
+  use identity, position <- Record
+  let Record(rest) = next(reader(identity, position))
+  let parts = rest(identity, position + 1)
+  Parts(..parts, fields: [field, ..parts.fields])
+}
+
+/// The one way from an erased value back to its type. The identity proves
+/// that the row was decoded by the record this field belongs to.
+fn reader(identity: Identity, position: Int) -> fn(Row(r)) -> a {
+  fn(row) {
+    let Row(record:, values:) = row
+    case record == identity {
+      True -> cell(position, values)
+      False ->
+        panic as "json_blueprint: a field was read from another record's row"
     }
   }
 }
 
-// Validate declarations during actual conversion, including omitted fields.
-fn visit_name(name: String, seen: Seen) -> Seen {
-  case seen {
-    FewNames(names, count) ->
-      case list.contains(names, name) {
-        True -> definition_panic(DuplicateFieldName(name))
-        False if count < 16 -> FewNames([name, ..names], count + 1)
-        False ->
-          ManyNames(
-            list.fold([name, ..names], dict.new(), fn(found, name) {
-              dict.insert(found, name, Nil)
-            }),
-          )
-      }
-    ManyNames(names) ->
-      case dict.has_key(names, name) {
-        True -> definition_panic(DuplicateFieldName(name))
-        False -> ManyNames(dict.insert(names, name, Nil))
-      }
+/// The end of a record: how to make the value from its decoded fields. Each
+/// field's reader takes the value out of `row`:
+///
+/// ```gleam
+/// codec.build(fn(row) { User(name: name(row), age: age(row)) })
+/// ```
+///
+/// A record without fields is the empty object `{}`:
+/// `codec.record(fn() { codec.build(fn(_) { Nil }) })`.
+///
+/// The compiler does not find two mistakes. Two readers of one type in each
+/// other's place compile, and swap the fields. A reader of another record of
+/// the same type compiles too, and panics when the record is read.
+///
+/// `construct` also runs with placeholder values when a value is needed
+/// without input, as `placeholder` does, so keep it a plain constructor
+/// call.
+pub fn build(construct: fn(Row(r)) -> r) -> Record(r) {
+  use _, _ <- Record
+  Parts([], construct, [])
+}
+
+/// Check a record across its fields, in both directions. A failure is
+/// `Custom(message)` at the field named `at`:
+///
+/// ```gleam
+/// codec.build(fn(row) { Order(items: items(row), total: total(row)) })
+/// |> codec.verify(at: "total", check: fn(order) {
+///   case order.total == int.sum(order.items) {
+///     True -> Ok(Nil)
+///     False -> Error("total differs from the item sum")
+///   }
+/// })
+/// ```
+///
+/// Checks run in the order written: on decoding after every field was
+/// decoded and unknown fields were refused, on encoding before any field is
+/// encoded. The schema does not describe them. `check` must be pure.
+///
+/// `at` must name a field of the record; another name is the definition
+/// mistake `CheckAtNoField`.
+pub fn verify(
+  record: Record(r),
+  at name: String,
+  check check: fn(r) -> Result(Nil, String),
+) -> Record(r) {
+  use identity, position <- Record
+  let parts = record.parts(identity, position)
+  Parts(..parts, checks: list.append(parts.checks, [Check(name, check)]))
+}
+
+/// A codec for a type that contains itself. `make` is called only when a
+/// value reaches the codec, so put it around the inner use:
+///
+/// ```gleam
+/// pub fn tree_codec() -> Codec(Tree) {
+///   use <- codec.record
+///   use id <- codec.field("id", codec.int(), get: fn(t) { t.id })
+///   use kids <- codec.field(
+///     "kids",
+///     codec.list(codec.recursive(tree_codec)),
+///     get: fn(t) { t.kids },
+///   )
+///   codec.build(fn(row) { Tree(id: id(row), kids: kids(row)) })
+/// }
+/// ```
+///
+/// Without it, a record that contains itself panics at its first use, with a
+/// message that names this function. A union outside any record that contains
+/// itself without it calls itself before the library is reached, and uses up
+/// memory.
+///
+/// `make` runs again for each value that reaches the codec. Pass a codec that
+/// is costly to build, such as a run-time enum, as a parameter:
+/// `codec.recursive(fn() { tree_codec(labels) })`. Made inside `tree_codec`,
+/// it is made again for each value, also before `use <- codec.record`.
+///
+/// The schema profile has no references, so a codec that holds a `recursive`
+/// has no schema: `schema` returns `UnknownSchema`. How deep a document may
+/// nest is the parser's limit.
+pub fn recursive(make: fn() -> Codec(a)) -> Codec(a) {
+  use <- Codec
+  Ops(
+    text_encode: None,
+    encode: fn(item) { ops(make()).encode(item) },
+    decode: fn(raw) { ops(make()).decode(raw) },
+    native_decode: fn(raw) { ops(make()).native_decode(raw) },
+    definition: fn() { Ok(None) },
+    placeholder: fn() {
+      nested(max_open_records, fn() { ops(make()).placeholder() }, fn() {
+        panic as "json_blueprint: invalid codec definition: a `codec.recursive` has no finite placeholder; make the union's first variant one that does not contain the union"
+      })
+    },
+    accepts_null: False,
+  )
+}
+
+/// Records open inside each other only as deep as they are written inside
+/// each other, whatever the document. Nobody writes this many levels.
+const max_open_records = 128
+
+/// Run a step that opens the records inside a record. A record that contains
+/// itself would otherwise never end.
+fn inside_a_record(open: fn() -> a) -> a {
+  use <- nested(max_open_records, open)
+  panic as "json_blueprint: invalid codec definition: a record contains itself; put `codec.recursive` around the inner codec, as in codec.list(codec.recursive(tree_codec))"
+}
+
+/// Run `open` unless `limit` calls of `nested` are already running here.
+@external(erlang, "json_blueprint_ffi", "nested")
+@external(javascript, "../../json_blueprint_ffi.mjs", "nested")
+fn nested(limit: Int, open: fn() -> a, too_deep: fn() -> a) -> a
+
+fn record_ops(record: Record(r)) -> Ops(r) {
+  let identity = new_identity()
+  let Parts(fields:, construct:, checks:) = record.parts(identity, 1)
+  let defect = {
+    use <- option.lazy_or(
+      repeated_name(names(fields)) |> option.map(DuplicateFieldName),
+    )
+    misplaced_check(checks, fields)
   }
-}
-
-/// The field names a conversion has visited: a short list, which is cheaper
-/// than a dictionary for most records, then a dictionary, so wide records
-/// stay linear.
-type Seen {
-  FewNames(names: List(String), count: Int)
-  ManyNames(names: Dict(String, Nil))
-}
-
-const no_names = FewNames([], 0)
-
-fn prepend_name(name: String, others: List(String)) -> List(String) {
-  case list.contains(others, name) {
-    True -> definition_panic(DuplicateFieldName(name))
-    False -> [name, ..others]
-  }
-}
-
-fn record_fields(after: String, codec: Codec(r)) -> Fields(r) {
-  case fields_of(codec) {
-    Some(fields) -> fields
-    None -> definition_panic(NotARecord(after))
-  }
-}
-
-fn record(fields: Fields(r), placeholder: fn() -> r) -> Ops(r) {
-  let Fields(
-    encode: encode_fields,
-    decode: decode_fields,
-    native_decode: decode_native_fields,
-    names:,
-    properties:,
-  ) = fields
+  let members = list.map(fields, fn(field) { field.ops() })
+  let make = fn(values) { construct(Row(identity, cells(values))) }
   Ops(
     text_encode: None,
     encode: fn(item) {
-      encode_fields(item, no_names) |> result.map(value.Object)
+      ensure(defect)
+      use Nil <- result.try(
+        run_checks(checks, item)
+        |> result.map_error(fn(failure) {
+          EncodeError([Field(failure.0)], Custom(failure.1))
+        }),
+      )
+      encode_members(members, item, []) |> result.map(value.Object)
     },
     decode: fn(raw) {
+      ensure(defect)
       case raw {
-        value.Object(members) -> {
-          use #(record, used) <- result.try(decode_fields(members, no_names))
-          case used == list.length(members) {
-            True -> Ok(record)
+        value.Object(present) -> {
+          use #(values, used) <- result.try(decode_members(
+            members,
+            present,
+            [],
+            0,
+          ))
+          use Nil <- result.try(case used == list.length(present) {
+            True -> Ok(Nil)
             // A member was not used: name it, as an unknown or repeated key.
-            False ->
-              check_members(members, names(), [])
-              |> result.replace(record)
-          }
+            False -> check_members(present, names(fields), [])
+          })
+          checked(make(values), checks)
         }
         _ -> fail(ExpectedObject)
       }
     },
     native_decode: fn(raw) {
+      ensure(defect)
       case native.keys(raw) {
         Error(Nil) -> fail(ExpectedObject)
         Ok(present) -> {
-          use #(record, used) <- result.try(decode_native_fields(raw, no_names))
-          case used == list.length(present) {
-            True -> Ok(record)
-            False ->
-              check_native_members(present, names())
-              |> result.replace(record)
-          }
+          use #(values, used) <- result.try(decode_native_members(
+            members,
+            raw,
+            [],
+            0,
+          ))
+          use Nil <- result.try(case used == list.length(present) {
+            True -> Ok(Nil)
+            False -> check_native_members(present, names(fields))
+          })
+          checked(make(values), checks)
         }
       }
     },
     definition: fn() {
-      use properties <- result.map(properties())
-      properties
-      |> list.try_map(fn(property) {
-        case property.schema {
-          Some(found) ->
-            Ok(tree.PropertySchema(property.name, property.required, found))
-          None -> Error(Nil)
-        }
+      use <- inside_a_record
+      use Nil <- result.try(case defect {
+        Some(error) -> Error(error)
+        None -> Ok(Nil)
       })
-      |> result.map(tree.ObjectSchema)
-      |> option.from_result
+      use properties <- result.map(
+        list.map2(fields, members, fn(field, member) {
+          use found <- result.map(member.definition())
+          use schema <- option.map(found)
+          tree.PropertySchema(field.name, field.required, schema)
+        })
+        |> result.all,
+      )
+      option.all(properties) |> option.map(tree.ObjectSchema)
     },
-    placeholder:,
+    placeholder: fn() {
+      make(list.map(members, fn(member) { member.placeholder() }))
+    },
     accepts_null: False,
   )
+}
+
+fn names(fields: List(Member(r))) -> List(String) {
+  list.map(fields, fn(field) { field.name })
+}
+
+fn misplaced_check(
+  checks: List(Check(r)),
+  fields: List(Member(r)),
+) -> Option(DefinitionError) {
+  list.find(checks, fn(check) {
+    !list.any(fields, fn(field) { field.name == check.at })
+  })
+  |> option.from_result
+  |> option.map(fn(check) { CheckAtNoField(check.at) })
+}
+
+/// The first name that an earlier field has. This runs on every use, and for
+/// the few fields of most records a list is cheaper than a set.
+fn repeated_name(names: List(String)) -> Option(String) {
+  case list.drop(names, 16) {
+    [] -> repeated_in_few(names, [])
+    _ -> first_repeated(names, set.new())
+  }
+}
+
+fn repeated_in_few(names: List(String), seen: List(String)) -> Option(String) {
+  case names {
+    [] -> None
+    [name, ..rest] ->
+      case list.contains(seen, name) {
+        True -> Some(name)
+        False -> repeated_in_few(rest, [name, ..seen])
+      }
+  }
+}
+
+fn encode_members(
+  members: List(MemberOps(r)),
+  item: r,
+  done: List(#(String, Value)),
+) -> Result(List(#(String, Value)), EncodeError) {
+  case members {
+    [] -> Ok(list.reverse(done))
+    [member, ..rest] ->
+      case member.encode(item) {
+        Ok(Some(encoded)) ->
+          encode_members(rest, item, [#(member.name, encoded), ..done])
+        Ok(None) -> encode_members(rest, item, done)
+        Error(error) -> Error(error) |> at_encode(Field(member.name))
+      }
+  }
+}
+
+fn decode_members(
+  members: List(MemberOps(r)),
+  present: List(#(String, Value)),
+  done: List(Dynamic),
+  used: Int,
+) -> Result(#(List(Dynamic), Int), DecodeError) {
+  case members {
+    [] -> Ok(#(list.reverse(done), used))
+    [member, ..rest] ->
+      case list.key_find(present, member.name), member.missing {
+        Ok(raw), _ ->
+          case member.decode(raw) {
+            Ok(item) -> decode_members(rest, present, [item, ..done], used + 1)
+            Error(error) -> Error(error) |> at_decode(Field(member.name))
+          }
+        Error(Nil), Some(item) ->
+          decode_members(rest, present, [item, ..done], used)
+        Error(Nil), None ->
+          Error(DecodeError([Field(member.name)], MissingField))
+      }
+  }
+}
+
+fn decode_native_members(
+  members: List(MemberOps(r)),
+  raw: native.Raw,
+  done: List(Dynamic),
+  used: Int,
+) -> Result(#(List(Dynamic), Int), DecodeError) {
+  case members {
+    [] -> Ok(#(list.reverse(done), used))
+    [member, ..rest] ->
+      case native.field(raw, member.name), member.missing {
+        Ok(found), _ ->
+          case member.native_decode(found) {
+            Ok(item) ->
+              decode_native_members(rest, raw, [item, ..done], used + 1)
+            Error(error) -> Error(error) |> at_decode(Field(member.name))
+          }
+        Error(Nil), Some(item) ->
+          decode_native_members(rest, raw, [item, ..done], used)
+        Error(Nil), None ->
+          Error(DecodeError([Field(member.name)], MissingField))
+      }
+  }
+}
+
+/// The field and the message of the first check that fails.
+fn run_checks(
+  checks: List(Check(r)),
+  item: r,
+) -> Result(Nil, #(String, String)) {
+  use check <- list.try_each(checks)
+  check.run(item)
+  |> result.map_error(fn(message) { #(check.at, message) })
+}
+
+fn checked(item: r, checks: List(Check(r))) -> Result(r, DecodeError) {
+  run_checks(checks, item)
+  |> result.map_error(fn(failure) {
+    DecodeError([Field(failure.0)], Custom(failure.1))
+  })
+  |> result.replace(item)
 }
 
 fn check_members(
@@ -2008,7 +2165,7 @@ pub fn union(variants: Union(t)) -> Codec(t) {
     None, [] -> Some(EmptyUnion)
     None, _ -> None
   }
-  operations(fn() {
+  Codec(fn() {
     Ops(
       text_encode: None,
       encode: fn(item) {
@@ -2288,9 +2445,10 @@ type Format(t) {
 /// field more, are the definition mistake `OverlappingFormats`, and no
 /// formats at all is `EmptyFormats`. The check reads the formats' schemas
 /// and is exact except between an integer and a range of non-integer
-/// numbers, which it takes to overlap. A format built by `custom` without a
-/// schema cannot be compared with the others; the format set then has no
-/// schema either, and the first listed format that reads a document wins.
+/// numbers, which it takes to overlap. A format without a schema, because it
+/// holds a `custom` without one or a `recursive`, cannot be compared with the
+/// others; the format set then has no schema either, and the first listed
+/// format that reads a document wins.
 ///
 /// The check runs once, when the set is built, and costs about as much as
 /// describing every format. Keep the codec instead of building it for each
@@ -2312,7 +2470,7 @@ pub fn formats(formats: Formats(t)) -> Codec(t) {
         _ -> False
       }
     })
-  operations(fn() {
+  Codec(fn() {
     Ops(
       text_encode: None,
       encode: fn(item) {
@@ -2612,7 +2770,7 @@ pub fn map(
   decode from: fn(a) -> b,
   encode to: fn(b) -> a,
 ) -> Codec(b) {
-  operations(fn() {
+  Codec(fn() {
     let codec_ops = ops(codec)
     let encode_inner = codec_ops.encode
     let decode_inner = codec_ops.decode
@@ -2635,29 +2793,15 @@ pub fn map(
 /// used where a value is needed without input, as `decode.failure` does.
 ///
 /// Over a whole record, the path of a failure is the record's own, `[]` at
-/// the root. To report a check across fields at the field it concerns, build
-/// that field's codec inside the record from the fields decoded before it:
-///
-/// ```gleam
-/// use items <- codec.field("items", codec.list(codec.int()), get: fn(o) {
-///   o.items
-/// })
-/// use total <- codec.field("total", total_of(items), get: fn(o) { o.total })
-/// codec.success(Order(items:, total:))
-/// ```
-///
-/// where `total_of(items)` is a `try_map` over `codec.int()` that fails when
-/// the total differs from the sum. A failure then has the path
-/// `[Field("total")]`, in both directions. When the codec describes itself,
-/// `total_of` receives placeholder values, so its schema must not depend on
-/// them.
+/// the root. To report a check across fields at the field it concerns, use
+/// `verify`.
 pub fn try_map(
   codec: Codec(a),
   decode from: fn(a) -> Result(b, String),
   encode to: fn(b) -> Result(a, String),
   placeholder placeholder: b,
 ) -> Codec(b) {
-  operations(fn() {
+  Codec(fn() {
     let codec_ops = ops(codec)
     let encode_inner = codec_ops.encode
     let decode_inner = codec_ops.decode
@@ -2712,7 +2856,7 @@ pub fn custom_with(
   schema schema: Option(Schema),
   placeholder placeholder: fn() -> a,
 ) -> Codec(a) {
-  operations(fn() {
+  Codec(fn() {
     Ops(
       text_encode: None,
       encode:,
@@ -2909,10 +3053,8 @@ fn describe_reason(reason: Reason) -> String {
 pub fn describe_definition_error(error: DefinitionError) -> String {
   case error {
     DuplicateFieldName(name) -> "field " <> quote(name) <> " appears twice"
-    NotARecord(after) ->
-      "the codec after field "
-      <> quote(after)
-      <> " is not another field or success"
+    CheckAtNoField(name) ->
+      "a `verify` reports at " <> quote(name) <> ", which is no field"
     DuplicateTag(tag) -> "union tag " <> quote(tag) <> " appears twice"
     EmptyUnion -> "union has no variants"
     EmptyEnum -> "string enum has no labels"
@@ -3073,7 +3215,7 @@ fn variant_schema_value(variant: tree.VariantSchema) -> Value {
 /// every call and run no caller callback.
 @internal
 pub fn deferred(build: fn() -> Codec(a)) -> Codec(a) {
-  Codec(fn() { { build() }.build() })
+  Codec(fn() { ops(build()) })
 }
 
 /// Register compiler-checked generated operations and their checked schema.
@@ -3088,7 +3230,7 @@ pub fn generated(
   schema schema: Schema,
   placeholder placeholder: fn() -> a,
 ) -> Codec(a) {
-  operations(fn() {
+  Codec(fn() {
     Ops(
       text_encode: Some(text_encode),
       encode:,
