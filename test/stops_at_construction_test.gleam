@@ -6,6 +6,7 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/string
 import json/blueprint/codec.{type Codec}
+import json/blueprint/codegen
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
@@ -325,4 +326,9 @@ pub fn a_wrong_record_is_named_by_its_fields_test() {
       <> codec.describe_definition_error(codec.CheckAtNoField("id"))
       <> "; the record has no fields",
     )
+  let twice = fn() {
+    let a = codegen.required("a", codegen.int())
+    codegen.object(codegen.combine(a, a))
+  }
+  stops(twice, "; the record has the fields \"a\", \"a\"")
 }
