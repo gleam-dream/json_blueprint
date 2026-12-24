@@ -1537,8 +1537,9 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
 /// decode as `None`: `nullable` of a `nullable`, of `value()`, or of a codec
 /// whose schema accepts `null` is a definition mistake, `NestedNullable`.
 /// Use `optional_field` with `nullable` to tell an absent field from `null`.
-/// A `custom` codec without a schema cannot be checked where it is defined;
-/// `Some(x)` whose inner encoding is `null` fails with `NullInsideNullable`.
+/// A `custom` codec without a schema and a `recursive` cannot be checked where
+/// they are defined; `Some(x)` whose inner encoding is `null` then fails with
+/// `NullInsideNullable`.
 pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
   or_stop(try_nullable(inner))
 }
@@ -2474,7 +2475,7 @@ pub opaque type Formats(t) {
 /// A format: a union variant without a tag. Its identity ties a value to it,
 /// and one closure holds its codec once.
 type Format(t) {
-  Format(token: Identity, ops: fn() -> VariantOps(t))
+  Format(token: Identity, accepts_null: Bool, ops: fn() -> VariantOps(t))
 }
 
 /// A codec over a set of formats: it reads a document in any format it
@@ -2541,22 +2542,13 @@ pub fn try_formats(formats: Formats(t)) -> Result(Codec(t), DefinitionError) {
   let definitions = format_definitions(formats.formats)
   case formats_defect(list.map(definitions, option.from_result)) {
     Some(error) -> Error(error)
-    None -> Ok(sound_formats(formats, definitions))
+    None -> Ok(sound_formats(formats))
   }
 }
 
-fn sound_formats(
-  formats: Formats(t),
-  definitions: List(Result(Tree, List(Unopened))),
-) -> Codec(t) {
+fn sound_formats(formats: Formats(t)) -> Codec(t) {
   let Formats(formats:, select:) = formats
-  let accepts_null =
-    list.any(definitions, fn(definition) {
-      case definition {
-        Ok(schema) -> tree_accepts_null(schema)
-        Error(_) -> False
-      }
-    })
+  let accepts_null = list.any(formats, fn(found) { found.accepts_null })
   Codec(accepts_null, fn() {
     Ops(
       text_encode: None,
@@ -2598,7 +2590,7 @@ pub fn format(
   let token = new_identity()
   let rest = next(fn(item) { Tagged(token, Some(coerce(item))) })
   let found =
-    Format(token, fn() {
+    Format(token, codec.accepts_null, fn() {
       let format_ops = ops(codec)
       VariantOps(
         // `encode_format` checked the token, so the value is a `p`.

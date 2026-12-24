@@ -225,7 +225,7 @@
         #given[nullable wraps another nullable, value, a format set with a nullable format, or a custom codec whose schema admits null.]
         #when[The application calls nullable.]
         #then[The call panics with NestedNullable, because Some(None) and None would both be null.]
-        #then[A custom codec without a schema cannot be decided where it is defined; encoding Some whose inner JSON is null returns NullInsideNullable.]
+        #then[A custom codec without a schema and a recursive cannot be decided where they are defined; encoding Some whose inner JSON is null returns NullInsideNullable.]
       ]
       #points(
         [Sources: #lnk("../../../src/json/blueprint/codec.gleam")[constructors], #lnk("../../../test/codec_test.gleam")[codec cases], and #lnk("../../../test/api_control_test.gleam")[public failure handling].],

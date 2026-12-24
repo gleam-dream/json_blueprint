@@ -95,6 +95,37 @@ pub fn a_nullable_of_a_nullable_stops_test() {
   stopped(codec.map(codec.nullable(codec.int()), fn(x) { x }, fn(x) { x }))
 }
 
+fn without_input(schema: Option(codec.Schema)) -> Codec(Nil) {
+  codec.custom(
+    encode: fn(_) { Ok(value.Null) },
+    decode: fn(_) { Ok(Nil) },
+    schema:,
+    placeholder: Nil,
+  )
+}
+
+/// The set has no schema that could tell. The format itself knows.
+pub fn a_nullable_of_a_set_with_a_nullable_format_stops_test() {
+  let set =
+    codec.formats({
+      use one <- codec.format(codec.nullable(without_input(option.None)), fn(x) {
+        x
+      })
+      codec.format_of(one)
+    })
+  assert codec.schema(set) == Error(codec.UnknownSchema)
+  assert codec.try_nullable(set) == Error(codec.NestedNullable)
+}
+
+/// `recursive` opens its codec too late for `nullable` to see a `null`.
+pub fn a_nullable_inside_recursive_is_refused_on_encoding_test() {
+  let maybe = codec.recursive(fn() { codec.nullable(codec.int()) })
+  let assert Ok(twice) = codec.try_nullable(maybe)
+  assert codec.encode(twice, option.Some(option.None))
+    == Error(codec.EncodeError([], codec.NullInsideNullable))
+  assert codec.decode_json(twice, "null") == Ok(option.None)
+}
+
 pub type Order {
   Order(id: Int, kind: Option(Int), items: List(Int))
 }

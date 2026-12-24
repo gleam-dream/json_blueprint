@@ -437,8 +437,9 @@ error. A stop at that point is a mistake in the program's source, found before
 any call. A tool whose labels come from data does not stop there if its author
 used `codec.try_string_enum`.
 
-A `codec.custom` that writes `null` and has no schema still fails when it
-encodes inside a `nullable`.
+A `codec.custom` without a schema, or a `codec.recursive`, that writes `null`
+inside a `nullable` is not found there. Encoding it still returns
+`NullInsideNullable`.
 
 In the generator, `codegen.string_enum` returns `InvalidDefinition` itself.
 Reversed bounds, a repeated property name and a doubled `nullable` panic where
