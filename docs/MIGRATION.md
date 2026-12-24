@@ -245,12 +245,23 @@ over a parameter of the function stays: end each branch in `build`.
 #### Fields made from a list
 
 In 4.x a function that called itself passed the values on. Collect the readers
-and use them in `build`:
+and use them in `build`. Compare the length before encoding: each field reads
+its own place in the list, so a value too many would be left out and a missing
+one written as `0`.
 
 ```gleam
 fn answers_codec(names: List(String)) -> Codec(List(Int)) {
-  use <- codec.record
-  answers(names, 0, [])
+  codec.record(fn() { answers(names, 0, []) })
+  |> codec.try_map(
+    decode: Ok,
+    encode: fn(values) {
+      case list.length(values) == list.length(names) {
+        True -> Ok(values)
+        False -> Error("needs one answer for each name")
+      }
+    },
+    placeholder: list.map(names, fn(_) { 0 }),
+  )
 }
 
 fn answers(
@@ -267,6 +278,13 @@ fn answers(
       use answer <- codec.field(name, codec.int(), get: at(_, index))
       answers(rest, index + 1, [answer, ..readers])
     }
+  }
+}
+
+fn at(values: List(Int), index: Int) -> Int {
+  case list.drop(values, index) {
+    [value, ..] -> value
+    [] -> 0
   }
 }
 ```

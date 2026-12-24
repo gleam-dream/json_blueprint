@@ -110,8 +110,17 @@ fn only(kind: String) -> Codec(Nil) {
 }
 
 fn answers_codec(names: List(String)) -> Codec(List(Int)) {
-  use <- codec.record
-  answers(names, 0, [])
+  codec.record(fn() { answers(names, 0, []) })
+  |> codec.try_map(
+    decode: Ok,
+    encode: fn(values) {
+      case list.length(values) == list.length(names) {
+        True -> Ok(values)
+        False -> Error("needs one answer for each name")
+      }
+    },
+    placeholder: list.map(names, fn(_) { 0 }),
+  )
 }
 
 fn answers(
@@ -195,4 +204,11 @@ pub fn a_shape_chosen_by_a_field_keeps_its_json_test() {
 
 pub fn fields_made_from_a_list_test() {
   holds(answers_codec(["a", "b"]), [1, 2], "{\"a\":1,\"b\":2}")
+}
+
+pub fn a_list_that_does_not_fit_the_names_is_refused_test() {
+  let refused =
+    Error(codec.EncodeError([], codec.Custom("needs one answer for each name")))
+  assert codec.encode_json(answers_codec(["a", "b"]), [1]) == refused
+  assert codec.encode_json(answers_codec(["a", "b"]), [1, 2, 3]) == refused
 }
