@@ -8,7 +8,8 @@
 //// generated source must call them. `runtime` returns the definition's codec.
 //// `compile` returns a `GeneratedModule` whose content the caller writes
 //// under `src/` and formats with `gleam format`. A definition mistake, such as
-//// a property named twice, is a `CompileError`.
+//// a property named twice, panics in the call that makes it, except that
+//// `string_enum` returns one in its labels as `InvalidDefinition`.
 ////
 //// The content is not formatted and the committed file is, so comparing the
 //// two directly always reports a difference. To check that a committed module
@@ -317,7 +318,7 @@ pub fn bool() -> Definition(Bool) {
 }
 
 /// An integer from `min` to `max` inclusive. Reversed bounds are a
-/// definition mistake that `compile` reports.
+/// definition mistake, and panic here.
 pub fn integer_between(min: Int, max: Int) -> Definition(Int) {
   let min_text = schema_materialize.format_int_literal(min)
   let max_text = schema_materialize.format_int_literal(max)
@@ -511,7 +512,7 @@ pub fn optional(
 }
 
 /// Both groups of properties, as a pair. A name in both groups is a
-/// definition mistake that `compile` reports.
+/// definition mistake, and panics in the call to `object`.
 pub fn combine(
   left: Properties(r, a),
   right: Properties(r, b),

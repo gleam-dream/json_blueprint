@@ -50,8 +50,9 @@ authorization, protocol policy, and effects in custom callbacks.
   pairs, enums, nullable values, and inclusive numeric bounds.
 - `map`, `try_map`, and `custom` adapt application types, `verify` checks one
   field against another, and `recursive` reads types that contain themselves.
-- Encode and decode failures carry JSON paths, and definition mistakes have
-  typed errors. Native parse-error locations are unavailable.
+- Encode and decode failures carry JSON paths. A definition mistake panics, and
+  has a typed error where the definition is loaded data. Native parse-error
+  locations are unavailable.
 - `value.parse` admits bounded text, preserves exact JSON numbers, and rejects
   repeated object keys. `Value` can also bridge to `gleam/json` and
   `gleam/dynamic/decode`.

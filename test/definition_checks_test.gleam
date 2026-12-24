@@ -1,7 +1,6 @@
 //// Mistakes refused where a codec is defined. Each was an encode error in
-//// 3.x, reported only when a value hit it; `check` now returns it and first
-//// use panics with it, as for every definition mistake. Encoding itself
-//// stays fallible.
+//// 3.x, reported only when a value hit it; now the call that makes the codec
+//// panics, as for every definition mistake. Encoding itself stays fallible.
 
 import gleam/option.{None, Some}
 import gleam/string

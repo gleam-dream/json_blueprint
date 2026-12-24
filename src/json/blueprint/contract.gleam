@@ -154,7 +154,6 @@ fn plan(schema: Tree) -> Plan {
   }
 }
 
-/// The normalized schema a plan was made from.
 /// Whether the contract accepts `null`, read without making its schema.
 fn plan_accepts_null(plan: Plan) -> Bool {
   case plan {
@@ -165,6 +164,7 @@ fn plan_accepts_null(plan: Plan) -> Bool {
   }
 }
 
+/// The normalized schema a plan was made from.
 fn plan_tree(plan: Plan) -> Tree {
   case plan {
     PlanDescribed(description, inner) ->
