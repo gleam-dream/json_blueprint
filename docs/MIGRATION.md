@@ -345,7 +345,8 @@ fn at(values: List(Int), index: Int) -> Int {
 
 The whole record block runs once for each use of the codec, and no longer once
 for each field with its value. Make a run-time enum or a format set before
-`use <- codec.record`, or it is made again on each use.
+`use <- codec.record`, or it is made again on each use. In a function given to
+`codec.recursive`, take it as a parameter: that function runs for each value.
 
 #### A type that contains itself
 
