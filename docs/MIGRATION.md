@@ -299,7 +299,8 @@ over a parameter of the function stays: end each branch in `build`.
 In 4.x a function that called itself passed the values on. Collect the readers
 and use them in `build`. Compare the length before encoding: each field reads
 its own place in the list, so a value too many would be left out and a missing
-one written as `0`.
+one written as `0`. The names must differ from each other: check names loaded as
+data before you build the codec, because a repeated one panics.
 
 ```gleam
 fn answers_codec(names: List(String)) -> Codec(List(Int)) {
