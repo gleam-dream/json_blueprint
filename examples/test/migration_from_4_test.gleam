@@ -4,6 +4,7 @@
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, Some}
+import gleam/result
 import gleam/string
 import json/blueprint/codec.{type Codec}
 
@@ -73,9 +74,87 @@ fn total_matches(basket: Basket) -> Result(Nil, String) {
   }
 }
 
-fn answers_codec(names: List(String)) -> Codec(List(Int)) {
+pub type Money {
+  Money(currency: String, cents: Int)
+}
+
+fn money(currency: String, cents: Int) -> Result(Money, String) {
+  case currency, cents % 100 {
+    "JPY", rest if rest != 0 -> Error("JPY has no cents")
+    _, _ -> Ok(Money(currency:, cents:))
+  }
+}
+
+pub fn money_codec() -> Codec(Money) {
+  codec.record(fn() {
+    use currency <- codec.field("currency", codec.string(), get: fn(pair) {
+      let #(currency, _) = pair
+      currency
+    })
+    use cents <- codec.field("cents", codec.int(), get: fn(pair) {
+      let #(_, cents) = pair
+      cents
+    })
+    codec.build(fn(row) { #(currency(row), cents(row)) })
+    |> codec.verify(at: "cents", check: fn(pair) {
+      money(pair.0, pair.1) |> result.replace(Nil)
+    })
+  })
+  |> codec.try_map(
+    decode: fn(pair) { money(pair.0, pair.1) },
+    encode: fn(money: Money) { Ok(#(money.currency, money.cents)) },
+    placeholder: Money("EUR", 0),
+  )
+}
+
+pub type Payment {
+  Card(number: String)
+  Cash(amount: Int)
+}
+
+pub fn payment_codec() -> Codec(Payment) {
+  codec.formats({
+    use card <- codec.format(card_codec(), Card)
+    use cash <- codec.format(cash_codec(), Cash)
+    codec.format_of(fn(payment) {
+      case payment {
+        Card(number:) -> card(number)
+        Cash(amount:) -> cash(amount)
+      }
+    })
+  })
+}
+
+fn card_codec() -> Codec(String) {
   use <- codec.record
-  answers(names, 0, [])
+  use _ <- codec.field("kind", only("card"), get: fn(_) { Nil })
+  use number <- codec.field("number", codec.string(), get: fn(n) { n })
+  codec.build(fn(row) { number(row) })
+}
+
+fn cash_codec() -> Codec(Int) {
+  use <- codec.record
+  use _ <- codec.field("kind", only("cash"), get: fn(_) { Nil })
+  use amount <- codec.field("amount", codec.int(), get: fn(n) { n })
+  codec.build(fn(row) { amount(row) })
+}
+
+fn only(kind: String) -> Codec(Nil) {
+  codec.string_enum([#(kind, Nil)])
+}
+
+fn answers_codec(names: List(String)) -> Codec(List(Int)) {
+  codec.record(fn() { answers(names, 0, []) })
+  |> codec.try_map(
+    decode: Ok,
+    encode: fn(values) {
+      case list.length(values) == list.length(names) {
+        True -> Ok(values)
+        False -> Error("needs one answer for each name")
+      }
+    },
+    placeholder: list.map(names, fn(_) { 0 }),
+  )
 }
 
 fn answers(
@@ -146,6 +225,33 @@ pub fn a_check_of_one_field_against_another_test() {
     ))
 }
 
+pub fn a_value_that_two_fields_make_or_refuse_test() {
+  holds(money_codec(), Money("EUR", 5), "{\"currency\":\"EUR\",\"cents\":5}")
+  assert codec.decode_json(money_codec(), "{\"currency\":\"JPY\",\"cents\":5}")
+    == Error(codec.DecodeError(
+      [codec.Field("cents")],
+      codec.Custom("JPY has no cents"),
+    ))
+}
+
+/// The two texts are what 4.0.0 writes for a record that chose its fields by
+/// `kind`.
+pub fn a_shape_chosen_by_a_field_keeps_its_json_test() {
+  holds(payment_codec(), Card("4"), "{\"kind\":\"card\",\"number\":\"4\"}")
+  holds(payment_codec(), Cash(5), "{\"kind\":\"cash\",\"amount\":5}")
+  let assert Error(codec.DecodeError([], codec.NoMatchingFormat([_, _]))) =
+    codec.decode_json(payment_codec(), "{\"kind\":\"card\",\"amount\":5}")
+  let assert Ok(schema) = codec.schema_json(payment_codec())
+  assert string.contains(schema, "\"anyOf\"")
+}
+
 pub fn fields_made_from_a_list_test() {
   holds(answers_codec(["a", "b"]), [1, 2], "{\"a\":1,\"b\":2}")
+}
+
+pub fn a_list_that_does_not_fit_the_names_is_refused_test() {
+  let refused =
+    Error(codec.EncodeError([], codec.Custom("needs one answer for each name")))
+  assert codec.encode_json(answers_codec(["a", "b"]), [1]) == refused
+  assert codec.encode_json(answers_codec(["a", "b"]), [1, 2, 3]) == refused
 }

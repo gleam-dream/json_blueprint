@@ -1654,7 +1654,9 @@ type MemberOps(r) {
 ///
 /// Each field hands over a reader, not a value, so a document can never
 /// change the record's fields, bounds or labels: the schema is the shape
-/// that is enforced. When a tag decides the shape, use `union`.
+/// that is enforced. When a field such as `kind` decides the shape, write one
+/// record for each kind and join them with `formats`; `union` writes a tagged
+/// envelope of its own.
 ///
 /// The block runs again each time the codec is used, so it must be pure.
 /// Make a codec that is costly to build, such as a run-time enum, before
@@ -1784,6 +1786,10 @@ fn reader(identity: Identity, position: Int) -> fn(Row(r)) -> a {
 /// A record without fields is the empty object `{}`:
 /// `codec.record(fn() { codec.build(fn(_) { Nil }) })`.
 ///
+/// The compiler does not find two mistakes. Two readers of one type in each
+/// other's place compile, and swap the fields. A reader of another record of
+/// the same type compiles too, and panics when the record is read.
+///
 /// `construct` also runs with placeholder values when a value is needed
 /// without input, as `placeholder` does, so keep it a plain constructor
 /// call.
@@ -1842,6 +1848,11 @@ pub fn verify(
 /// message that names this function. A union outside any record that contains
 /// itself without it calls itself before the library is reached, and uses up
 /// memory.
+///
+/// `make` runs again for each value that reaches the codec. Pass a codec that
+/// is costly to build, such as a run-time enum, as a parameter:
+/// `codec.recursive(fn() { tree_codec(labels) })`. Made inside `tree_codec`,
+/// it is made again for each value, also before `use <- codec.record`.
 ///
 /// The schema profile has no references, so a codec that holds a `recursive`
 /// has no schema: `schema` returns `UnknownSchema`, after it has opened what
@@ -2453,9 +2464,10 @@ type Format(t) {
 /// field more, are the definition mistake `OverlappingFormats`, and no
 /// formats at all is `EmptyFormats`. The check reads the formats' schemas
 /// and is exact except between an integer and a range of non-integer
-/// numbers, which it takes to overlap. A format built by `custom` without a
-/// schema cannot be compared with the others; the format set then has no
-/// schema either, and the first listed format that reads a document wins.
+/// numbers, which it takes to overlap. A format without a schema, because it
+/// holds a `custom` without one or a `recursive`, cannot be compared with the
+/// others; the format set then has no schema either, and the first listed
+/// format that reads a document wins.
 ///
 /// The check runs once, when the set is built, and costs about as much as
 /// describing every format. Keep the codec instead of building it for each
