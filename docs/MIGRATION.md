@@ -20,8 +20,8 @@ boundary.
 ## From 4.x to the next major version
 
 Not released yet. The compiler finds the changes in sections 1 to 4, except
-for a type that contains itself, for labels or bounds loaded as data, and for
-code in comments and documentation. It does not find those in sections 5 and 6.
+for a type that contains itself, for a codec made from loaded data, and for code
+in comments and documentation. It does not find those in sections 5 and 6.
 
 Every version range that ends in `< 5.0.0` must be widened to accept the
 release. Libraries that depend on this package come first and applications
@@ -393,10 +393,14 @@ could stay hidden behind an empty list or an absent field.
   codec.try_string_enum(labels)
   ```
 
-  `try_integer_between` and `try_number_between` do the same for bounds. Look
-  at every `string_enum` and bound whose arguments are not written in the
-  source. The compiler does not find them, and a mistake in them now stops the
-  program where the codec is made.
+  `try_integer_between` and `try_number_between` do the same for bounds.
+  `try_nullable` and `try_formats` do the same for a codec made from loaded
+  data, such as `contract.value_codec` of a loaded contract. Look at every
+  `string_enum`, bound, `nullable` and `formats` whose arguments are not written
+  in the source. The compiler does not find them, and a mistake in them now
+  stops the program where the codec is made.
+- **For field names or union tags loaded as data**, check the names for repeats
+  before you build the codec. No function returns this mistake.
 - **To find a mistake in the source**, ask for the schema in a test:
   `codec.schema(user_codec())`. A record's block runs only when the codec is
   used, so a repeated field name, or a wrong enum inside the block, stops the

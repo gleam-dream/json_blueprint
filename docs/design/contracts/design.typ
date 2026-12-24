@@ -202,7 +202,7 @@
         #given[A wrong enum, bound, union, format set or nullable, written in the source.]
         #when[The application calls the constructor.]
         #then[The call panics with a message that names the mistake, before any value or document is seen.]
-        #then[The try functions for enums and bounds return the DefinitionError instead, for labels and bounds loaded as data.]
+        #then[The try functions for enums, bounds, nullable and format sets return the DefinitionError instead, for loaded data such as labels or the codec of a loaded contract. A caller that loads field names or union tags checks them for repeats first.]
       ]
       #behavior(title: "A mistake inside a record stops at its first use", level: "boundary", area: "Constructor acceptance")[
         #given[A record whose block repeats a field name, checks at no field, or holds a wrong constructor.]

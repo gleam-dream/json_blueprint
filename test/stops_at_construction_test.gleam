@@ -140,6 +140,42 @@ pub fn loaded_labels_and_bounds_give_an_error_test() {
   assert codec.decode_json(labels, "\"b\"") == Ok(2)
 }
 
+/// The codec of a contract loaded from a document with these members.
+fn loaded(members: String) -> Codec(contract.ValidatedValue) {
+  let dialect = "\"$schema\":\"https://json-schema.org/draft/2020-12/schema\""
+  let assert Ok(found) =
+    contract.parse("{" <> dialect <> members <> "}", value.default_limits())
+  contract.value_codec(found)
+}
+
+fn either(
+  one: Codec(a),
+  other: Codec(b),
+) -> Result(Codec(Bool), codec.DefinitionError) {
+  codec.try_formats({
+    use _ <- codec.format(one, fn(_) { True })
+    use _ <- codec.format(other, fn(_) { False })
+    codec.format_of(fn(_) { panic })
+  })
+}
+
+/// The codec of a loaded contract is loaded data too.
+pub fn a_loaded_contract_gives_an_error_test() {
+  let or_null = loaded(",\"anyOf\":[{\"type\":\"null\"},{\"type\":\"string\"}]")
+  assert codec.try_nullable(or_null) == Error(codec.NestedNullable)
+  assert codec.try_nullable(loaded("")) == Error(codec.NestedNullable)
+  let assert Ok(text) = codec.try_nullable(loaded(",\"type\":\"string\""))
+  assert codec.decode_json(text, "null") == Ok(option.None)
+
+  assert either(codec.string(), or_null)
+    == Error(codec.OverlappingFormats(0, 1))
+  assert codec.try_formats(codec.format_of(fn(_: Int) { panic }))
+    == Error(codec.EmptyFormats)
+  let assert Ok(set) = either(codec.int(), or_null)
+  assert codec.decode_json(set, "1") == Ok(True)
+  assert codec.decode_json(set, "null") == Ok(False)
+}
+
 fn repeated() -> Codec(Int) {
   use <- codec.record
   use a <- codec.field("a", codec.int(), get: fn(n: Int) { n })

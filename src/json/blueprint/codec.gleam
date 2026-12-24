@@ -91,9 +91,11 @@
 //// used, so a mistake inside it panics at the first `decode`, `encode` or
 //// `schema`, whatever the JSON holds. Ask for the `schema` of each codec in a
 //// test to find those.
-//// For labels and bounds known only when the program runs, such as labels
-//// loaded from a database, `try_string_enum`, `try_integer_between` and
-//// `try_number_between` return a `DefinitionError` instead.
+//// For parts known only when the program runs, such as labels loaded from a
+//// database or the codec of a loaded contract, `try_string_enum`,
+//// `try_integer_between`, `try_number_between`, `try_nullable` and
+//// `try_formats` return a `DefinitionError` instead. Check field names and
+//// union tags from data for repeats before you build with them.
 ////
 //// `DecodeError` and `EncodeError` are `{path, reason}` records, rendered
 //// by `describe_decode_error` and `describe_encode_error`: the library owns
@@ -1515,10 +1517,22 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
 /// A `custom` codec without a schema cannot be checked where it is defined;
 /// `Some(x)` whose inner encoding is `null` fails with `NullInsideNullable`.
 pub fn nullable(inner: Codec(a)) -> Codec(Option(a)) {
+  or_stop(try_nullable(inner))
+}
+
+/// `nullable` for a codec known only when the program runs, such as
+/// `contract.value_codec` of a loaded contract: a codec whose JSON can already
+/// be `null` is an error.
+pub fn try_nullable(
+  inner: Codec(a),
+) -> Result(Codec(Option(a)), DefinitionError) {
   case inner.accepts_null {
-    True -> definition_panic(NestedNullable)
-    False -> Nil
+    True -> Error(NestedNullable)
+    False -> Ok(sound_nullable(inner))
   }
+}
+
+fn sound_nullable(inner: Codec(a)) -> Codec(Option(a)) {
   Codec(True, fn() {
     let inner_ops = ops(inner)
     let encode_inner = inner_ops.encode
@@ -2490,11 +2504,28 @@ type Format(t) {
 /// passes on; a value tagged by another `union` or `formats` panics when it
 /// is encoded.
 pub fn formats(formats: Formats(t)) -> Codec(t) {
-  let Formats(formats:, select:) = formats
+  or_stop(try_formats(formats))
+}
+
+/// `formats` for a set with a format known only when the program runs, such as
+/// `contract.value_codec` of a loaded contract: an empty set or two formats
+/// that can match one document are an error. A mistake inside a record of a
+/// format still panics.
+pub fn try_formats(formats: Formats(t)) -> Result(Codec(t), DefinitionError) {
   // Checked here, once: a schema comparison on every use costs more than the
   // conversion itself.
-  let definitions = format_definitions(formats)
-  ensure(formats_defect(list.map(definitions, option.from_result)))
+  let definitions = format_definitions(formats.formats)
+  case formats_defect(list.map(definitions, option.from_result)) {
+    Some(error) -> Error(error)
+    None -> Ok(sound_formats(formats, definitions))
+  }
+}
+
+fn sound_formats(
+  formats: Formats(t),
+  definitions: List(Result(Tree, List(Unopened))),
+) -> Codec(t) {
+  let Formats(formats:, select:) = formats
   let accepts_null =
     list.any(definitions, fn(definition) {
       case definition {
