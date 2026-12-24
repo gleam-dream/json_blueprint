@@ -1,5 +1,9 @@
 # Migrating to JSON Blueprint 4.0
 
+This page also describes the next major version, which is not released yet. To
+migrate to version 4, read
+[the guide of 4.0.0](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/docs/MIGRATION.md).
+
 JSON Blueprint 4.0 is a breaking release. Encoding still returns a `Result`, as
 in 3.x; the breaks are a few definition mistakes that 4.0 refuses where a codec
 is defined instead of when a value reaches them, and `contract.value_codec`,
@@ -16,7 +20,8 @@ boundary.
 ## From 4.x to the next major version
 
 Not released yet. The compiler finds the changes in sections 1 to 3, except
-for a type that contains itself. It does not find those in sections 4 and 5.
+for a type that contains itself and for code in comments and documentation. It
+does not find those in sections 4 and 5.
 
 Every version range that ends in `< 5.0.0` must be widened to accept the
 release. Libraries that depend on this package come first and applications
@@ -606,6 +611,10 @@ gleam add json_blueprint@4
 gleam build --warnings-as-errors
 gleam test
 ```
+
+The rest of this part names the replacements of the next major version. Version
+4 has no `codec.record`, `codec.build` and `codec.recursive`; for version 4, read
+[the guide of 4.0.0](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/docs/MIGRATION.md#from-1x).
 
 Run every target your application supports. Update each independently resolved
 example, adapter, and consumer through Gleam as well. Do not replace a historical
