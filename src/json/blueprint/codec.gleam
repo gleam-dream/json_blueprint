@@ -563,11 +563,29 @@ fn all_described(
 }
 
 /// Panic on a definition mistake.
-@internal
-pub fn ensure(defect: Option(DefinitionError)) -> Nil {
+fn ensure(defect: Option(DefinitionError)) -> Nil {
   case defect {
     Some(error) -> definition_panic(error)
     None -> Nil
+  }
+}
+
+/// Panic on a mistake of the record with these fields. The names tell which
+/// record it is, because the panic comes from its first use.
+@internal
+pub fn ensure_record(
+  names: List(String),
+  defect: Option(DefinitionError),
+) -> Nil {
+  case defect, names {
+    None, _ -> Nil
+    Some(error), [] -> stop(error, "; the record has no fields")
+    Some(error), _ ->
+      stop(
+        error,
+        "; the record has the fields "
+          <> string.join(list.map(names, quote), ", "),
+      )
   }
 }
 
@@ -579,9 +597,14 @@ fn or_stop(made: Result(Codec(a), DefinitionError)) -> Codec(a) {
 }
 
 fn definition_panic(error: DefinitionError) -> b {
+  stop(error, "")
+}
+
+fn stop(error: DefinitionError, where: String) -> b {
   panic as {
     "json_blueprint: invalid codec definition: "
     <> describe_definition_error(error)
+    <> where
   }
 }
 
@@ -1922,8 +1945,9 @@ fn nested(limit: Int, open: fn() -> a, too_deep: fn() -> a) -> a
 fn record_ops(record: Record(r)) -> Ops(r) {
   let identity = new_identity()
   let Parts(fields:, construct:, checks:) = record.parts(identity, 1)
-  ensure({
-    use <- option.lazy_or(repeated_field(names(fields)))
+  let names = names(fields)
+  ensure_record(names, {
+    use <- option.lazy_or(repeated_field(names))
     misplaced_check(checks, fields)
   })
   let members = list.map(fields, fn(field) { field.ops() })
@@ -1951,7 +1975,7 @@ fn record_ops(record: Record(r)) -> Ops(r) {
           use Nil <- result.try(case used == list.length(present) {
             True -> Ok(Nil)
             // A member was not used: name it, as an unknown or repeated key.
-            False -> check_members(present, names(fields), [])
+            False -> check_members(present, names, [])
           })
           checked(make(values), checks)
         }
@@ -1970,7 +1994,7 @@ fn record_ops(record: Record(r)) -> Ops(r) {
           ))
           use Nil <- result.try(case used == list.length(present) {
             True -> Ok(Nil)
-            False -> check_native_members(present, names(fields))
+            False -> check_native_members(present, names)
           })
           checked(make(values), checks)
         }

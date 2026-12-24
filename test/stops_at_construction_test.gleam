@@ -262,3 +262,33 @@ pub fn a_recursive_codec_answers_that_it_has_no_schema_test() {
   assert codec.schema_json(tree) == Error(codec.UnknownSchema)
   let assert Error(codec.UnknownSchema) = contract.from_codec(tree)
 }
+
+/// A mistake in a record names the record by its fields, because the panic
+/// comes from the first use and not from the line that made it.
+pub fn a_wrong_record_is_named_by_its_fields_test() {
+  let stopped = "json_blueprint: invalid codec definition: "
+  let person = {
+    use <- codec.record
+    use id <- codec.field("id", codec.int(), get: fn(n: Int) { n })
+    use _ <- codec.field("name", codec.string(), get: fn(_) { "" })
+    use _ <- codec.field("id", codec.int(), get: fn(n) { n })
+    codec.build(id)
+  }
+  assert panic_message(fn() { codec.schema(codec.list(person)) })
+    == Ok(
+      stopped
+      <> "field \"id\" appears twice; the record has the fields "
+      <> "\"id\", \"name\", \"id\"",
+    )
+  let empty =
+    codec.record(fn() {
+      codec.build(fn(_) { Nil })
+      |> codec.verify(at: "id", check: fn(_) { Ok(Nil) })
+    })
+  assert panic_message(fn() { codec.schema(empty) })
+    == Ok(
+      stopped
+      <> codec.describe_definition_error(codec.CheckAtNoField("id"))
+      <> "; the record has no fields",
+    )
+}

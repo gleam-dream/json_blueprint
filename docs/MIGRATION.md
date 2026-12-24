@@ -408,7 +408,8 @@ could stay hidden behind an empty list or an absent field.
   past a part without a schema and inside `codec.recursive`.
 
 What a caller sees at each call. "Stops" is a panic whose message begins with
-`json_blueprint: invalid codec definition:` and names the mistake. It is never
+`json_blueprint: invalid codec definition:` and names the mistake. For a repeated
+field name or a check at no field, it also names the record's fields. It is never
 an error value.
 
 | Call | A record with a mistake inside | A sound codec that holds `codec.recursive` |

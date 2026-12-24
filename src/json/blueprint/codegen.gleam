@@ -550,7 +550,7 @@ pub fn combine(
 /// A closed object of the properties.
 pub fn object(properties: Properties(a, a)) -> Definition(a) {
   let Properties(build, object_type, names, lower_properties) = properties
-  codec.ensure(codec.repeated_field(names))
+  codec.ensure_record(names, codec.repeated_field(names))
   // One stored closure holds the property builders; the record codec they
   // make captures a getter in several closures, so it is built on use.
   let runtime_codec =

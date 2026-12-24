@@ -207,7 +207,7 @@
       #behavior(title: "A mistake inside a record stops at its first use", level: "boundary", area: "Constructor acceptance")[
         #given[A record whose block repeats a field name, checks at no field, or holds a wrong constructor.]
         #when[The application converts through the record, or through a codec that opens it, or asks for the schema.]
-        #then[The program panics whatever the document holds. A union opens only the selected variant's record, and schema opens every record, also inside recursive.]
+        #then[The program panics whatever the document holds, and the message of a mistake in the record's own fields or checks names the record's fields. A union opens only the selected variant's record, and schema opens every record, also inside recursive.]
       ]
       #behavior(title: "Encoding fails with a typed error", level: "boundary", area: "Constructor acceptance")[
         #given[A codec without a definition mistake and a native value it cannot write.]

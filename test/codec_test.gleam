@@ -841,7 +841,7 @@ pub fn a_mistaken_definition_panics_with_the_key_at_first_use_test() {
   }
   panic_message(fn() { codec.encode(repeated, #(1, 2)) })
   |> should.equal(Ok(
-    "json_blueprint: invalid codec definition: field \"id\" appears twice",
+    "json_blueprint: invalid codec definition: field \"id\" appears twice; the record has the fields \"id\", \"id\"",
   ))
   panic_message(fn() { codec.schema(codec.integer_between(3, 1)) })
   |> should.equal(Ok(
@@ -862,7 +862,9 @@ pub fn duplicate_record_fields_panic_on_both_decode_paths_test() {
   list.each(["{\"id\":1}", "{\"id\":1,\"extra\":2}"], fn(text) {
     let assert Ok(raw) = value.parse(text, value.default_limits())
     let expected =
-      Ok("json_blueprint: invalid codec definition: field \"id\" appears twice")
+      Ok(
+        "json_blueprint: invalid codec definition: field \"id\" appears twice; the record has the fields \"id\", \"id\"",
+      )
     panic_message(fn() { codec.decode_json(repeated, text) })
     |> should.equal(expected)
     panic_message(fn() { codec.decode(repeated, raw) })
@@ -880,7 +882,9 @@ pub fn duplicate_optional_fields_panic_even_when_absent_test() {
   list.each(["{}", "{\"id\":1}", "{\"id\":1,\"extra\":2}"], fn(text) {
     let assert Ok(raw) = value.parse(text, value.default_limits())
     let expected =
-      Ok("json_blueprint: invalid codec definition: field \"id\" appears twice")
+      Ok(
+        "json_blueprint: invalid codec definition: field \"id\" appears twice; the record has the fields \"id\", \"id\"",
+      )
     panic_message(fn() { codec.decode_json(repeated, text) })
     |> should.equal(expected)
     panic_message(fn() { codec.decode(repeated, raw) })
@@ -896,7 +900,9 @@ pub fn duplicate_optional_fields_panic_on_encoding_test() {
     codec.build(fn(row) { #(a(row), b(row)) })
   }
   let expected =
-    Ok("json_blueprint: invalid codec definition: field \"id\" appears twice")
+    Ok(
+      "json_blueprint: invalid codec definition: field \"id\" appears twice; the record has the fields \"id\", \"id\"",
+    )
   list.each(
     [#(None, None), #(Some(1), None), #(None, Some(2)), #(Some(1), Some(2))],
     fn(record) {
