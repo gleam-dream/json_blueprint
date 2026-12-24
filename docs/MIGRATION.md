@@ -192,6 +192,45 @@ When the finished value does not hold the field that the check needs, such as a
 format name beside a list of messages, build a pair, verify the pair and map it:
 `codec.map(stored, decode: fn(pair) { pair.1 }, encode: ...)`.
 
+#### A value that two fields make, and that a function can refuse
+
+`codec.map` cannot fail. Build a pair, name the field of the error with
+`verify`, and make the value with `try_map`:
+
+```gleam
+// 4.x
+use currency <- codec.field("currency", codec.string(), get: fn(m) { m.currency })
+use money <- codec.field("cents", cents_of(currency), get: fn(m) { m })
+codec.success(money)
+
+// next
+pub fn money_codec() -> Codec(Money) {
+  codec.record(fn() {
+    use currency <- codec.field("currency", codec.string(), get: fn(pair) {
+      let #(currency, _) = pair
+      currency
+    })
+    use cents <- codec.field("cents", codec.int(), get: fn(pair) {
+      let #(_, cents) = pair
+      cents
+    })
+    codec.build(fn(row) { #(currency(row), cents(row)) })
+    |> codec.verify(at: "cents", check: fn(pair) {
+      money(pair.0, pair.1) |> result.replace(Nil)
+    })
+  })
+  |> codec.try_map(
+    decode: fn(pair) { money(pair.0, pair.1) },
+    encode: fn(money: Money) { Ok(#(money.currency, money.cents)) },
+    placeholder: Money("EUR", 0),
+  )
+}
+```
+
+`money` returns `Result(Money, String)`. It runs twice on decoding and once on
+encoding. Without `verify` the codec reads the same documents, and the error has
+the path of the record.
+
 #### A shape chosen by a decoded value
 
 A field such as `kind` decided in 4.x which fields came next. To keep the JSON,

@@ -4,6 +4,7 @@
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, Some}
+import gleam/result
 import gleam/string
 import json/blueprint/codec.{type Codec}
 
@@ -71,6 +72,39 @@ fn total_matches(basket: Basket) -> Result(Nil, String) {
     True -> Ok(Nil)
     False -> Error("not the sum of the items")
   }
+}
+
+pub type Money {
+  Money(currency: String, cents: Int)
+}
+
+fn money(currency: String, cents: Int) -> Result(Money, String) {
+  case currency, cents % 100 {
+    "JPY", rest if rest != 0 -> Error("JPY has no cents")
+    _, _ -> Ok(Money(currency:, cents:))
+  }
+}
+
+pub fn money_codec() -> Codec(Money) {
+  codec.record(fn() {
+    use currency <- codec.field("currency", codec.string(), get: fn(pair) {
+      let #(currency, _) = pair
+      currency
+    })
+    use cents <- codec.field("cents", codec.int(), get: fn(pair) {
+      let #(_, cents) = pair
+      cents
+    })
+    codec.build(fn(row) { #(currency(row), cents(row)) })
+    |> codec.verify(at: "cents", check: fn(pair) {
+      money(pair.0, pair.1) |> result.replace(Nil)
+    })
+  })
+  |> codec.try_map(
+    decode: fn(pair) { money(pair.0, pair.1) },
+    encode: fn(money: Money) { Ok(#(money.currency, money.cents)) },
+    placeholder: Money("EUR", 0),
+  )
 }
 
 pub type Payment {
@@ -188,6 +222,15 @@ pub fn a_check_of_one_field_against_another_test() {
     == Error(codec.DecodeError(
       [codec.Field("total")],
       codec.Custom("not the sum of the items"),
+    ))
+}
+
+pub fn a_value_that_two_fields_make_or_refuse_test() {
+  holds(money_codec(), Money("EUR", 5), "{\"currency\":\"EUR\",\"cents\":5}")
+  assert codec.decode_json(money_codec(), "{\"currency\":\"JPY\",\"cents\":5}")
+    == Error(codec.DecodeError(
+      [codec.Field("cents")],
+      codec.Custom("JPY has no cents"),
     ))
 }
 
