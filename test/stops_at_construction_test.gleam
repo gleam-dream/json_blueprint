@@ -93,6 +93,9 @@ pub fn a_nullable_of_a_nullable_stops_test() {
   stopped(codec.value())
   stopped(codec.describe(codec.nullable(codec.int()), "x"))
   stopped(codec.map(codec.nullable(codec.int()), fn(x) { x }, fn(x) { x }))
+  stopped(codec.try_map(codec.nullable(codec.int()), Ok, Ok, option.None))
+  let assert Ok(or_null) = codec.schema(codec.nullable(codec.int()))
+  stopped(without_input(option.Some(or_null)))
 }
 
 fn without_input(schema: Option(codec.Schema)) -> Codec(Nil) {
