@@ -73,6 +73,42 @@ fn total_matches(basket: Basket) -> Result(Nil, String) {
   }
 }
 
+pub type Payment {
+  Card(number: String)
+  Cash(amount: Int)
+}
+
+pub fn payment_codec() -> Codec(Payment) {
+  codec.formats({
+    use card <- codec.format(card_codec(), Card)
+    use cash <- codec.format(cash_codec(), Cash)
+    codec.format_of(fn(payment) {
+      case payment {
+        Card(number:) -> card(number)
+        Cash(amount:) -> cash(amount)
+      }
+    })
+  })
+}
+
+fn card_codec() -> Codec(String) {
+  use <- codec.record
+  use _ <- codec.field("kind", only("card"), get: fn(_) { Nil })
+  use number <- codec.field("number", codec.string(), get: fn(n) { n })
+  codec.build(fn(row) { number(row) })
+}
+
+fn cash_codec() -> Codec(Int) {
+  use <- codec.record
+  use _ <- codec.field("kind", only("cash"), get: fn(_) { Nil })
+  use amount <- codec.field("amount", codec.int(), get: fn(n) { n })
+  codec.build(fn(row) { amount(row) })
+}
+
+fn only(kind: String) -> Codec(Nil) {
+  codec.string_enum([#(kind, Nil)])
+}
+
 fn answers_codec(names: List(String)) -> Codec(List(Int)) {
   use <- codec.record
   answers(names, 0, [])
@@ -144,6 +180,17 @@ pub fn a_check_of_one_field_against_another_test() {
       [codec.Field("total")],
       codec.Custom("not the sum of the items"),
     ))
+}
+
+/// The two texts are what 4.0.0 writes for a record that chose its fields by
+/// `kind`.
+pub fn a_shape_chosen_by_a_field_keeps_its_json_test() {
+  holds(payment_codec(), Card("4"), "{\"kind\":\"card\",\"number\":\"4\"}")
+  holds(payment_codec(), Cash(5), "{\"kind\":\"cash\",\"amount\":5}")
+  let assert Error(codec.DecodeError([], codec.NoMatchingFormat([_, _]))) =
+    codec.decode_json(payment_codec(), "{\"kind\":\"card\",\"amount\":5}")
+  let assert Ok(schema) = codec.schema_json(payment_codec())
+  assert string.contains(schema, "\"anyOf\"")
 }
 
 pub fn fields_made_from_a_list_test() {

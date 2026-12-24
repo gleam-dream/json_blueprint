@@ -45,8 +45,11 @@ pub fn user_codec() -> Codec(User) {
 }
 ```
 
-The JSON, the errors and their paths do not change, with the two exceptions
-under [a check of one field against another](#a-check-of-one-field-against-another).
+The JSON does not change. The errors and their paths do not change either, with
+the two exceptions under
+[a check of one field against another](#a-check-of-one-field-against-another)
+and the one under
+[a shape chosen by a decoded value](#a-shape-chosen-by-a-decoded-value).
 
 In 4.x a later field could be built from an earlier value, such as
 `codec.integer_between(0, max)`. The published schema then described the
@@ -191,9 +194,53 @@ format name beside a list of messages, build a pair, verify the pair and map it:
 
 #### A shape chosen by a decoded value
 
-A `case` over a field becomes `codec.union`. If the shape is truly free,
-`codec.custom` without a schema says so. A `case` over a parameter of the
-function stays: end each branch in `build`.
+A field such as `kind` decided in 4.x which fields came next. To keep the JSON,
+write one record for each kind, whose `kind` has one label, and join them with
+`codec.formats`:
+
+```gleam
+// 4.x, for {"kind":"card","number":"4"} and {"kind":"cash","amount":5}
+use kind <- codec.field("kind", codec.string(), get: kind_of)
+case kind {
+  "card" -> ..
+  _ -> ..
+}
+
+// next
+pub fn payment_codec() -> Codec(Payment) {
+  codec.formats({
+    use card <- codec.format(card_codec(), Card)
+    use cash <- codec.format(cash_codec(), Cash)
+    codec.format_of(fn(payment) {
+      case payment {
+        Card(number:) -> card(number)
+        Cash(amount:) -> cash(amount)
+      }
+    })
+  })
+}
+
+fn card_codec() -> Codec(String) {
+  use <- codec.record
+  use _ <- codec.field("kind", only("card"), get: fn(_) { Nil })
+  use number <- codec.field("number", codec.string(), get: fn(n) { n })
+  codec.build(fn(row) { number(row) })
+}
+
+fn only(kind: String) -> Codec(Nil) {
+  codec.string_enum([#(kind, Nil)])
+}
+```
+
+`cash_codec` is written like `card_codec`. A document that fits no kind fails
+with `NoMatchingFormat`, which holds the failure of each kind.
+
+`codec.union` changes the JSON: `{"kind":"card","number":"4"}` becomes
+`{"tag":"card","value":{"number":"4"}}`, and documents in the old form are
+refused. Use it only when no document in the old form is stored or sent.
+
+If the shape is truly free, `codec.custom` without a schema says so. A `case`
+over a parameter of the function stays: end each branch in `build`.
 
 #### Fields made from a list
 

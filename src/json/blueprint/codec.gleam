@@ -1610,7 +1610,9 @@ type MemberOps(r) {
 ///
 /// Each field hands over a reader, not a value, so a document can never
 /// change the record's fields, bounds or labels: the schema is the shape
-/// that is enforced. When a tag decides the shape, use `union`.
+/// that is enforced. When a field such as `kind` decides the shape, write one
+/// record for each kind and join them with `formats`; `union` writes a tagged
+/// envelope of its own.
 ///
 /// The block runs again each time the codec is used, so it must be pure.
 /// Make a codec that is costly to build, such as a run-time enum, before
