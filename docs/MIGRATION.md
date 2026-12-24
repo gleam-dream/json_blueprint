@@ -189,8 +189,16 @@ is reported before it. It always runs on encoding too, before any field is
 encoded.
 
 When the finished value does not hold the field that the check needs, such as a
-format name beside a list of messages, build a pair, verify the pair and map it:
-`codec.map(stored, decode: fn(pair) { pair.1 }, encode: ...)`.
+format name beside a list of messages, build a pair, verify the pair and map it.
+On encoding, derive the name from the value:
+
+```gleam
+codec.map(stored, decode: fn(pair) { pair.1 }, encode: fn(messages) {
+  #(format_name(messages), messages)
+})
+```
+
+If the name cannot be derived from the value, keep it in the value.
 
 #### A value that two fields make, and that a function can refuse
 
