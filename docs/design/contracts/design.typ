@@ -256,7 +256,7 @@
     ]
     #subsection(title: "Types that contain themselves")[
       #points(
-        [recursive takes the function that makes a codec and calls it only when a value reaches the codec or its schema is asked for, so a record or a union can hold itself. The profile has no references, so such a codec has no schema and cannot describe a tool's input. Asking for the schema opens each inner codec once, at most 128 of them, so a mistake inside panics there instead of waiting for a value. The parser's depth bound limits how deep a document nests. #adr(28)],
+        [recursive takes the function that makes a codec and calls it only when a value reaches the codec or its schema is asked for, so a record or a union can hold itself. The profile has no references, so such a codec has no schema and cannot describe a tool's input. Asking for the schema opens each inner codec once, at most 128 of them, so a mistake inside panics there instead of waiting for a value. It then makes the codec's placeholder, so a union whose first variant needs the union itself panics there instead of at the first document that decoder refuses. The parser's depth bound limits how deep a document nests. #adr(28)],
         [Opening a record counts the records open around it, in the process on Erlang and in the module on JavaScript, and the count goes back when the record closes, also by a panic that a caller catches. It guards against a definition without an end, so it does not depend on the document.],
       )
       #behavior(title: "A record that contains itself stops", level: "boundary", area: "Types that contain themselves")[

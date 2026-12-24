@@ -420,6 +420,11 @@ until a value reaches it or somebody asks for the schema. For a type that
 contains itself, `schema` still stops at a mistake inside, and answers
 `Error(UnknownSchema)` only when there is none.
 
+`codec.decoder` needs a placeholder value for a document that it refuses, and
+the placeholder of a union is its first variant. A union whose first variant
+needs the union itself has none. `schema` stops for such a codec, so a test
+finds it before a wrong document does. Put another variant first.
+
 **For a library that takes a codec to define a tool:** ask for the schema when
 the tool is defined. `Error(UnknownSchema)` is an answer to handle: the codec
 converts values but cannot describe them, so refuse the tool with your own

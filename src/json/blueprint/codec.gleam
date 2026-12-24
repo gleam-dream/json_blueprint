@@ -670,7 +670,9 @@ fn value_to_json(
 ///
 /// The parser that produced the data owns duplicate keys, number precision
 /// and size limits; see `value.decoder`. A failure is one `decode.DecodeError`
-/// whose `expected` is the `describe_decode_error` text.
+/// whose `expected` is the `describe_decode_error` text. A failure needs the
+/// codec's `placeholder`; ask for the `schema` in a test to find a codec whose
+/// placeholder has no end.
 pub fn decoder(codec: Codec(a)) -> decode.Decoder(a) {
   value.decoder()
   |> decode.then(fn(raw) {
@@ -715,13 +717,20 @@ pub fn placeholder(codec: Codec(a)) -> a {
 /// `custom` without a schema or a `recursive`.
 ///
 /// This opens every record of the codec, also inside a `recursive`, and
-/// panics on a mistake in one. A library that needs a schema, for a tool's
-/// input for example, asks for it when the tool is defined.
+/// panics on a mistake in one. For a codec that holds a `recursive`, it also
+/// makes the placeholder, and panics when the placeholder has no end. A library
+/// that needs a schema, for a tool's input for example, asks for it when the
+/// tool is defined.
 pub fn schema(codec: Codec(a)) -> Result(Schema, SchemaError) {
-  case ops(codec).definition() {
-    Ok(found) -> Ok(Schema(found))
+  let found = ops(codec)
+  case found.definition() {
+    Ok(tree) -> Ok(Schema(tree))
+    Error([]) -> Error(UnknownSchema)
     Error(unopened) -> {
       open_each(unopened, [])
+      // `decoder` makes it for a document that it refuses. Here it stops
+      // first when it has no end.
+      let _ = found.placeholder()
       Error(UnknownSchema)
     }
   }
@@ -1856,8 +1865,12 @@ pub fn verify(
 ///
 /// The schema profile has no references, so a codec that holds a `recursive`
 /// has no schema: `schema` returns `UnknownSchema`, after it has opened what
-/// is inside to find a mistake. How deep a document may
-/// nest is the parser's limit.
+/// is inside to find a mistake. How deep a document may nest is the parser's
+/// limit.
+///
+/// The placeholder of a union is its first variant, so the first variant must
+/// not need the union itself. Otherwise `schema` panics, and so do
+/// `placeholder` and a `decoder` that refuses a document.
 pub fn recursive(make: fn() -> Codec(a)) -> Codec(a) {
   use <- never_null
   Ops(
