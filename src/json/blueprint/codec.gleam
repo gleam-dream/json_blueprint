@@ -741,11 +741,18 @@ pub fn placeholder(codec: Codec(a)) -> a {
 /// The codec's schema, or `Error(UnknownSchema)` for a codec that holds a
 /// `custom` without a schema or a `recursive`.
 ///
-/// This opens every record of the codec, also inside a `recursive`, and
-/// panics on a mistake in one. For a codec that holds a `recursive`, it also
-/// makes the placeholder, and panics when the placeholder has no end. A library
-/// that needs a schema, for a tool's input for example, asks for it when the
-/// tool is defined.
+/// This opens every record of the codec, also inside a `recursive` up to the
+/// limit below, and panics on a mistake in one. For a codec that holds a
+/// `recursive`, it also makes the placeholder, and panics when the placeholder
+/// has no end. A library that needs a schema, for a tool's input for example,
+/// asks for it when the tool is defined.
+///
+/// It opens each function given to `recursive` once, the nearest first, and
+/// at most 128 of them, so a mistake behind more than that is not found. A
+/// function made anew at each opening, such as
+/// `recursive(fn() { tree_codec(labels) })`, counts again each time on
+/// JavaScript, and a few such fields use up the limit. Give `recursive` a named
+/// function, or one closure that is made once and passed in.
 pub fn schema(codec: Codec(a)) -> Result(Schema, SchemaError) {
   let found = ops(codec)
   case found.definition() {
@@ -1899,7 +1906,8 @@ pub fn verify(
 /// `make` runs again for each value that reaches the codec. Pass a codec that
 /// is costly to build, such as a run-time enum, as a parameter:
 /// `codec.recursive(fn() { tree_codec(labels) })`. Made inside `tree_codec`,
-/// it is made again for each value, also before `use <- codec.record`.
+/// it is made again for each value, also before `use <- codec.record`. Without
+/// such a parameter, give the named function, as above; `schema` says why.
 ///
 /// The schema profile has no references, so a codec that holds a `recursive`
 /// has no schema: `schema` returns `UnknownSchema`, after it has opened what

@@ -207,7 +207,7 @@
       #behavior(title: "A mistake inside a record stops at its first use", level: "boundary", area: "Constructor acceptance")[
         #given[A record whose block repeats a field name, checks at no field, or holds a wrong constructor.]
         #when[The application converts through the record, or through a codec that opens it, or asks for the schema.]
-        #then[The program panics whatever the document holds, and the message of a mistake in the record's own fields or checks names the record's fields. A union opens only the selected variant's record, and schema opens every record, also inside recursive.]
+        #then[The program panics whatever the document holds, and the message of a mistake in the record's own fields or checks names the record's fields. A union opens only the selected variant's record, and schema opens every record, also inside recursive up to its limit of openings.]
       ]
       #behavior(title: "Encoding fails with a typed error", level: "boundary", area: "Constructor acceptance")[
         #given[A codec without a definition mistake and a native value it cannot write.]
@@ -256,7 +256,7 @@
     ]
     #subsection(title: "Types that contain themselves")[
       #points(
-        [recursive takes the function that makes a codec and calls it only when a value reaches the codec or its schema is asked for, so a record or a union can hold itself. The profile has no references, so such a codec has no schema and cannot describe a tool's input. Asking for the schema opens each inner codec once, at most 128 of them, so a mistake inside panics there instead of waiting for a value. It then makes the codec's placeholder, so a union whose first variant needs the union itself panics there instead of at the first document that decoder refuses. The parser's depth bound limits how deep a document nests. #adr(28)],
+        [recursive takes the function that makes a codec and calls it only when a value reaches the codec or its schema is asked for, so a record or a union can hold itself. The profile has no references, so such a codec has no schema and cannot describe a tool's input. Asking for the schema opens each inner codec once, at most 128 of them, so a mistake inside panics there instead of waiting for a value. A mistake behind more than 128 openings is not found; on JavaScript a closure made anew at each opening counts again each time. It then makes the codec's placeholder, so a union whose first variant needs the union itself panics there instead of at the first document that decoder refuses. The parser's depth bound limits how deep a document nests. #adr(28)],
         [Opening a record counts the records open around it, in the process on Erlang and in the module on JavaScript, and the count goes back when the record closes, also by a panic that a caller catches. It guards against a definition without an end, so it does not depend on the document.],
       )
       #behavior(title: "A record that contains itself stops", level: "boundary", area: "Types that contain themselves")[

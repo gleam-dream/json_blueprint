@@ -405,7 +405,11 @@ could stay hidden behind an empty list or an absent field.
   `codec.schema(user_codec())`. A record's block runs only when the codec is
   used, so a repeated field name, or a wrong enum inside the block, stops the
   program at the first use of the record. `schema` reads the whole codec, also
-  past a part without a schema and inside `codec.recursive`.
+  past a part without a schema and inside `codec.recursive`. It opens at most 128
+  functions given to `codec.recursive`, the nearest first, so a mistake behind
+  more than that is not found. On JavaScript, `codec.recursive(fn() { .. })`
+  makes another function at each opening, and a few such fields use up the limit.
+  Give `codec.recursive` a named function, or one closure made once.
 
 What a caller sees at each call. "Stops" is a panic whose message begins with
 `json_blueprint: invalid codec definition:` and names the mistake. For a repeated
@@ -422,8 +426,8 @@ an error value.
 
 A mistake inside a union variant's record, or inside `codec.recursive`, waits
 until a value reaches it or somebody asks for the schema. For a type that
-contains itself, `schema` still stops at a mistake inside, and answers
-`Error(UnknownSchema)` only when there is none.
+contains itself, `schema` still stops at a mistake inside, within the limit
+above. Otherwise it answers `Error(UnknownSchema)`.
 
 `codec.decoder` needs a placeholder value for a document that it refuses, and
 the placeholder of a union is its first variant. A union whose first variant
