@@ -243,10 +243,12 @@ fn decoded(
   }
 }
 
-fn defined(outcome: Result(a, codec.DefinitionError)) -> String {
-  case outcome {
+/// Asks for the schema, which finds every definition mistake: it panics with
+/// the mistake, and `case_line` keeps the message.
+fn defined(codec: codec.Codec(a)) -> String {
+  case codec.schema(codec) {
     Ok(_) -> "ok"
-    Error(error) -> "error " <> codec.describe_definition_error(error)
+    Error(codec.UnknownSchema) -> "unknown"
   }
 }
 
@@ -353,7 +355,7 @@ pub fn lines() -> List(String) {
         codec.schema_json(c) |> result.unwrap("unknown")
       }),
       case_line("placeholder", fn() { show_order(codec.placeholder(c)) }),
-      case_line("check", fn() { defined(codec.check(c)) }),
+      case_line("check", fn() { defined(c) }),
       case_line("view", fn() {
         let assert Ok(schema) = codec.schema(c)
         view_kind(codec.view(schema))
@@ -394,20 +396,22 @@ pub fn lines() -> List(String) {
 }
 
 fn definition_cases() -> List(String) {
-  let repeated_field = {
+  let repeated_field = fn() {
     use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(x: #(Int, Int)) { x.0 })
     use b <- codec.field("a", codec.int(), get: fn(x: #(Int, Int)) { x.1 })
     codec.build(fn(row) { #(a(row), b(row)) })
   }
-  let repeated_label = codec.string_enum([#("x", 1), #("y", 2), #("x", 3)])
-  let repeated_value = codec.string_enum([#("x", 1), #("y", 1)])
-  let misplaced_check = {
+  let repeated_label = fn() {
+    codec.string_enum([#("x", 1), #("y", 2), #("x", 3)])
+  }
+  let repeated_value = fn() { codec.string_enum([#("x", 1), #("y", 1)]) }
+  let misplaced_check = fn() {
     use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(x: Int) { x })
     codec.build(a) |> codec.verify(at: "b", check: fn(_) { Ok(Nil) })
   }
-  let later_mistakes = {
+  let later_mistakes = fn() {
     use <- codec.record
     use a <- codec.field("a", codec.int(), get: fn(x: #(Int, Int, Int)) { x.0 })
     use b <- codec.field(
@@ -422,7 +426,7 @@ fn definition_cases() -> List(String) {
     )
     codec.build(fn(row) { #(a(row), b(row), c(row)) })
   }
-  let repeated_tag =
+  let repeated_tag = fn() {
     codec.union({
       use x <- codec.variant("x", codec.int(), Circle)
       use y <- codec.variant("x", codec.int(), Square)
@@ -435,52 +439,41 @@ fn definition_cases() -> List(String) {
         }
       })
     })
+  }
   [
-    case_line("check repeated field", fn() {
-      defined(codec.check(repeated_field))
-    }),
+    case_line("check repeated field", fn() { defined(repeated_field()) }),
     case_line("encode repeated field", fn() {
-      encoded(codec.encode_json(repeated_field, #(1, 2)))
+      encoded(codec.encode_json(repeated_field(), #(1, 2)))
     }),
     case_line("decode repeated field", fn() {
-      decoded(codec.decode_json(repeated_field, "{\"a\":1}"), fn(_) { "" })
+      decoded(codec.decode_json(repeated_field(), "{\"a\":1}"), fn(_) { "" })
     }),
-    case_line("check repeated label", fn() {
-      defined(codec.check(repeated_label))
-    }),
+    case_line("check repeated label", fn() { defined(repeated_label()) }),
     case_line("decode repeated label", fn() {
-      decoded(codec.decode_json(repeated_label, "\"y\""), int.to_string)
+      decoded(codec.decode_json(repeated_label(), "\"y\""), int.to_string)
     }),
-    case_line("check repeated value", fn() {
-      defined(codec.check(repeated_value))
-    }),
-    case_line("check misplaced check", fn() {
-      defined(codec.check(misplaced_check))
-    }),
+    case_line("check repeated value", fn() { defined(repeated_value()) }),
+    case_line("check misplaced check", fn() { defined(misplaced_check()) }),
     case_line("encode misplaced check", fn() {
-      encoded(codec.encode_json(misplaced_check, 1))
+      encoded(codec.encode_json(misplaced_check(), 1))
     }),
-    case_line("check later mistakes", fn() {
-      defined(codec.check(later_mistakes))
-    }),
+    case_line("check later mistakes", fn() { defined(later_mistakes()) }),
     case_line("placeholder later mistakes", fn() {
-      let #(a, b, c) = codec.placeholder(later_mistakes)
+      let #(a, b, c) = codec.placeholder(later_mistakes())
       ints([a, b, c])
     }),
-    case_line("check repeated tag", fn() { defined(codec.check(repeated_tag)) }),
+    case_line("check repeated tag", fn() { defined(repeated_tag()) }),
     case_line("encode repeated tag", fn() {
-      encoded(codec.encode_json(repeated_tag, Empty))
+      encoded(codec.encode_json(repeated_tag(), Empty))
     }),
     case_line("check reversed bounds", fn() {
-      defined(codec.check(codec.integer_between(3, 1)))
+      defined(codec.integer_between(3, 1))
     }),
     case_line("check empty union", fn() {
-      defined(codec.check(codec.union(codec.match(fn(_: Int) { panic }))))
+      defined(codec.union(codec.match(fn(_: Int) { panic })))
     }),
     case_line("check empty enum", fn() {
-      defined(codec.check(
-        codec.string_enum([]) |> codec.map(fn(x: Int) { x }, fn(x) { x }),
-      ))
+      defined(codec.string_enum([]) |> codec.map(fn(x: Int) { x }, fn(x) { x }))
     }),
   ]
 }
@@ -757,7 +750,7 @@ fn composite_cases() -> List(String) {
     case_line("composite list schema", fn() {
       codec.schema_json(lc) |> result.unwrap("unknown")
     }),
-    case_line("composite list check", fn() { defined(codec.check(lc)) }),
+    case_line("composite list check", fn() { defined(lc) }),
     case_line("composite list decoder", fn() {
       case json.parse(two, codec.decoder(lc)) {
         Ok(l) -> "ok " <> int.to_string(list.length(l))
@@ -816,30 +809,26 @@ fn composite_cases() -> List(String) {
       <> encoded(codec.encode_json(p, #(Some(good), 2)))
     }),
     case_line("composite check nested list bounds", fn() {
-      defined(codec.check(codec.list(codec.integer_between(3, 1))))
+      defined(codec.list(codec.integer_between(3, 1)))
     }),
     case_line("composite check pair mistakes", fn() {
-      defined(
-        codec.check(codec.pair(
-          codec.string_enum([#("a", 1), #("a", 2)]),
-          codec.integer_between(3, 1),
-        )),
-      )
+      defined(codec.pair(
+        codec.string_enum([#("a", 1), #("a", 2)]),
+        codec.integer_between(3, 1),
+      ))
     }),
     case_line("composite check union payload mistake", fn() {
       defined(
-        codec.check(
-          codec.union({
-            use a <- codec.variant("a", codec.integer_between(3, 1), Circle)
-            use b <- codec.variant("a", codec.int(), Square)
-            codec.match(fn(s) {
-              case s {
-                Circle(r) -> a(r)
-                _ -> b(1)
-              }
-            })
-          }),
-        ),
+        codec.union({
+          use a <- codec.variant("a", codec.integer_between(3, 1), Circle)
+          use b <- codec.variant("a", codec.int(), Square)
+          codec.match(fn(s) {
+            case s {
+              Circle(r) -> a(r)
+              _ -> b(1)
+            }
+          })
+        }),
       )
     }),
     case_line("composite encode nested list bounds", fn() {
@@ -873,7 +862,7 @@ fn composite_cases() -> List(String) {
       |> result.unwrap("unknown")
     }),
     case_line("composite describe record check", fn() {
-      defined(codec.check(codec.describe(order_codec(), "d")))
+      defined(codec.describe(order_codec(), "d"))
     }),
   ]
 }
@@ -912,7 +901,7 @@ fn union_cases_later() -> List(String) {
       <> encoded(codec.encode_json(built_tag, Empty))
     }),
     case_line("adr-0018 check of a union given a foreign tag", fn() {
-      defined(codec.check(foreign))
+      defined(foreign)
     }),
     case_line("adr-0018 foreign tag names every tag", fn() {
       encoded(codec.encode_json(foreign, Empty))

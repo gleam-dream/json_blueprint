@@ -154,6 +154,16 @@ fn plan(schema: Tree) -> Plan {
   }
 }
 
+/// Whether the contract accepts `null`, read without making its schema.
+fn plan_accepts_null(plan: Plan) -> Bool {
+  case plan {
+    PlanDescribed(_, inner) -> plan_accepts_null(inner)
+    PlanNullable(_) | PlanAny -> True
+    PlanFormats(formats) -> list.any(formats, plan_accepts_null)
+    _ -> False
+  }
+}
+
 /// The normalized schema a plan was made from.
 fn plan_tree(plan: Plan) -> Tree {
   case plan {
@@ -402,7 +412,7 @@ pub fn decoder(
 pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
   // One stored closure holds the contract; its encode, decode and schema are
   // built from it when the codec is used.
-  use <- codec.deferred
+  use <- codec.deferred(accepts_null: plan_accepts_null(contract.plan))
   let tree = plan_tree(contract.plan)
   codec.custom_with(
     encode: fn(validated: ValidatedValue) {

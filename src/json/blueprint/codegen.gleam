@@ -8,7 +8,8 @@
 //// generated source must call them. `runtime` returns the definition's codec.
 //// `compile` returns a `GeneratedModule` whose content the caller writes
 //// under `src/` and formats with `gleam format`. A definition mistake, such as
-//// a property named twice, is a `CompileError`.
+//// a property named twice, panics in the call that makes it, except that
+//// `string_enum` returns one in its labels as `InvalidDefinition`.
 ////
 //// The content is not formatted and the committed file is, so comparing the
 //// two directly always reports a difference. To check that a committed module
@@ -317,7 +318,7 @@ pub fn bool() -> Definition(Bool) {
 }
 
 /// An integer from `min` to `max` inclusive. Reversed bounds are a
-/// definition mistake that `compile` reports.
+/// definition mistake, and panic here.
 pub fn integer_between(min: Int, max: Int) -> Definition(Int) {
   let min_text = schema_materialize.format_int_literal(min)
   let max_text = schema_materialize.format_int_literal(max)
@@ -400,7 +401,10 @@ pub fn string_enum(
           let EnumVariant(label, item, _) = variant
           #(label, item)
         })
-      let runtime_codec = codec.string_enum(runtime_variants)
+      use runtime_codec <- result.try(
+        codec.try_string_enum(runtime_variants)
+        |> result.map_error(InvalidDefinition),
+      )
       let placeholder = case variants {
         [EnumVariant(_, _, reference), ..] ->
           normalize_reference_unchecked(reference)
@@ -508,7 +512,7 @@ pub fn optional(
 }
 
 /// Both groups of properties, as a pair. A name in both groups is a
-/// definition mistake that `compile` reports.
+/// definition mistake, and panics in the call to `object`.
 pub fn combine(
   left: Properties(r, a),
   right: Properties(r, b),
@@ -547,6 +551,7 @@ pub fn combine(
 /// A closed object of the properties.
 pub fn object(properties: Properties(a, a)) -> Definition(a) {
   let Properties(build, object_type, names, lower_properties) = properties
+  codec.ensure_record(names, codec.repeated_field(names))
   // One stored closure holds the property builders; the record codec they
   // make captures a getter in several closures, so it is built on use.
   let runtime_codec =
@@ -668,9 +673,6 @@ fn compile_valid(
 ) -> Result(GeneratedModule, CompileError) {
   let Definition(runtime_codec, type_name, lower) = definition
   use type_reference <- result.try(parse_type_reference(type_name))
-  use _ <- result.try(
-    codec.check(runtime_codec) |> result.map_error(InvalidDefinition),
-  )
   let lowered = lower(name <> "_compiled")
   case lowered.native_supported {
     False -> Error(NativeNumberUnsupported)

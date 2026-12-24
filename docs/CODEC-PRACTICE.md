@@ -255,7 +255,7 @@ microseconds per conversion.
 ### 2. Build run-time enums inside the field
 
 With a minimum of 2.2.0 this rule reverses: build the enum once, before the
-chain (the first form below), and check it where the labels arrive. Both forms
+chain (the first form below), where the labels arrive. Both forms
 then copy the same, but the enum built in its field is rebuilt and re-checked
 on every conversion and for every list element: in the
 [benchmark fixture](BENCHMARKS.md#codec-inputs-held-once-2026-11-20), ten
@@ -264,27 +264,30 @@ on Erlang.
 
 On 2.1.x, when enum labels are known only at run time, capture the small data
 (the label pairs, converted once) and call `codec.string_enum` inside the field
-that uses it. On every version, check the codec once where the labels arrive,
-because labels from data can repeat: `codec.check` returns the problem instead
-of a later panic.
+that uses it.
+
+Labels from data can repeat, and `codec.string_enum` then stops the program.
+Use `codec.try_string_enum` for them: it returns the mistake. Up to 4.x, pass
+the codec to `codec.check` once where the labels arrive.
 
 On 2.1.x, wrong; from 2.2.0, the form to use: the prebuilt enum codec is
 captured by every later continuation on 2.1.x.
 
 <!-- prettier-ignore-start -->
 
-<!-- snips: ../examples/test/copy_cost_test.gleam#prebuilt-enum -->
+<!-- snips: ../examples/src/examples/runtime_enum.gleam#citation-codec -->
 ```gleam
-/// The enum codec built once before the chain: from 2.2.0 it is copied once
-/// and not rebuilt per conversion. On 2.1.x every later continuation
-/// captured the whole codec, so avoid this form there.
-fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
-  let sources = codec.string_enum(list.map(offered, fn(id) { #(id, id) }))
+/// The citation codec for one run, which may cite only `offered` sources, or
+/// why those ids cannot label an enum.
+pub fn citation_codec(
+  offered: List(String),
+) -> Result(Codec(Citation), codec.DefinitionError) {
+  use source_id <- result.map(
+    codec.try_string_enum(list.map(offered, fn(id) { #(id, id) })),
+  )
   use <- codec.record
-  use claim <- codec.field("claim", codec.string(), get: fn(c: Citation) {
-    c.claim
-  })
-  use source_ids <- codec.field("source_ids", codec.list(sources), get: fn(c) {
+  use claim <- codec.field("claim", codec.string(), get: fn(c) { c.claim })
+  use source_ids <- codec.field("source_ids", codec.list(source_id), get: fn(c) {
     c.source_ids
   })
   use note <- codec.optional_field("note", codec.string(), get: fn(c) { c.note })
@@ -292,6 +295,7 @@ fn prebuilt_citation_codec(offered: List(String)) -> Codec(Citation) {
     Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
   })
 }
+
 ```
 
 <!-- prettier-ignore-end -->
@@ -301,17 +305,18 @@ captures only the label pairs.
 
 <!-- prettier-ignore-start -->
 
-<!-- snips: ../examples/src/examples/runtime_enum.gleam#citation-codec -->
+<!-- snips: ../examples/test/copy_cost_test.gleam#in-field-enum -->
 ```gleam
-/// The citation codec for one run, which may cite only `offered` sources.
-pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
+/// The enum codec built inside the field that uses it. On 2.1.x this kept the
+/// copies small. From 2.2.0 it only rebuilds the enum, and checks its labels
+/// again, on every use, so avoid this form there.
+fn in_field_citation_codec(offered: List(String)) -> Codec(Citation) {
   // Small data: one label pair per offered id, converted once.
   let labels = list.map(offered, fn(id) { #(id, id) })
   use <- codec.record
   use claim <- codec.field("claim", codec.string(), get: fn(c) { c.claim })
   use source_ids <- codec.field(
     "source_ids",
-    // The enum codec is built here, where the field uses it.
     codec.list(codec.string_enum(labels)),
     get: fn(c) { c.source_ids },
   )
@@ -320,7 +325,6 @@ pub fn citation_codec(offered: List(String)) -> Codec(Citation) {
     Citation(claim: claim(row), source_ids: source_ids(row), note: note(row))
   })
 }
-
 ```
 
 <!-- prettier-ignore-end -->
@@ -575,10 +579,10 @@ times its in-heap size. 2.2.0 holds each continuation once;
 - [`examples/src/examples/format_change.gleam`](../examples/src/examples/format_change.gleam):
   a record that gains a field, read in both formats by one codec.
 - [`examples/src/examples/runtime_enum.gleam`](../examples/src/examples/runtime_enum.gleam):
-  rule 2, with `codec.check` for labels from data.
+  rule 2, with `codec.try_string_enum` for labels from data.
 - [`examples/test/copy_cost_test.gleam`](../examples/test/copy_cost_test.gleam):
-  rule 4, the copy-size bounds of those examples on Erlang, and the prebuilt
-  enum form that rule 2 forbids.
+  rule 4, the copy-size bounds of those examples on Erlang, and the enum built
+  inside its field, the form of rule 2 for 2.1.x.
 - [`examples/codegen`](../examples/codegen/README.md): a fixed job payload
   generated from a typed definition, its regeneration check, and its copy size
   next to the combinator codec of the same definition.

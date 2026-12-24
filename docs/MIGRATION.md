@@ -19,9 +19,9 @@ boundary.
 
 ## From 4.x to the next major version
 
-Not released yet. The compiler finds the changes in sections 1 to 3, except
-for a type that contains itself and for code in comments and documentation. It
-does not find those in sections 4 and 5.
+Not released yet. The compiler finds the changes in sections 1 to 4, except
+for a type that contains itself, for a codec made from loaded data, and for code
+in comments and documentation. It does not find those in sections 5 and 6.
 
 Every version range that ends in `< 5.0.0` must be widened to accept the
 release. Libraries that depend on this package come first and applications
@@ -299,7 +299,8 @@ over a parameter of the function stays: end each branch in `build`.
 In 4.x a function that called itself passed the values on. Collect the readers
 and use them in `build`. Compare the length before encoding: each field reads
 its own place in the list, so a value too many would be left out and a missing
-one written as `0`.
+one written as `0`. The names must differ from each other: check names loaded as
+data before you build the codec, because a repeated one panics.
 
 ```gleam
 fn answers_codec(names: List(String)) -> Codec(List(Int)) {
@@ -372,7 +373,84 @@ generated from a typed `Definition` keep compiling.
 `DefinitionError` loses `NotARecord`, which can no longer be written, and gains
 `CheckAtNoField`.
 
-### 2. Generated modules have no fingerprint
+### 2. A wrong definition stops where it is made
+
+An enum with a repeated label or value, or with no labels, reversed bounds or,
+on JavaScript, unsafe integer bounds, a union without variants or with a repeated tag, a wrong format set, and a
+`nullable` around a codec that can be `null` now panic in the call that makes
+them. In 4.x they panicked at the first use that reached them, so a mistake
+could stay hidden behind an empty list or an absent field.
+
+`codec.check` is removed.
+
+- **For labels or bounds loaded as data**, use the function that returns the
+  mistake:
+
+  ```gleam
+  // 4.x
+  codec.string_enum(labels) |> codec.check
+
+  // next
+  codec.try_string_enum(labels)
+  ```
+
+  `try_integer_between` and `try_number_between` do the same for bounds.
+  `try_nullable` and `try_formats` do the same for a codec made from loaded
+  data, such as `contract.value_codec` of a loaded contract. Look at every
+  `string_enum`, bound, `nullable` and `formats` whose arguments are not written
+  in the source. The compiler does not find them, and a mistake in them now
+  stops the program where the codec is made.
+- **For field names or union tags loaded as data**, check the names for repeats
+  before you build the codec. No function returns this mistake.
+- **To find a mistake in the source**, ask for the schema in a test:
+  `codec.schema(user_codec())`. A record's block runs only when the codec is
+  used, so a repeated field name, or a wrong enum inside the block, stops the
+  program at the first use of the record. `schema` reads the whole codec, also
+  past a part without a schema and inside `codec.recursive`. It opens at most 128
+  functions given to `codec.recursive`, the nearest first, so a mistake behind
+  more than that is not found. On JavaScript, `codec.recursive(fn() { .. })`
+  makes another function at each opening, and a few such fields use up the limit.
+  Give `codec.recursive` a named function, or one closure made once.
+
+What a caller sees at each call. "Stops" is a panic whose message begins with
+`json_blueprint: invalid codec definition:` and names the mistake. For a repeated
+field name or a check at no field, it also names the record's fields. It is never
+an error value.
+
+| Call | A record with a mistake inside | A sound codec that holds `codec.recursive` |
+| --- | --- | --- |
+| Making the codec, or a `list` of it | Nothing | Nothing |
+| `decode_json`, text that is not JSON or is over the limits | `Error(DecodeError)`; the record is not opened | The same |
+| `decode_json`, any other document, and `decode` | Stops, also when the document is wrong | The value or `Error(DecodeError)` |
+| `encode`, `encode_json` | Stops, also when the value is wrong | The JSON value or its text, or `Error(EncodeError)` |
+| `schema`, `schema_json`, `contract.from_codec` | Stops | `Error(UnknownSchema)` |
+
+A mistake inside a union variant's record, or inside `codec.recursive`, waits
+until a value reaches it or somebody asks for the schema. For a type that
+contains itself, `schema` still stops at a mistake inside, within the limit
+above. Otherwise it answers `Error(UnknownSchema)`.
+
+`codec.decoder` needs a placeholder value for a document that it refuses, and
+the placeholder of a union is its first variant. A union whose first variant
+needs the union itself has none. `schema` stops for such a codec, so a test
+finds it before a wrong document does. Put another variant first.
+
+**For a library that takes a codec to define a tool:** ask for the schema when
+the tool is defined. `Error(UnknownSchema)` is an answer to handle: the codec
+converts values but cannot describe them, so refuse the tool with your own
+error. A stop at that point is a mistake in the program's source, found before
+any call. A tool whose labels come from data does not stop there if its author
+used `codec.try_string_enum`.
+
+A `codec.custom` without a schema, or a `codec.recursive`, that writes `null`
+inside a `nullable` is not found there. Encoding it still returns
+`NullInsideNullable`.
+
+In the generator, `codegen.string_enum` returns `InvalidDefinition` itself.
+Reversed bounds, a repeated property name and a doubled `nullable` panic where
+they are written, where `codegen.compile` returned `InvalidDefinition` before.
+
+### 3. Generated modules have no fingerprint
 
 `codegen.GeneratedModule` holds `path` and `content` only, and a regenerated
 module no longer has the `generated_fingerprint` constant. Modules that 4.x
@@ -405,7 +483,7 @@ sh check-generated.sh generate_codecs src/extractor/generated/document_job_codec
 It also finds an edit to the committed file, which the fingerprint missed. If the application used `gleam_crypto` only through this package, add it
 to its own `gleam.toml`.
 
-### 3. Errors that were never returned are removed
+### 4. Errors that were never returned are removed
 
 Delete the branches that name them:
 
@@ -417,7 +495,7 @@ Delete the branches that name them:
 | `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
 | `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
 
-### 4. Contracts load and describe some schemas differently
+### 5. Contracts load and describe some schemas differently
 
 - `null` beside a schema that already accepts `null` loads as that schema
   alone. For `anyOf [null, {}]`, `contract.decode` with `codec.value()` succeeds
@@ -428,10 +506,10 @@ Delete the branches that name them:
   accepts, not `null`. Functions given to `codec.map` receive it when a codec
   describes itself.
 
-### 5. Format sets are checked in full
+### 6. Format sets are checked in full
 
-`codec.formats` now refuses two sets it used to accept in part. Both fail
-`codec.check` and panic on first use:
+`codec.formats` now refuses two sets it used to accept in part. Both panic in
+the call to `codec.formats`:
 
 - A set in which one format has its own definition mistake. Before, `check`
   failed but documents in the other formats were still read and written.

@@ -2,6 +2,7 @@
 //// value reaches it. Without it, a record that contains itself stops at once
 //// with a message, and does not use up memory.
 
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -261,4 +262,21 @@ pub fn a_placeholder_without_an_end_stops_with_a_message_test() {
   agrees(sign(), Not(Yes), "{\"tag\":\"not\",\"value\":{\"tag\":\"yes\"}}")
   let assert Ok(message) = panic_message(fn() { codec.placeholder(sign()) })
   assert string.contains(message, "first variant")
+}
+
+/// `decoder` needs a placeholder for a document that it refuses. `schema`
+/// finds the missing end first, so no document is the first to show it.
+pub fn the_schema_finds_a_placeholder_without_an_end_test() {
+  let assert Ok(message) = panic_message(fn() { codec.schema(sign()) })
+  assert string.contains(message, "first variant")
+  let described = codec.describe(sign(), "x")
+  let assert Ok(message) = panic_message(fn() { codec.schema(described) })
+  assert string.contains(message, "first variant")
+}
+
+/// A list's placeholder is empty, so it has an end whatever its items are.
+pub fn a_codec_that_reads_every_document_keeps_its_answer_test() {
+  let signs = codec.list(sign())
+  assert codec.schema(signs) == Error(codec.UnknownSchema)
+  let assert Error(_) = json.parse("[{\"tag\":\"zzz\"}]", codec.decoder(signs))
 }
