@@ -1916,7 +1916,9 @@ pub fn verify(
 ///
 /// The placeholder of a union is its first variant, so the first variant must
 /// not need the union itself. Otherwise `schema` panics, and so do
-/// `placeholder` and a `decoder` that refuses a document.
+/// `placeholder` and a `decoder` that refuses a document. A placeholder that
+/// opens more than 128 `recursive` inside each other counts as one without an
+/// end.
 pub fn recursive(make: fn() -> Codec(a)) -> Codec(a) {
   use <- never_null
   Ops(

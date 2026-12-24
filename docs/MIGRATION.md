@@ -422,7 +422,7 @@ an error value.
 | Making the codec, or a `list` of it | Nothing | Nothing |
 | `decode_json`, text that is not JSON or is over the limits | `Error(DecodeError)`; the record is not opened | The same |
 | `decode_json`, any other document, and `decode` | Stops, also when the document is wrong | The value or `Error(DecodeError)` |
-| `encode`, `encode_json` | Stops, also when the value is wrong | The text or `Error(EncodeError)` |
+| `encode`, `encode_json` | Stops, also when the value is wrong | The JSON value or its text, or `Error(EncodeError)` |
 | `schema`, `schema_json`, `contract.from_codec` | Stops | `Error(UnknownSchema)` |
 
 A mistake inside a union variant's record, or inside `codec.recursive`, waits

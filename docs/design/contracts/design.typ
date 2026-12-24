@@ -311,8 +311,8 @@
       ]
       #behavior(title: "Overlapping formats are a definition mistake", level: "boundary", area: "Format sets")[
         #given[Two formats of one set can match the same document, such as a record beside the same record with one more optional field.]
-        #when[The application checks, describes, encodes or decodes through the set.]
-        #then[The call to formats panics with OverlappingFormats and both positions.]
+        #when[The application builds the set with formats.]
+        #then[The call panics with OverlappingFormats and both positions.]
       ]
       #points(
         [The author owns the format mapping: format_of gives each native case its format. Tests cover the rollout, round trips, schema, contract validation, overlap, a format without a schema and foreign tags in #lnk("../../../test/formats_test.gleam")[format set cases].],
