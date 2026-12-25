@@ -520,6 +520,16 @@ The check runs once, when the set is built. Keep the codec instead of building
 it for each conversion, also when the set is one variant of a union, and build
 it before `use <- codec.record`.
 
+### Not changed: numbers keep their value, not their spelling
+
+A number that `value.parse` or `codec.decode_json` reads into a `Value` or a
+`number.Number` has the same value when it is written again, however long it is.
+Its spelling can change: `20.0` comes back as `20`. Compare two
+`number.Number` values, or `Value`s without objects, with `==`: `1.0` equals
+`1.00`, and long numbers are compared to the last digit. Between `Value`s with
+objects, `==` also compares the order of the members, which `value.parse` does
+not promise.
+
 ## From 3.x to 4.0
 
 Change the dependency range to `>= 4.0.0 and < 5.0.0`, then run `gleam build
