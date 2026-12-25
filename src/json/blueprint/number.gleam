@@ -35,6 +35,7 @@ import gleam/int
 import gleam/list
 import gleam/order.{type Order}
 import gleam/result
+import gleam/string
 
 /// An exact JSON number.
 ///
@@ -372,6 +373,34 @@ pub fn to_string(number: Number) -> String {
         _ -> sign <> mantissa <> "e" <> int.to_string(scale)
       }
     }
+  }
+}
+
+/// The text `value.to_string` writes: plain decimal when the exponent of
+/// `to_string` is from -7 to 20, such as `12.5` or `0.001`, otherwise the text
+/// of `to_string`. It works on the digit codes, whose count is known, because
+/// the string functions look for graphemes and cost several times more.
+@internal
+pub fn to_plain_string(number: Number) -> String {
+  let #(negative, coefficient, exponent10) = parts(number)
+  let scale = exponent10 + { list.length(coefficient) - 1 }
+  let sign = case negative {
+    True -> "-"
+    False -> ""
+  }
+  case scale >= -7 && scale <= 20 {
+    False -> to_string(number)
+    True if scale < 0 ->
+      sign
+      <> "0."
+      <> string.repeat("0", -scale - 1)
+      <> native_ascii_string(coefficient)
+    True if exponent10 < 0 -> {
+      let #(whole, fraction) = list.split(coefficient, scale + 1)
+      sign <> native_ascii_string(whole) <> "." <> native_ascii_string(fraction)
+    }
+    True ->
+      sign <> native_ascii_string(coefficient) <> string.repeat("0", exponent10)
   }
 }
 

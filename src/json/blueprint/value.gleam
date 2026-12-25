@@ -438,7 +438,7 @@ fn render(value: Value, done: List(String)) -> List(String) {
     Number(item) ->
       case number.to_int(item, 50) {
         Ok(integer) -> [int.to_string(integer), ..done]
-        Error(_) -> [decimal_text(number.to_string(item)), ..done]
+        Error(_) -> [number.to_plain_string(item), ..done]
       }
     Array([]) -> ["[]", ..done]
     Array([first, ..rest]) -> render_items(rest, render(first, ["[", ..done]))
@@ -467,33 +467,6 @@ fn render_members(
     [] -> ["}", ..done]
     [member, ..rest] ->
       render_members(rest, render_member(member, [",", ..done]))
-  }
-}
-
-/// Rewrite `number.to_string`'s `d.ddde±x` form in plain decimal when the
-/// exponent is from -7 to 20.
-fn decimal_text(scientific: String) -> String {
-  let #(sign, unsigned) = case scientific {
-    "-" <> rest -> #("-", rest)
-    _ -> #("", scientific)
-  }
-  let #(mantissa, exponent) = case string.split_once(unsigned, "e") {
-    Ok(#(mantissa, exponent)) -> #(mantissa, int.parse(exponent))
-    Error(Nil) -> #(unsigned, Ok(0))
-  }
-  let digits = string.replace(mantissa, ".", "")
-  let count = string.length(digits)
-  case exponent {
-    Ok(scale) if scale >= 0 && scale <= 20 && count > scale + 1 ->
-      sign
-      <> string.slice(digits, 0, scale + 1)
-      <> "."
-      <> string.drop_start(digits, scale + 1)
-    Ok(scale) if scale >= 0 && scale <= 20 ->
-      sign <> digits <> string.repeat("0", scale + 1 - count)
-    Ok(scale) if scale < 0 && scale >= -7 ->
-      sign <> "0." <> string.repeat("0", -scale - 1) <> digits
-    _ -> scientific
   }
 }
 
