@@ -285,7 +285,9 @@ fn only(kind: String) -> Codec(Nil) {
 ```
 
 `cash_codec` is written like `card_codec`. A document that fits no kind fails
-with `NoMatchingFormat`, which holds the failure of each kind.
+with `NoMatchingFormat`, which holds the failure of each kind. The 4.x code above
+read an unknown kind through its `_` branch: `{"kind":"cheque","amount":5}` was
+accepted as cash and written back with `"kind":"cash"`. Now it is refused.
 
 `codec.union` changes the JSON: `{"kind":"card","number":"4"}` becomes
 `{"tag":"card","value":{"number":"4"}}`, and documents in the old form are
