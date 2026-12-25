@@ -4,6 +4,7 @@ import gleam/string
 import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/number
+import json/blueprint/value
 
 @external(erlang, "number_test_ffi", "float_from_hex")
 @external(javascript, "./number_test_ffi.mjs", "float_from_hex")
@@ -459,4 +460,39 @@ pub fn long_numbers_are_read_exactly_test() {
   let same = number.to_string(exact) == written
   assert same
   assert codec.decode_json(codec.number(), token) == Ok(exact)
+}
+
+/// The one definition of equal numbers: `==` holds exactly for the same value.
+pub fn equal_numbers_have_the_same_value_test() {
+  let read = fn(token) {
+    let assert Ok(found) = number.parse(token, number.default_limits())
+    found
+  }
+  let long = string.repeat("7", 700)
+  let same = [
+    #("1.0", "1.00"),
+    #("20.0", "2e1"),
+    #("-0.0", "0"),
+    #("0e5", "0"),
+    #("1000000000000000.0", "1e15"),
+    #("999999999999999.0", "999999999999999"),
+    #(long <> ".0", long),
+    #("0." <> long <> "0", "0." <> long),
+  ]
+  list.each(same, fn(pair) {
+    assert read(pair.0) == read(pair.1)
+    assert number.compare(read(pair.0), read(pair.1)) == order.Eq
+  })
+  let different = [
+    #(long <> "1", long <> "2"),
+    #("0." <> long <> "1", "0." <> long),
+    #("9007199254740993", "9007199254740992"),
+    #("1", "-1"),
+  ]
+  list.each(different, fn(pair) {
+    assert read(pair.0) != read(pair.1)
+    assert number.compare(read(pair.0), read(pair.1)) != order.Eq
+  })
+  assert number.to_string(read("20.0")) == "2e1"
+  assert value.to_string(value.Number(read("20.0"))) == "20"
 }

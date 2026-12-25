@@ -285,7 +285,9 @@ fn only(kind: String) -> Codec(Nil) {
 ```
 
 `cash_codec` is written like `card_codec`. A document that fits no kind fails
-with `NoMatchingFormat`, which holds the failure of each kind.
+with `NoMatchingFormat`, which holds the failure of each kind. The 4.x code above
+read an unknown kind through its `_` branch: `{"kind":"cheque","amount":5}` was
+accepted as cash and written back with `"kind":"cash"`. Now it is refused.
 
 `codec.union` changes the JSON: `{"kind":"card","number":"4"}` becomes
 `{"tag":"card","value":{"number":"4"}}`, and documents in the old form are
@@ -519,6 +521,16 @@ the call to `codec.formats`:
 The check runs once, when the set is built. Keep the codec instead of building
 it for each conversion, also when the set is one variant of a union, and build
 it before `use <- codec.record`.
+
+### Not changed: numbers keep their value, not their spelling
+
+A number that `value.parse` or `codec.decode_json` reads into a `Value` or a
+`number.Number` has the same value when it is written again, however long it is.
+Its spelling can change: `20.0` comes back as `20`. Compare two
+`number.Number` values, or `Value`s without objects, with `==`: `1.0` equals
+`1.00`, and long numbers are compared to the last digit. Between `Value`s with
+objects, `==` also compares the order of the members, which `value.parse` does
+not promise.
 
 ## From 3.x to 4.0
 

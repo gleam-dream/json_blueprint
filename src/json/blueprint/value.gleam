@@ -8,6 +8,8 @@
 //// requires JSON.parse reviver context.source; unsupported runtimes return
 //// UnsupportedRuntime. There is no alternate parser.
 //// Manually constructed `Object` values retain the supplied member order.
+//// `==` compares numbers by value, so `[1.0]` equals `[1.00]`, but compares
+//// the members of an object in their order.
 ////
 //// `default_limits()` admits at most 1 MiB (1,048,576 bytes) nested at most
 //// 128 levels deep. Change either bound with `with_max_bytes` and
