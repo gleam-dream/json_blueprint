@@ -7,6 +7,7 @@
     boolean/1,
     is_null/1,
     keys/1,
+    size/1,
     field/2,
     array_items/1,
     array_decode/3,
@@ -110,6 +111,8 @@ boolean(_) -> {error, nil}.
 is_null(X) -> X =:= null.
 keys(X) when is_map(X) -> {ok, [binary:copy(K) || K <- maps:keys(X)]};
 keys(_) -> {error, nil}.
+size(X) when is_map(X) -> {ok, map_size(X)};
+size(_) -> {error, nil}.
 field(X, K) when is_map(X) ->
     case maps:find(K, X) of
         {ok, V} -> {ok, V};

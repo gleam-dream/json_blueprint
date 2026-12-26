@@ -219,6 +219,11 @@ export function keys(raw) {
     ? new Ok(List.fromArray(Object.keys(raw)))
     : new GleamError(undefined);
 }
+export function size(raw) {
+  return isObject(raw)
+    ? new Ok(Object.keys(raw).length)
+    : new GleamError(undefined);
+}
 export function field(raw, key) {
   return isObject(raw) && Object.hasOwn(raw, key)
     ? new Ok(raw[key])
