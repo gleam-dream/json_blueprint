@@ -1663,14 +1663,10 @@ type Check(r) {
   Check(at: String, run: fn(r) -> Result(Nil, String))
 }
 
-type Member(r) {
-  Member(name: String, required: Bool, ops: fn() -> MemberOps(r))
-}
-
-/// The operations of one field, whose type is erased: only the field's own
+/// One field, opened for one use. Its type is erased: only the field's own
 /// reader, made with it, takes the value out of a row again.
-type MemberOps(r) {
-  MemberOps(
+type Member(r) {
+  Member(
     name: String,
     // `None` leaves the member out.
     encode: fn(r) -> Result(Option(Value), EncodeError),
@@ -1744,22 +1740,20 @@ pub fn field(
   then next: fn(fn(Row(r)) -> a) -> Record(r),
   get get: fn(r) -> a,
 ) -> Record(r) {
-  Member(name, True, fn() {
-    let found = ops(codec)
-    let encode_item = found.encode
-    MemberOps(
-      name:,
-      encode: fn(item) { encode_item(get(item)) |> result.map(Some) },
-      // The functions themselves, with their type erased: a function around
-      // each would run for every value and do nothing.
-      decode: coerce(found.decode),
-      native_decode: coerce(found.native_decode),
-      missing: None,
-      definition: found.definition,
-      placeholder: coerce(found.placeholder),
-    )
-  })
-  |> member(next)
+  use <- member(next)
+  let found = ops(codec)
+  let encode_item = found.encode
+  Member(
+    name:,
+    encode: fn(item) { encode_item(get(item)) |> result.map(Some) },
+    // The functions themselves, with their type erased: a function around
+    // each would run for every value and do nothing.
+    decode: coerce(found.decode),
+    native_decode: coerce(found.native_decode),
+    missing: None,
+    definition: found.definition,
+    placeholder: coerce(found.placeholder),
+  )
 }
 
 /// An optional field of a record: absent decodes as `None`, and `None`
@@ -1779,38 +1773,38 @@ pub fn optional_field(
   then next: fn(fn(Row(r)) -> Option(a)) -> Record(r),
   get get: fn(r) -> Option(a),
 ) -> Record(r) {
-  Member(name, False, fn() {
-    let found = ops(codec)
-    let encode_item = found.encode
-    let decode_item = found.decode
-    let decode_native_item = found.native_decode
-    MemberOps(
-      name:,
-      encode: fn(item) {
-        case get(item) {
-          None -> Ok(None)
-          Some(item) -> encode_item(item) |> result.map(Some)
-        }
-      },
-      decode: fn(raw) {
-        decode_item(raw) |> result.map(fn(item) { coerce(Some(item)) })
-      },
-      native_decode: fn(raw) {
-        decode_native_item(raw) |> result.map(fn(item) { coerce(Some(item)) })
-      },
-      missing: Some(coerce(None)),
-      definition: found.definition,
-      placeholder: fn() { coerce(None) },
-    )
-  })
-  |> member(next)
+  use <- member(next)
+  let found = ops(codec)
+  let encode_item = found.encode
+  let decode_item = found.decode
+  let decode_native_item = found.native_decode
+  Member(
+    name:,
+    encode: fn(item) {
+      case get(item) {
+        None -> Ok(None)
+        Some(item) -> encode_item(item) |> result.map(Some)
+      }
+    },
+    decode: fn(raw) {
+      decode_item(raw) |> result.map(fn(item) { coerce(Some(item)) })
+    },
+    native_decode: fn(raw) {
+      decode_native_item(raw) |> result.map(fn(item) { coerce(Some(item)) })
+    },
+    missing: Some(coerce(None)),
+    definition: found.definition,
+    placeholder: fn() { coerce(None) },
+  )
 }
 
 fn member(
-  field: Member(r),
   next: fn(fn(Row(r)) -> a) -> Record(r),
+  open: fn() -> Member(r),
 ) -> Record(r) {
   use identity, position <- Record
+  // Before the later fields, so the first mistaken record is the one named.
+  let field = open()
   let Record(rest) = next(reader(identity, position))
   let parts = rest(identity, position + 1)
   Parts(..parts, fields: [field, ..parts.fields])
@@ -1955,12 +1949,17 @@ fn nested(limit: Int, open: fn() -> a, too_deep: fn() -> a) -> a
 fn record_ops(record: Record(r)) -> Ops(r) {
   let identity = new_identity()
   let Parts(fields:, construct:, checks:) = record.parts(identity, 1)
-  let names = names(fields)
-  ensure_record(names, {
-    use <- option.lazy_or(repeated_field(names))
-    misplaced_check(checks, fields)
-  })
-  let members = list.map(fields, fn(field) { field.ops() })
+  // This runs on every use, so the names become a list only for a message.
+  case distinct(fields), checks {
+    True, [] -> Nil
+    _, _ -> {
+      let names = names(fields)
+      ensure_record(names, {
+        use <- option.lazy_or(repeated_field(names))
+        misplaced_check(checks, names)
+      })
+    }
+  }
   let make = fn(values) { construct(Row(identity, cells(values))) }
   Ops(
     text_encode: None,
@@ -1971,13 +1970,13 @@ fn record_ops(record: Record(r)) -> Ops(r) {
           EncodeError([Field(failure.0)], Custom(failure.1))
         }),
       )
-      encode_members(members, item, []) |> result.map(value.Object)
+      encode_members(fields, item, []) |> result.map(value.Object)
     },
     decode: fn(raw) {
       case raw {
         value.Object(present) -> {
           use #(values, used) <- result.try(decode_members(
-            members,
+            fields,
             present,
             [],
             0,
@@ -1985,7 +1984,7 @@ fn record_ops(record: Record(r)) -> Ops(r) {
           use Nil <- result.try(case used == list.length(present) {
             True -> Ok(Nil)
             // A member was not used: name it, as an unknown or repeated key.
-            False -> check_members(present, names, [])
+            False -> check_members(present, names(fields), [])
           })
           checked(make(values), checks)
         }
@@ -1997,7 +1996,7 @@ fn record_ops(record: Record(r)) -> Ops(r) {
         Error(Nil) -> fail(ExpectedObject)
         Ok(present) -> {
           use #(values, used) <- result.try(decode_native_members(
-            members,
+            fields,
             raw,
             [],
             0,
@@ -2007,7 +2006,7 @@ fn record_ops(record: Record(r)) -> Ops(r) {
             // A member was not used: only now are the names needed.
             False -> {
               use present <- result.try(native_keys(raw))
-              check_native_members(present, names)
+              check_native_members(present, names(fields))
             }
           })
           checked(make(values), checks)
@@ -2018,15 +2017,15 @@ fn record_ops(record: Record(r)) -> Ops(r) {
       use <- inside_a_record
       // Every field is described before one without a schema ends it, so a
       // mistake in a later field is found too.
-      list.map2(fields, members, fn(field, member) {
-        use schema <- result.map(member.definition())
-        tree.PropertySchema(field.name, field.required, schema)
+      list.map(fields, fn(field) {
+        use schema <- result.map(field.definition())
+        tree.PropertySchema(field.name, field.missing == None, schema)
       })
       |> all_described
       |> result.map(tree.ObjectSchema)
     },
     placeholder: fn() {
-      make(list.map(members, fn(member) { member.placeholder() }))
+      make(list.map(fields, fn(field) { field.placeholder() }))
     },
   )
 }
@@ -2038,42 +2037,43 @@ fn names(fields: List(Member(r))) -> List(String) {
 /// The first field name listed twice, as a mistake.
 @internal
 pub fn repeated_field(names: List(String)) -> Option(DefinitionError) {
-  repeated_name(names) |> option.map(DuplicateFieldName)
+  first_repeated(names, set.new()) |> option.map(DuplicateFieldName)
 }
 
 fn misplaced_check(
   checks: List(Check(r)),
-  fields: List(Member(r)),
+  names: List(String),
 ) -> Option(DefinitionError) {
-  list.find(checks, fn(check) {
-    !list.any(fields, fn(field) { field.name == check.at })
-  })
+  list.find(checks, fn(check) { !list.contains(names, check.at) })
   |> option.from_result
   |> option.map(fn(check) { CheckAtNoField(check.at) })
 }
 
-/// The first name that an earlier field has. This runs on every use, and for
-/// the few fields of most records a list is cheaper than a set.
-fn repeated_name(names: List(String)) -> Option(String) {
-  case list.drop(names, 16) {
-    [] -> repeated_in_few(names, [])
-    _ -> first_repeated(names, set.new())
+/// Whether no two fields share a name. Comparing each field with the later
+/// ones needs no memory, but its time grows with the square of their number.
+fn distinct(fields: List(Member(r))) -> Bool {
+  case list.drop(fields, 64) {
+    [] -> distinct_few(fields)
+    _ -> first_repeated(names(fields), set.new()) == None
   }
 }
 
-fn repeated_in_few(names: List(String), seen: List(String)) -> Option(String) {
-  case names {
-    [] -> None
-    [name, ..rest] ->
-      case list.contains(seen, name) {
-        True -> Some(name)
-        False -> repeated_in_few(rest, [name, ..seen])
-      }
+fn distinct_few(fields: List(Member(r))) -> Bool {
+  case fields {
+    [] -> True
+    [field, ..rest] -> !names_field(rest, field.name) && distinct_few(rest)
+  }
+}
+
+fn names_field(fields: List(Member(r)), name: String) -> Bool {
+  case fields {
+    [] -> False
+    [field, ..rest] -> field.name == name || names_field(rest, name)
   }
 }
 
 fn encode_members(
-  members: List(MemberOps(r)),
+  members: List(Member(r)),
   item: r,
   done: List(#(String, Value)),
 ) -> Result(List(#(String, Value)), EncodeError) {
@@ -2090,7 +2090,7 @@ fn encode_members(
 }
 
 fn decode_members(
-  members: List(MemberOps(r)),
+  members: List(Member(r)),
   present: List(#(String, Value)),
   done: List(Dynamic),
   used: Int,
@@ -2113,7 +2113,7 @@ fn decode_members(
 }
 
 fn decode_native_members(
-  members: List(MemberOps(r)),
+  members: List(Member(r)),
   raw: native.Raw,
   done: List(Dynamic),
   used: Int,

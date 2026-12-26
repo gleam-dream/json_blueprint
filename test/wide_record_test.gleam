@@ -1,5 +1,6 @@
-//// A field name repeated after more than sixteen distinct fields still panics
-//// during conversion, as a field repeated early does.
+//// A field name repeated late in a wide record still panics during conversion,
+//// as a field repeated early does, on both sides of the width where the check
+//// changes its method.
 
 import gleam/int
 import gleam/list
@@ -71,7 +72,40 @@ pub fn a_late_repeated_field_panics_on_decode_test() {
   string.contains(message, "field \"f3\" appears twice") |> should.be_true
 }
 
+pub fn a_field_repeated_last_panics_at_every_width_test() {
+  use count <- list.each([1, 2, 63, 64, 65, 200])
+  let names = list.map(upto(count), fn(i) { "f" <> int.to_string(i) })
+  let values = upto(count)
+  let assert Ok(text) = codec.encode_json(fields(names), values)
+  assert codec.decode_json(fields(names), text) == Ok(values)
+
+  let wide = fields(list.append(names, ["f0"]))
+  let assert Ok(message) =
+    panic_message(fn() { codec.encode_json(wide, upto(count + 1)) })
+  assert string.contains(message, "field \"f0\" appears twice")
+}
+
 /// 0 up to `count - 1`.
 fn upto(count: Int) -> List(Int) {
   int.range(0, count, [], fn(done, i) { [i, ..done] }) |> list.reverse
+}
+
+/// Each field holds a record with a mistake of its own.
+pub fn the_first_mistaken_field_is_the_one_named_test() {
+  let twice = fn(name) { fields([name, name]) }
+  let outer =
+    codec.record(fn() {
+      use left <- codec.field("left", twice("a"), get: fn(pair) {
+        let #(left, _) = pair
+        left
+      })
+      use right <- codec.field("right", twice("b"), get: fn(pair) {
+        let #(_, right) = pair
+        right
+      })
+      codec.build(fn(row) { #(left(row), right(row)) })
+    })
+  let assert Ok(message) =
+    panic_message(fn() { codec.encode(outer, #([], [])) })
+  assert string.contains(message, "field \"a\" appears twice")
 }
