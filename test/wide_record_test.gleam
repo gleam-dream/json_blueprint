@@ -1,5 +1,6 @@
-//// A field name repeated after more than sixteen distinct fields still panics
-//// during conversion, as a field repeated early does.
+//// A field name repeated late in a wide record still panics during conversion,
+//// as a field repeated early does, on both sides of the width where the check
+//// changes its method.
 
 import gleam/int
 import gleam/list
@@ -69,6 +70,19 @@ pub fn a_late_repeated_field_panics_on_decode_test() {
   let assert Ok(raw) = value.parse(text, value.default_limits())
   let assert Ok(message) = panic_message(fn() { codec.decode(wide, raw) })
   string.contains(message, "field \"f3\" appears twice") |> should.be_true
+}
+
+pub fn a_field_repeated_last_panics_at_every_width_test() {
+  use count <- list.each([1, 2, 63, 64, 65, 200])
+  let names = list.map(upto(count), fn(i) { "f" <> int.to_string(i) })
+  let values = upto(count)
+  let assert Ok(text) = codec.encode_json(fields(names), values)
+  assert codec.decode_json(fields(names), text) == Ok(values)
+
+  let wide = fields(list.append(names, ["f0"]))
+  let assert Ok(message) =
+    panic_message(fn() { codec.encode_json(wide, upto(count + 1)) })
+  assert string.contains(message, "field \"f0\" appears twice")
 }
 
 /// 0 up to `count - 1`.
