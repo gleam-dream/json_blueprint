@@ -74,12 +74,8 @@ fn profile() -> Nil {
   report("union>profile depth 2", choice2)
   report("union>profile depth 3", choice3)
 
-  let nullable1 = codec.nullable(profile)
-  let nullable2 = codec.nullable(nullable1)
-  let nullable3 = codec.nullable(nullable2)
-  report("nullable>profile depth 1", nullable1)
-  report("nullable>profile depth 2", nullable2)
-  report("nullable>profile depth 3", nullable3)
+  // A nullable of a nullable is a definition mistake, so there is one depth.
+  report("nullable>profile", codec.nullable(profile))
 
   let pair1 = codec.pair(codec.int(), profile)
   let pair2 = codec.pair(codec.int(), pair1)
