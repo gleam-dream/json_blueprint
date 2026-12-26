@@ -617,36 +617,53 @@ one small record costs more than in 4.0.0 and a list of records costs less. Two
 parts of the cost were needless and are removed: a decode copied the name of
 every member only to count them, which 4.0.0 did too, and a required field had
 functions around its codec's functions that only erased a type. JSON text, µs
-per operation, 4.0.0 → before (`4ef9fce`) → after:
+per operation, the median of the VM medians with their range:
 
-| Workload | Erlang | Node |
-| --- | ---: | ---: |
-| 1 field, decode | 0.30 → 0.39 → 0.34 | 1.86 → 2.18 → 2.06 |
-| 1 field, encode | 0.21 → 0.28 → 0.28 | 1.02 → 1.21 → 1.20 |
-| 3 fields, decode | 0.93 → 1.07 → 0.99 | 4.86 → 5.11 → 4.81 |
-| 3 fields, encode | 0.76 → 0.85 → 0.86 | 3.78 → 3.87 → 3.87 |
-| 6 fields, one of them a record, decode | 2.06 → 2.32 → 2.15 | 8.57 → 9.42 → 8.52 |
-| 6 fields, one of them a record, encode | 3.11 → 2.12 → 2.13 | 15.6 → 11.4 → 11.4 |
-| 12 fields, decode | 4.36 → 4.52 → 4.33 | 11.0 → 11.3 → 10.5 |
-| 12 fields, encode | 2.41 → 2.52 → 2.53 | 11.5 → 12.0 → 12.3 |
-| Union of two records, decode | 2.47 → 2.73 → 2.54 | 10.5 → 11.0 → 10.4 |
-| Union of two records, encode | 3.40 → 2.41 → 2.43 | 15.8 → 11.2 → 11.2 |
-| 6 records inside each other, decode | 1.06 → 1.51 → 1.31 | 7.06 → 8.84 → 8.30 |
-| 6 records inside each other, encode | 0.79 → 1.17 → 1.17 | 4.97 → 6.17 → 6.15 |
-| List of 1,000 records of 6 fields, decode | 2,072 → 1,669 → 1,476 | 7,672 → 6,739 → 6,115 |
-| List of 1,000 records of 6 fields, encode | 3,171 → 1,530 → 1,521 | 15,650 → 8,953 → 8,940 |
+| Erlang | 4.0.0 | Before, `4ef9fce` | After |
+| --- | ---: | ---: | ---: |
+| 1 field, decode | 0.30 (0.29–0.30) | 0.38 (0.37–0.39) | 0.33 (0.33–0.33) |
+| 1 field, encode | 0.20 (0.20–0.20) | 0.27 (0.26–0.27) | 0.27 (0.27–0.28) |
+| 3 fields, decode | 0.93 (0.88–0.94) | 1.03 (1.02–1.04) | 0.95 (0.93–0.96) |
+| 3 fields, encode | 0.73 (0.72–0.76) | 0.84 (0.83–0.89) | 0.83 (0.82–0.85) |
+| 6 fields, one a record, decode | 2.03 (2.01–2.07) | 2.29 (2.21–2.29) | 2.08 (2.06–2.09) |
+| 6 fields, one a record, encode | 2.96 (2.89–2.99) | 2.02 (2.01–2.06) | 2.00 (1.99–2.02) |
+| 12 fields, decode | 4.33 (4.18–4.33) | 4.38 (4.26–4.49) | 4.24 (4.24–4.31) |
+| 12 fields, encode | 2.30 (2.29–2.34) | 2.39 (2.35–2.39) | 2.38 (2.35–2.44) |
+| Union of two records, decode | 2.42 (2.42–2.44) | 2.70 (2.65–2.70) | 2.50 (2.49–2.51) |
+| Union of two records, encode | 3.23 (3.22–3.29) | 2.25 (2.24–2.30) | 2.30 (2.29–2.31) |
+| 6 records inside each other, decode | 1.02 (1.00–1.05) | 1.48 (1.45–1.49) | 1.28 (1.26–1.30) |
+| 6 records inside each other, encode | 0.76 (0.75–0.77) | 1.11 (1.10–1.15) | 1.14 (1.12–1.15) |
+| List of 1,000 records, decode | 1,984 (1,962–1,996) | 1,630 (1,606–1,632) | 1,424 (1,412–1,457) |
+| List of 1,000 records, encode | 3,067 (2,891–3,115) | 1,480 (1,470–1,504) | 1,471 (1,448–1,503) |
+
+| Node | 4.0.0 | Before, `4ef9fce` | After |
+| --- | ---: | ---: | ---: |
+| 1 field, decode | 1.86 (1.84–1.86) | 2.15 (2.14–2.17) | 2.05 (2.05–2.06) |
+| 1 field, encode | 1.01 (1.01–1.01) | 1.20 (1.19–1.23) | 1.19 (1.18–1.20) |
+| 3 fields, decode | 4.80 (4.79–4.80) | 5.07 (5.07–5.18) | 4.74 (4.68–4.78) |
+| 3 fields, encode | 3.67 (3.66–3.73) | 3.81 (3.80–3.86) | 3.79 (3.76–3.83) |
+| 6 fields, one a record, decode | 8.55 (8.55–8.55) | 9.27 (9.17–9.29) | 8.48 (8.40–8.51) |
+| 6 fields, one a record, encode | 15.4 (15.3–15.5) | 11.3 (11.0–11.7) | 11.0 (10.8–11.2) |
+| 12 fields, decode | 11.0 (10.9–11.0) | 11.3 (11.1–11.3) | 10.4 (10.3–10.5) |
+| 12 fields, encode | 11.4 (11.3–11.5) | 11.9 (11.9–12.0) | 12.2 (12.2–12.2) |
+| Union of two records, decode | 10.3 (10.3–10.4) | 11.1 (11.0–11.1) | 10.2 (10.2–10.4) |
+| Union of two records, encode | 15.5 (15.4–15.5) | 11.1 (11.0–11.2) | 11.0 (11.0–11.1) |
+| 6 records inside each other, decode | 7.01 (7.00–7.02) | 8.75 (8.72–8.78) | 8.13 (8.08–8.16) |
+| 6 records inside each other, encode | 4.92 (4.91–4.92) | 6.14 (6.04–6.15) | 6.09 (6.07–6.11) |
+| List of 1,000 records, decode | 7,574 (7,550–7,579) | 6,824 (6,730–6,828) | 6,070 (6,042–6,077) |
+| List of 1,000 records, encode | 14,739 (14,581–14,941) | 8,659 (8,580–8,750) | 8,726 (8,615–8,793) |
 
 - What stays is the setup itself: the fields, the check for a repeated name and
-  the guard against a record that contains itself. It is 0.03 to 0.1 µs for a
+  the guard against a record that contains itself. It is 0.02 to 0.1 µs for a
   record on Erlang, and shows most in records that hold almost nothing else.
 - Apple M2 Max, Darwin 27.3.0 on arm64, Erlang/OTP 29, Node 24.21.0. Three fresh
   VMs for each build and target, in rotating order, while the one-minute load was
   below 3.5 on 12 cores. A cell is the median of the VM medians of 25 samples.
-- The native parser alone, which did not change, differs by at most 4% between
+- The native parser alone, which did not change, differs by at most 3% between
   the builds. Smaller differences say nothing.
 - The Erlang VMs ran with `+hms 2000000`. With the default heap the builds
-  collect garbage at different points of a run, which moved single rows by up to
-  25% in either direction.
+  collect garbage at different points of a run, which hides
+  differences of this size.
 - 4.0.0 has another record form, so the comparison ran the same shapes in a
   temporary harness. `record_benchmark_runner` measures similar shapes from here on.
 
