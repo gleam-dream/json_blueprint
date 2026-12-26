@@ -15,6 +15,7 @@ states the verification model, and [AGENTS.md](../AGENTS.md#references) points h
 | `scripts/parser_benchmark.py` | Current strict Value parsing versus native parsing, on both targets; fresh-process timing and peak RSS |
 | `scripts/schema_generation_benchmark.py` | Generated, handwritten and dynamic schema-consumer operations |
 | `gleam run -m copy_cost_profile_runner` | Copied, serialized and in-heap size of record-heavy codecs on the BEAM |
+| `gleam run -m record_benchmark_runner` | One use of a record codec and lists of records, on either target |
 | `gleam run -m render_benchmark_runner` | `value.to_string` on deeply nested and wide values, on either target |
 | `gleam run -m limit_benchmark_runner` | Strict native parsing with the default byte and depth bounds and with `value.unlimited()`, on either target |
 | `gleam run -m contract_load_benchmark_runner` | `contract.load` on deeply nested schema documents, on either target |
@@ -607,6 +608,47 @@ while the machine was busier, so the apparent halving is not a claim. The
 `contract.decode` rows were measured with the codec built inside each call;
 the runner now builds it once before timing, and those rows were not measured
 again.
+
+### One use of a record, 2026-12-26
+
+A record is set up again each time its codec is used
+([ADR 0028](adr/0028-keep-a-records-shape-independent-of-the-document.md)), so
+one small record costs more than in 4.0.0 and a list of records costs less. Two
+parts of the cost were needless and are removed: a decode copied the name of
+every member only to count them, which 4.0.0 did too, and a required field had
+functions around its codec's functions that only erased a type. JSON text, µs
+per operation, 4.0.0 → before (`4ef9fce`) → after:
+
+| Workload | Erlang | Node |
+| --- | ---: | ---: |
+| 1 field, decode | 0.30 → 0.39 → 0.34 | 1.86 → 2.18 → 2.06 |
+| 1 field, encode | 0.21 → 0.28 → 0.28 | 1.02 → 1.21 → 1.20 |
+| 3 fields, decode | 0.93 → 1.07 → 0.99 | 4.86 → 5.11 → 4.81 |
+| 3 fields, encode | 0.76 → 0.85 → 0.86 | 3.78 → 3.87 → 3.87 |
+| 6 fields, one of them a record, decode | 2.06 → 2.32 → 2.15 | 8.57 → 9.42 → 8.52 |
+| 6 fields, one of them a record, encode | 3.11 → 2.12 → 2.13 | 15.6 → 11.4 → 11.4 |
+| 12 fields, decode | 4.36 → 4.52 → 4.33 | 11.0 → 11.3 → 10.5 |
+| 12 fields, encode | 2.41 → 2.52 → 2.53 | 11.5 → 12.0 → 12.3 |
+| Union of two records, decode | 2.47 → 2.73 → 2.54 | 10.5 → 11.0 → 10.4 |
+| Union of two records, encode | 3.40 → 2.41 → 2.43 | 15.8 → 11.2 → 11.2 |
+| 6 records inside each other, decode | 1.06 → 1.51 → 1.31 | 7.06 → 8.84 → 8.30 |
+| 6 records inside each other, encode | 0.79 → 1.17 → 1.17 | 4.97 → 6.17 → 6.15 |
+| List of 1,000 records of 6 fields, decode | 2,072 → 1,669 → 1,476 | 7,672 → 6,739 → 6,115 |
+| List of 1,000 records of 6 fields, encode | 3,171 → 1,530 → 1,521 | 15,650 → 8,953 → 8,940 |
+
+- What stays is the setup itself: the fields, the check for a repeated name and
+  the guard against a record that contains itself. It is 0.03 to 0.1 µs for a
+  record on Erlang, and shows most in records that hold almost nothing else.
+- Apple M2 Max, Darwin 27.3.0 on arm64, Erlang/OTP 29, Node 24.21.0. Three fresh
+  VMs for each build and target, in rotating order, while the one-minute load was
+  below 3.5 on 12 cores. A cell is the median of the VM medians of 25 samples.
+- The native parser alone, which did not change, differs by at most 4% between
+  the builds. Smaller differences say nothing.
+- The Erlang VMs ran with `+hms 2000000`. With the default heap the builds
+  collect garbage at different points of a run, which moved single rows by up to
+  25% in either direction.
+- 4.0.0 has another record form, so the comparison ran the same shapes in a
+  temporary harness. `record_benchmark_runner` measures similar shapes from here on.
 
 ## Limits of these claims
 
