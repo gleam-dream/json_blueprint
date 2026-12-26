@@ -121,6 +121,13 @@ pub fn keys(_raw: Raw) -> Result(List(String), Nil) {
   Error(Nil)
 }
 
+/// How many members an object has, without copying their names.
+@external(erlang, "json_blueprint_native_ffi", "size")
+@external(javascript, "../../../json_blueprint_native_ffi.mjs", "size")
+pub fn size(_raw: Raw) -> Result(Int, Nil) {
+  Error(Nil)
+}
+
 @external(erlang, "json_blueprint_native_ffi", "field")
 @external(javascript, "../../../json_blueprint_native_ffi.mjs", "field")
 pub fn field(_raw: Raw, _name: String) -> Result(Raw, Nil) {

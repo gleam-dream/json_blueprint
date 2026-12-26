@@ -1747,17 +1747,16 @@ pub fn field(
   Member(name, True, fn() {
     let found = ops(codec)
     let encode_item = found.encode
-    let decode_item = found.decode
-    let decode_native_item = found.native_decode
-    let item_placeholder = found.placeholder
     MemberOps(
       name:,
       encode: fn(item) { encode_item(get(item)) |> result.map(Some) },
-      decode: fn(raw) { decode_item(raw) |> result.map(coerce) },
-      native_decode: fn(raw) { decode_native_item(raw) |> result.map(coerce) },
+      // The functions themselves, with their type erased: a function around
+      // each would run for every value and do nothing.
+      decode: coerce(found.decode),
+      native_decode: coerce(found.native_decode),
       missing: None,
       definition: found.definition,
-      placeholder: fn() { coerce(item_placeholder()) },
+      placeholder: coerce(found.placeholder),
     )
   })
   |> member(next)
@@ -1994,7 +1993,7 @@ fn record_ops(record: Record(r)) -> Ops(r) {
       }
     },
     native_decode: fn(raw) {
-      case native.keys(raw) {
+      case native.size(raw) {
         Error(Nil) -> fail(ExpectedObject)
         Ok(present) -> {
           use #(values, used) <- result.try(decode_native_members(
@@ -2003,9 +2002,13 @@ fn record_ops(record: Record(r)) -> Ops(r) {
             [],
             0,
           ))
-          use Nil <- result.try(case used == list.length(present) {
+          use Nil <- result.try(case used == present {
             True -> Ok(Nil)
-            False -> check_native_members(present, names)
+            // A member was not used: only now are the names needed.
+            False -> {
+              use present <- result.try(native_keys(raw))
+              check_native_members(present, names)
+            }
           })
           checked(make(values), checks)
         }
@@ -2165,6 +2168,10 @@ fn check_members(
         False, True -> check_members(rest, names, [name, ..seen])
       }
   }
+}
+
+fn native_keys(raw: native.Raw) -> Result(List(String), DecodeError) {
+  native.keys(raw) |> result.replace_error(DecodeError([], ExpectedObject))
 }
 
 fn check_native_members(
@@ -2449,9 +2456,7 @@ fn decode_native_union(
   variants: List(Variant(t)),
   raw: native.Raw,
 ) -> Result(t, DecodeError) {
-  use names <- result.try(
-    native.keys(raw) |> result.replace_error(DecodeError([], ExpectedObject)),
-  )
+  use names <- result.try(native_keys(raw))
   use Nil <- result.try(check_native_members(names, ["tag", "value"]))
   use tag_raw <- result.try(
     native.field(raw, "tag")
