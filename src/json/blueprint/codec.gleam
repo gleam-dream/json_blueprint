@@ -1803,9 +1803,11 @@ fn member(
   open: fn() -> Member(r),
 ) -> Record(r) {
   use identity, position <- Record
+  // Before the later fields, so the first mistaken record is the one named.
+  let field = open()
   let Record(rest) = next(reader(identity, position))
   let parts = rest(identity, position + 1)
-  Parts(..parts, fields: [open(), ..parts.fields])
+  Parts(..parts, fields: [field, ..parts.fields])
 }
 
 /// The one way from an erased value back to its type. The identity proves

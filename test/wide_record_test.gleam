@@ -89,3 +89,23 @@ pub fn a_field_repeated_last_panics_at_every_width_test() {
 fn upto(count: Int) -> List(Int) {
   int.range(0, count, [], fn(done, i) { [i, ..done] }) |> list.reverse
 }
+
+/// Each field holds a record with a mistake of its own.
+pub fn the_first_mistaken_field_is_the_one_named_test() {
+  let twice = fn(name) { fields([name, name]) }
+  let outer =
+    codec.record(fn() {
+      use left <- codec.field("left", twice("a"), get: fn(pair) {
+        let #(left, _) = pair
+        left
+      })
+      use right <- codec.field("right", twice("b"), get: fn(pair) {
+        let #(_, right) = pair
+        right
+      })
+      codec.build(fn(row) { #(left(row), right(row)) })
+    })
+  let assert Ok(message) =
+    panic_message(fn() { codec.encode(outer, #([], [])) })
+  assert string.contains(message, "field \"a\" appears twice")
+}
