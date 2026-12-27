@@ -42,7 +42,7 @@ fn checks_while(run: fn() -> a) -> Int {
   list.length(take())
 }
 
-pub fn a_value_that_decode_refuses_is_not_written_test() {
+pub fn a_value_that_decode_refuses_is_not_written_test() -> Nil {
   let counts = codec.list(positive(codec.int()))
   let refused =
     Error(codec.EncodeError(
@@ -66,7 +66,7 @@ fn refusal(
 
 /// A check inside a check inside a check costs their sum on writing and on
 /// reading, never their product.
-pub fn layers_of_checks_run_once_each_test() {
+pub fn layers_of_checks_run_once_each_test() -> Nil {
   use depth <- list.each([1, 2, 4, 8, 16])
   let count = layers(codec.int(), depth)
   let written = checks_while(fn() { codec.encode_json(count, 5) })
@@ -75,7 +75,7 @@ pub fn layers_of_checks_run_once_each_test() {
 }
 
 /// The number of checks follows the number of values.
-pub fn a_list_runs_one_check_for_each_item_test() {
+pub fn a_list_runs_one_check_for_each_item_test() -> Nil {
   use size <- list.each([1, 10, 1000])
   let items = list.repeat(5, size)
   let counts = codec.list(positive(codec.int()))
@@ -83,7 +83,7 @@ pub fn a_list_runs_one_check_for_each_item_test() {
 }
 
 /// `custom` writes without a check, for a type that already proves its rule.
-pub fn custom_writes_without_a_check_test() {
+pub fn custom_writes_without_a_check_test() -> Nil {
   let inner = positive(codec.int())
   let trusted =
     codec.custom(
@@ -96,7 +96,7 @@ pub fn custom_writes_without_a_check_test() {
 }
 
 /// A codec applies its own rule to a value that another contract accepted.
-pub fn a_codec_applies_its_own_bounds_to_an_accepted_value_test() {
+pub fn a_codec_applies_its_own_bounds_to_an_accepted_value_test() -> Nil {
   let wide = codec.integer_between(0, 10)
   let narrow = codec.integer_between(0, 9)
   let assert Ok(accepting) = contract.from_codec(wide)

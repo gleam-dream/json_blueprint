@@ -2,7 +2,7 @@
 
 <a id="adr-0008"></a>
 
-- **Status.** The closing statement that the ADR 0011 version hold remains in force is superseded by [ADR-0013](0013-prepare-the-consolidated-package-as-2-0-0.md#adr-0013), recorded the same day, which ended the hold. The separate export of a module of schemas, called an internal experiment below, is removed because nothing called it; both generators keep the part that writes a schema expression.
+- **Status.** The closing statement that the ADR 0011 version hold remains in force is superseded by [ADR-0013](0013-prepare-the-consolidated-package-as-2-0-0.md#adr-0013), recorded the same day, which ended the hold. The sentence on schema materialization is superseded by [ADR-0032](0032-remove-the-export-of-a-module-of-schemas.md#adr-0032).
 
 - **Decision.** The typed-definition generator is a dev-only package. Runtime applications use generated source and stable major-version runtime helpers. Schema materialization remains a distinct internal experiment. Full schema-driven native generation remains intended capability.
 - **Rationale.** Generation needs explicit source references and a compiler to establish native types. Keeping it outside application dependencies avoids a runtime type-generation fiction and unnecessary generator machinery in the ordinary facade.

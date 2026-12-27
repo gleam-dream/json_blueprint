@@ -68,7 +68,7 @@ fn at_most_twelve_times(small: fn() -> a, large: fn() -> a) -> Bool {
 }
 
 /// The measure itself finds a copy made again for each item.
-pub fn growth_with_the_square_is_found_test() {
+pub fn growth_with_the_square_is_found_test() -> Nil {
   let build = fn(size) {
     fn() {
       list.fold(list.repeat(1, size), [], fn(built, item) {
@@ -80,7 +80,7 @@ pub fn growth_with_the_square_is_found_test() {
     || !at_most_twelve_times(build(100), build(1000))
 }
 
-pub fn a_list_of_records_allocates_with_its_length_test() {
+pub fn a_list_of_records_allocates_with_its_length_test() -> Nil {
   let person = fixtures.nobody()
   grows_with_the_data(
     codec.list(fixtures.profile_codec()),
@@ -89,7 +89,7 @@ pub fn a_list_of_records_allocates_with_its_length_test() {
   )
 }
 
-pub fn a_list_of_checked_values_allocates_with_its_length_test() {
+pub fn a_list_of_checked_values_allocates_with_its_length_test() -> Nil {
   grows_with_the_data(
     codec.list(checked(codec.string(), 4)),
     list.repeat("2026-12-26", 100),
@@ -97,6 +97,6 @@ pub fn a_list_of_checked_values_allocates_with_its_length_test() {
   )
 }
 
-pub fn nested_records_allocate_with_their_depth_test() {
+pub fn nested_records_allocate_with_their_depth_test() -> Nil {
   grows_with_the_data(tree_codec(), chain(6), chain(60))
 }
