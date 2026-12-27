@@ -496,13 +496,7 @@ fn strict_numeric_failure(
 ) -> DecodeError {
   case error {
     native.ProjectionCapacity ->
-      DecodeError(
-        [],
-        codec.InvalidJson(value.ParseError(
-          value.Location(0, 0, 0),
-          value.RuntimeCapacityExceeded,
-        )),
-      )
+      DecodeError([], codec.InvalidJson(value.RuntimeCapacityExceeded))
     _ -> DecodeError([], reason)
   }
 }

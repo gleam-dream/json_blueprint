@@ -19,9 +19,9 @@ assert.ok(v.parse('{"a":1}', limits).isOk());
 for (const number of ["2", "2.5", "1e400"]) {
   const result = v.parse(`{"a":1,"b":${number}}`, limits);
   assert.equal(result.isOk(), false);
-  assert.ok(result[0].reason instanceof v.UnsupportedRuntime);
+  assert.ok(result[0] instanceof v.UnsupportedRuntime);
 }
 const decoded = c.decode_json(c.list(c.value()), '[{"b":2}]');
 assert.equal(decoded.isOk(), false);
-assert.ok(decoded[0].reason[0].reason instanceof v.UnsupportedRuntime);
+assert.ok(decoded[0].reason[0] instanceof v.UnsupportedRuntime);
 console.log("Lost numeric source text: explicit refusal passed");

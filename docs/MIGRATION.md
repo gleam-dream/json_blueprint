@@ -19,7 +19,7 @@ boundary.
 
 ## From 4.x to the next major version
 
-Not released yet. The compiler finds the changes in sections 1 to 4 and 7,
+Not released yet. The compiler finds the changes in sections 1 to 4, 7 and 9,
 except for a type that contains itself, for a codec made from loaded data, and
 for code in comments and documentation. It does not find those in sections 5, 6
 and 8.
@@ -485,7 +485,7 @@ Delete the branches that name them:
 
 | Type | Removed variants |
 | --- | --- |
-| `value.ParseReason` | `UnexpectedCharacter`, `UnexpectedEndOfInput`, `UnterminatedString`, `InvalidEscape`, `InvalidUnicodeEscape`, `TrailingContent`; malformed text is `NativeSyntax` |
+| `value.ParseError` | `UnexpectedCharacter`, `UnexpectedEndOfInput`, `UnterminatedString`, `InvalidEscape`, `InvalidUnicodeEscape`, `TrailingContent`; malformed text is `NativeSyntax` |
 | `contract.MalformedReason` | `MissingKeyword`, `UndeclaredRequiredName`, `IncompleteIntegerRange`, `IncompleteNumberRange`, `ExpectedObjectSchema`, `ExpectedClosedTag`; an absent keyword is `UnsupportedDocument` |
 | `number.FloatProjectionError` | `InvalidFloatCandidate` |
 | `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
@@ -597,6 +597,25 @@ codec.encode_json(day, "banana")
   the codec with `codec.custom`, which has no check.
 - A codec that only writes, with a `decode` that always fails, now writes
   nothing. Use `codec.custom`.
+
+### 9. A parse error is one value
+
+`value.Location` and `value.ParseReason` are gone. Every error but one had the
+location `Location(0, 0, 0)` or that of the first byte, so only `InvalidUtf8`
+keeps a position, in its own fields:
+
+```gleam
+// 4.x
+Error(value.ParseError(location, value.InvalidUtf8)) -> location.line
+Error(value.ParseError(_, value.ByteLimitExceeded(max))) -> max
+
+// next
+Error(value.InvalidUtf8(line:, ..)) -> line
+Error(value.ByteLimitExceeded(max)) -> max
+```
+
+`describe_parse_error` no longer says `at line 1, column 1` for a text over the
+byte limit.
 
 ### Not changed: numbers keep their value, not their spelling
 
@@ -882,9 +901,8 @@ to strict text/byte parsing and codec JSON decoding. See [browser/runtime requir
 Native parsing changes the JavaScript diagnostic contract as well as the Erlang
 contract. Do not match native error wording or depend on source-order errors:
 
-- Native syntax, duplicate-key and raw Unicode-scalar failures have
-  `Location(0, 0, 0)`, meaning unavailable, rather than precise byte/line/column
-  coordinates. Typed field/index paths remain available.
+- Native syntax, duplicate-key and raw Unicode-scalar failures have no byte,
+  line or column. Typed field/index paths remain available.
 - Malformed syntax and unpaired escaped surrogates return `NativeSyntax`; raw
   unpaired UTF-16 surrogates return `InvalidUnicodeScalar`. They are rejected
   before UTF-8 conversion can replace them. Errors retain no source text.

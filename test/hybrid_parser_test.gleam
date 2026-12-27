@@ -66,16 +66,12 @@ pub fn byte_and_text_entry_points_both_reject_a_leading_bom_test() {
   let source = "\u{feff}null"
   value.parse(source, value.default_limits()) |> should.be_error
   value.parse_bits(bit_array.from_string(source), value.default_limits())
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 0, 0), value.NativeSyntax)),
-  )
+  |> should.equal(Error(value.NativeSyntax))
   value.parse_bits(
     bit_array.from_string(source),
     value.default_limits() |> value.with_max_bytes(1),
   )
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 1, 1), value.ByteLimitExceeded(1))),
-  )
+  |> should.equal(Error(value.ByteLimitExceeded(1)))
 }
 
 @target(javascript)

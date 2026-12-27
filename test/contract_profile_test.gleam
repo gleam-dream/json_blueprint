@@ -47,7 +47,7 @@ pub fn profile_fixture_classification_test() {
   })
 }
 
-/// A `ValidatedValue` always passed its contract, the placeholder included.
+/// A `ValidatedValue` always passed its contract.
 fn document(members: String) -> String {
   "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
   <> members

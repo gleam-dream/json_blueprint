@@ -13,9 +13,7 @@ pub fn two_raw_high_surrogates_are_not_a_pair_test() {
     "\"" <> utf16_unit(0xD800) <> utf16_unit(0xD800) <> "\"",
     value.default_limits(),
   )
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 0, 0), value.InvalidUnicodeScalar)),
-  )
+  |> should.equal(Error(value.InvalidUnicodeScalar))
 }
 
 @target(javascript)
@@ -23,27 +21,20 @@ pub fn raw_surrogate_diagnostics_are_unlocated_test() {
   let source = "[\r\n\"á🚀" <> utf16_unit(0xDC00) <> "\"]"
   let assert Error(error) = value.parse(source, value.default_limits())
   error
-  |> should.equal(value.ParseError(
-    value.Location(0, 0, 0),
-    value.InvalidUnicodeScalar,
-  ))
+  |> should.equal(value.InvalidUnicodeScalar)
   value.is_limit_exceeded(error) |> should.be_false
   value.describe_parse_error(error)
   |> should.equal("invalid JSON: invalid Unicode scalar")
 
   value.parse(" \r\n \r \n\"" <> utf16_unit(0xD800), value.default_limits())
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 0, 0), value.InvalidUnicodeScalar)),
-  )
+  |> should.equal(Error(value.InvalidUnicodeScalar))
 }
 
 @target(javascript)
 pub fn byte_limit_precedes_raw_surrogate_rejection_test() {
   let limits = value.default_limits() |> value.with_max_bytes(2)
   value.parse("\"" <> utf16_unit(0xD800) <> "\"", limits)
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 1, 1), value.ByteLimitExceeded(2))),
-  )
+  |> should.equal(Error(value.ByteLimitExceeded(2)))
 }
 
 pub fn scalar_strings_and_escaped_pairs_parse_test() {
@@ -69,11 +60,11 @@ fn check_raw_surrogate(unit: Int) -> Nil {
     False -> {
       let raw = utf16_unit(unit)
       list.each(["\"" <> raw <> "\"", "{\"" <> raw <> "\":0}"], fn(source) {
-        let assert Error(value.ParseError(_, value.InvalidUnicodeScalar)) =
+        let assert Error(value.InvalidUnicodeScalar) =
           value.parse(source, value.default_limits())
         let assert Error(codec.DecodeError(
           [],
-          codec.InvalidJson(value.ParseError(_, value.InvalidUnicodeScalar)),
+          codec.InvalidJson(value.InvalidUnicodeScalar),
         )) = codec.decode_json(codec.value(), source)
       })
       check_raw_surrogate(unit + 1)
@@ -95,7 +86,7 @@ pub fn valid_utf16_pair_boundaries_are_not_rejected_test() {
 pub fn utf8_surrogate_bytes_reject_but_replacement_character_is_valid_test() {
   // Wire bytes encoding a surrogate are invalid UTF-8, independently of the
   // JavaScript host-string boundary. U+FFFD itself remains a valid scalar.
-  let assert Error(value.ParseError(_, value.InvalidUtf8)) =
+  let assert Error(value.InvalidUtf8(..)) =
     value.parse_bits(<<34, 0xED, 0xA0, 0x80, 34>>, value.default_limits())
   value.parse_bits(<<34, 0xEF, 0xBF, 0xBD, 34>>, value.default_limits())
   |> should.equal(Ok(value.String("�")))

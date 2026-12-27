@@ -144,15 +144,12 @@ fn only(kind: String) -> Codec(Nil) {
 
 fn answers_codec(names: List(String)) -> Codec(List(Int)) {
   codec.record(fn() { answers(names, 0, []) })
-  |> codec.try_map(
-    decode: Ok,
-    encode: fn(values) {
-      case list.length(values) == list.length(names) {
-        True -> Ok(values)
-        False -> Error("needs one answer for each name")
-      }
-    },
-  )
+  |> codec.try_map(decode: Ok, encode: fn(values) {
+    case list.length(values) == list.length(names) {
+      True -> Ok(values)
+      False -> Error("needs one answer for each name")
+    }
+  })
 }
 
 fn answers(

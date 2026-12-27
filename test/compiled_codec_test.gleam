@@ -231,10 +231,8 @@ pub fn generated_json_rejects_text_above_one_mebibyte_test() {
   order_codec.decode_order_json(fitting) |> should.be_ok
 
   let assert Error(strict_error) = order_codec.decode_order_json(oversized)
-  let assert DecodeError(
-    [],
-    codec.InvalidJson(value.ParseError(_, value.ByteLimitExceeded(max))),
-  ) = strict_error
+  let assert DecodeError([], codec.InvalidJson(value.ByteLimitExceeded(max))) =
+    strict_error
   max |> should.equal(one_mebibyte)
   codec.is_limit_exceeded(strict_error) |> should.be_true
 }
@@ -367,10 +365,8 @@ pub fn generated_json_decoding_refuses_input_nested_beyond_the_default_depth_tes
     <> string.repeat("]", 129)
     <> ",\"items_\\\"list\\\"\":[],\"type\":true,\"status\":\"pending\"}"
   let assert Error(error) = order_codec.decode_order_json(deep)
-  let assert DecodeError(
-    [],
-    codec.InvalidJson(value.ParseError(_, value.DepthLimitExceeded(128))),
-  ) = error
+  let assert DecodeError([], codec.InvalidJson(value.DepthLimitExceeded(128))) =
+    error
   codec.is_limit_exceeded(error) |> should.be_true
 }
 

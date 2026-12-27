@@ -117,7 +117,7 @@ pub fn generated_codec_rejects_single_fault_mutations_test() {
     let duplicate = value.to_string(value.Object([first, ..fields]))
     let assert Error(codec.DecodeError([], codec.InvalidJson(error))) =
       codec.decode_json(handwritten, duplicate)
-    error.reason |> should.equal(value.DuplicateObjectKey)
+    error |> should.equal(value.DuplicateObjectKey)
     order_codec.decode_order_json(duplicate)
     |> should.equal(Error(codec.DecodeError([], codec.InvalidJson(error))))
   })

@@ -10,7 +10,7 @@ fn nested(depth: Int, inner: String) -> String {
 }
 
 fn depth_failure(max: Int) -> Result(a, value.ParseError) {
-  Error(value.ParseError(value.Location(0, 0, 0), value.DepthLimitExceeded(max)))
+  Error(value.DepthLimitExceeded(max))
 }
 
 pub fn default_limits_admit_depth_128_and_refuse_129_test() {
@@ -50,7 +50,7 @@ pub fn unlimited_admits_deep_and_large_documents_test() {
   value.parse(large, limits) |> should.be_ok
   // Either bound can be added back to an unlimited value on its own.
   value.parse(large, value.with_max_depth(limits, 1)) |> should.be_ok
-  let assert Error(value.ParseError(_, value.ByteLimitExceeded(16))) =
+  let assert Error(value.ByteLimitExceeded(16)) =
     value.parse(large, value.with_max_bytes(limits, 16))
   value.parse(nested(1000, "0"), value.with_max_bytes(limits, 16))
   |> should.be_error
@@ -65,7 +65,7 @@ pub fn depth_and_byte_bounds_apply_together_test() {
     |> value.with_max_bytes(16)
   value.parse("[[1,2]]", limits) |> should.be_ok
   value.parse("[[[1]]]", limits) |> should.equal(depth_failure(2))
-  let assert Error(value.ParseError(_, value.ByteLimitExceeded(16))) =
+  let assert Error(value.ByteLimitExceeded(16)) =
     value.parse("[[1,2]]          ", limits)
   // Setting the byte bound last must not clear the depth bound.
   let assert Error(error) =
@@ -76,10 +76,7 @@ pub fn depth_and_byte_bounds_apply_together_test() {
         |> value.with_max_bytes(16),
     )
   error
-  |> should.equal(value.ParseError(
-    value.Location(0, 0, 0),
-    value.DepthLimitExceeded(2),
-  ))
+  |> should.equal(value.DepthLimitExceeded(2))
   value.is_limit_exceeded(error) |> should.be_true
   value.describe_parse_error(error)
   |> should.equal(
@@ -89,12 +86,10 @@ pub fn depth_and_byte_bounds_apply_together_test() {
 
 pub fn depth_limit_keeps_duplicate_and_syntax_rejection_test() {
   let limits = value.default_limits() |> value.with_max_depth(8)
-  let assert Error(value.ParseError(_, value.DuplicateObjectKey)) =
+  let assert Error(value.DuplicateObjectKey) =
     value.parse("{\"a\":1,\"\\u0061\":[2]}", limits)
-  let assert Error(value.ParseError(_, value.NativeSyntax)) =
-    value.parse("[1,", limits)
-  let assert Error(value.ParseError(_, value.NativeSyntax)) =
-    value.parse("[1] 2", limits)
+  let assert Error(value.NativeSyntax) = value.parse("[1,", limits)
+  let assert Error(value.NativeSyntax) = value.parse("[1] 2", limits)
   value.parse(" {\"n\":12.50,\"e\":[]} ", limits)
   |> should.equal(value.parse(" {\"n\":12.50,\"e\":[]} ", value.unlimited()))
 }
@@ -110,10 +105,7 @@ pub fn codec_and_contract_text_entry_points_bound_depth_by_default_test() {
   error
   |> should.equal(codec.DecodeError(
     [],
-    codec.InvalidJson(value.ParseError(
-      value.Location(0, 0, 0),
-      value.DepthLimitExceeded(128),
-    )),
+    codec.InvalidJson(value.DepthLimitExceeded(128)),
   ))
   codec.is_limit_exceeded(error) |> should.be_true
   codec.decode_json(codec.value(), nested(128, "0")) |> should.be_ok
@@ -127,9 +119,7 @@ pub fn codec_and_contract_text_entry_points_bound_depth_by_default_test() {
   let schema =
     "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\","
     <> "\"type\":\"array\",\"items\":{\"type\":\"string\"}}"
-  let assert Error(contract.InvalidJson(value.ParseError(
-    _,
-    value.DepthLimitExceeded(1),
-  ))) = contract.parse(schema, shallow)
+  let assert Error(contract.InvalidJson(value.DepthLimitExceeded(1))) =
+    contract.parse(schema, shallow)
   contract.parse(schema, value.with_max_depth(shallow, 2)) |> should.be_ok
 }

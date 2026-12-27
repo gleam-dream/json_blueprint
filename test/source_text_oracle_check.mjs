@@ -53,7 +53,6 @@ const custom = c.custom(
     return new Ok(value);
   },
   none,
-  undefined,
 );
 function publicAgreement(source, name) {
   const expected = meaning(source);
@@ -139,13 +138,13 @@ for (const source of duplicates) {
     v.parse_bits(bits.from_string(source), limits),
   ]) {
     assert.equal(result.isOk(), false);
-    assert.ok(result[0].reason instanceof v.DuplicateObjectKey);
+    assert.ok(result[0] instanceof v.DuplicateObjectKey);
   }
   callbacks = 0;
   const decoded = c.decode_json(custom, source);
   assert.equal(decoded.isOk(), false);
   assert.ok(decoded[0].reason instanceof c.InvalidJson);
-  assert.ok(decoded[0].reason[0].reason instanceof v.DuplicateObjectKey);
+  assert.ok(decoded[0].reason[0] instanceof v.DuplicateObjectKey);
   assert.equal(callbacks, 0);
 }
 console.log(

@@ -15,9 +15,7 @@ fn test_limits() -> value.Limits {
 pub fn limits_below_one_fail_closed_test() {
   let limits = value.default_limits()
   value.parse("null", limits |> value.with_max_bytes(0))
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 1, 1), value.ByteLimitExceeded(0))),
-  )
+  |> should.equal(Error(value.ByteLimitExceeded(0)))
 }
 
 pub fn parse_primitives_test() {
@@ -82,7 +80,7 @@ pub fn parse_arrays_and_objects_test() {
 pub fn byte_limit_enforced_test() {
   let limits = test_limits() |> value.with_max_bytes(10)
   case value.parse_bits(bit_array.from_string("{\"toolong\": 12345}"), limits) {
-    Error(value.ParseError(_, value.ByteLimitExceeded(10))) -> Nil
+    Error(value.ByteLimitExceeded(10)) -> Nil
     _ -> panic as "expected byte limit error"
   }
 }
@@ -90,14 +88,8 @@ pub fn byte_limit_enforced_test() {
 pub fn invalid_utf8_detected_test() {
   let limits = test_limits()
   let bad_bytes = <<0xFF, 0xFE, 0x00>>
-  case value.parse_bits(bad_bytes, limits) {
-    Error(value.ParseError(loc, value.InvalidUtf8)) -> {
-      loc.byte_offset |> should.equal(0)
-      loc.line |> should.equal(1)
-      loc.column |> should.equal(1)
-    }
-    _ -> panic as "expected invalid utf8 error"
-  }
+  value.parse_bits(bad_bytes, limits)
+  |> should.equal(Error(value.InvalidUtf8(byte_offset: 0, line: 1, column: 1)))
 }
 
 pub fn invalid_utf8_cr_lf_crlf_locations_test() {
@@ -105,47 +97,23 @@ pub fn invalid_utf8_cr_lf_crlf_locations_test() {
 
   // Standalone CR then invalid byte (regression for scanner CR handling)
   let cr_bad = <<13, 0xFF>>
-  case value.parse_bits(cr_bad, limits) {
-    Error(value.ParseError(loc, value.InvalidUtf8)) -> {
-      loc.byte_offset |> should.equal(1)
-      loc.line |> should.equal(2)
-      loc.column |> should.equal(1)
-    }
-    _ -> panic as "expected invalid utf8 error after CR"
-  }
+  value.parse_bits(cr_bad, limits)
+  |> should.equal(Error(value.InvalidUtf8(byte_offset: 1, line: 2, column: 1)))
 
   // LF then invalid byte
   let lf_bad = <<10, 0xFF>>
-  case value.parse_bits(lf_bad, limits) {
-    Error(value.ParseError(loc, value.InvalidUtf8)) -> {
-      loc.byte_offset |> should.equal(1)
-      loc.line |> should.equal(2)
-      loc.column |> should.equal(1)
-    }
-    _ -> panic as "expected invalid utf8 error after LF"
-  }
+  value.parse_bits(lf_bad, limits)
+  |> should.equal(Error(value.InvalidUtf8(byte_offset: 1, line: 2, column: 1)))
 
   // CRLF then invalid byte
   let crlf_bad = <<13, 10, 0xFF>>
-  case value.parse_bits(crlf_bad, limits) {
-    Error(value.ParseError(loc, value.InvalidUtf8)) -> {
-      loc.byte_offset |> should.equal(2)
-      loc.line |> should.equal(2)
-      loc.column |> should.equal(1)
-    }
-    _ -> panic as "expected invalid utf8 error after CRLF"
-  }
+  value.parse_bits(crlf_bad, limits)
+  |> should.equal(Error(value.InvalidUtf8(byte_offset: 2, line: 2, column: 1)))
 
   // Mixed multiple lines with CR and CRLF before invalid byte
   let mixed_bad = <<123, 13, 32, 32, 13, 10, 32, 0xFF>>
-  case value.parse_bits(mixed_bad, limits) {
-    Error(value.ParseError(loc, value.InvalidUtf8)) -> {
-      loc.byte_offset |> should.equal(7)
-      loc.line |> should.equal(3)
-      loc.column |> should.equal(2)
-    }
-    _ -> panic as "expected invalid utf8 error in mixed newlines"
-  }
+  value.parse_bits(mixed_bad, limits)
+  |> should.equal(Error(value.InvalidUtf8(byte_offset: 7, line: 3, column: 2)))
 }
 
 @target(javascript)
@@ -166,12 +134,8 @@ pub fn wide_object_resource_and_duplicate_boundary_test() {
   // 2. Append duplicate of the very first key "k1" at the end (member 2,001)
   let wide_prefix = "{" <> string.join(entries, ", ") <> ", "
   let wide_with_duplicate = wide_prefix <> "\"k1\": 9999}"
-  case value.parse(wide_with_duplicate, limits) {
-    Error(value.ParseError(loc, value.DuplicateObjectKey)) -> {
-      loc |> should.equal(value.Location(0, 0, 0))
-    }
-    _ -> panic as "expected duplicate key error for wide object"
-  }
+  value.parse(wide_with_duplicate, limits)
+  |> should.equal(Error(value.DuplicateObjectKey))
 }
 
 @target(javascript)
@@ -200,35 +164,25 @@ pub fn string_runs_preserve_values_and_failure_locations_test() {
       )
       list.each(["\n", "\r", "\t"], fn(control) {
         let source = "\"" <> prefix <> control <> "\""
-        let expected =
-          Error(value.ParseError(value.Location(0, 0, 0), value.NativeSyntax))
+        let expected = Error(value.NativeSyntax)
         value.parse(source, limits) |> should.equal(expected)
         value.parse_bits(bit_array.from_string(source), limits)
         |> should.equal(expected)
       })
       value.parse("\"" <> prefix <> "\\q\"", limits)
-      |> should.equal(
-        Error(value.ParseError(value.Location(0, 0, 0), value.NativeSyntax)),
-      )
+      |> should.equal(Error(value.NativeSyntax))
       value.parse("\"" <> prefix, limits)
-      |> should.equal(
-        Error(value.ParseError(value.Location(0, 0, 0), value.NativeSyntax)),
-      )
+      |> should.equal(Error(value.NativeSyntax))
     },
   )
 }
 
 pub fn native_parse_diagnostics_are_explicitly_unlocated_test() {
   value.parse("[1,?]", test_limits())
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 0, 0), value.NativeSyntax)),
-  )
+  |> should.equal(Error(value.NativeSyntax))
   let assert Error(error) = value.parse("{\"a\":1,\"a\":2}", test_limits())
   error
-  |> should.equal(value.ParseError(
-    value.Location(0, 0, 0),
-    value.DuplicateObjectKey,
-  ))
+  |> should.equal(value.DuplicateObjectKey)
   value.describe_parse_error(error)
   |> should.equal("invalid JSON: duplicate object key")
   value.is_limit_exceeded(error) |> should.be_false
@@ -238,15 +192,9 @@ pub fn native_parse_diagnostics_are_explicitly_unlocated_test() {
 pub fn native_parser_distinguishes_syntax_and_capacity_test() {
   let opens = string.repeat("[", 20_000)
   value.parse(opens, value.unlimited())
-  |> should.equal(
-    Error(value.ParseError(value.Location(0, 0, 0), value.NativeSyntax)),
-  )
+  |> should.equal(Error(value.NativeSyntax))
   list.each([opens <> "0" <> string.repeat("]", 20_000)], fn(source) {
-    let expected =
-      Error(value.ParseError(
-        value.Location(0, 0, 0),
-        value.RuntimeCapacityExceeded,
-      ))
+    let expected = Error(value.RuntimeCapacityExceeded)
     value.parse(source, value.unlimited()) |> should.equal(expected)
     value.parse_bits(bit_array.from_string(source), value.unlimited())
     |> should.equal(expected)

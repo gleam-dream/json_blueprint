@@ -653,7 +653,7 @@ pub fn parse_schema_text_test() {
 
 pub fn parse_schema_text_errors_test() {
   // Invalid JSON
-  let assert Error(contract.InvalidJson(value.ParseError(_, value.NativeSyntax))) =
+  let assert Error(contract.InvalidJson(value.NativeSyntax)) =
     contract.parse("{\"$schema\":", value.default_limits())
 
   // Duplicate keys are a parse error, not a document error
@@ -665,8 +665,7 @@ pub fn parse_schema_text_errors_test() {
       value.default_limits(),
     )
   {
-    Error(contract.InvalidJson(value.ParseError(_, value.DuplicateObjectKey))) ->
-      Nil
+    Error(contract.InvalidJson(value.DuplicateObjectKey)) -> Nil
     other -> panic as { "expected duplicate key, got " <> string.inspect(other) }
   }
 
@@ -704,8 +703,7 @@ pub fn parse_schema_text_errors_test() {
   case
     contract.parse(text, value.default_limits() |> value.with_max_bytes(10))
   {
-    Error(contract.InvalidJson(value.ParseError(_, value.ByteLimitExceeded(10)))) ->
-      Nil
+    Error(contract.InvalidJson(value.ByteLimitExceeded(10))) -> Nil
     other -> panic as { "expected byte limit, got " <> string.inspect(other) }
   }
   let nested =

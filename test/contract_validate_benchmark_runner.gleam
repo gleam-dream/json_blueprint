@@ -1,6 +1,6 @@
 //// Validation observations only: `contract.validate` on arrays whose items
 //// are checked against a large enum or a large tagged union, with an
-//// ordinary record list and a `contract.decode` call as controls. Run with
+//// ordinary record list and a decoded record as controls. Run with
 //// `gleam run -m contract_validate_benchmark_runner --target erlang|javascript`.
 //// Each row prints the median and range of five timed runs.
 
@@ -150,7 +150,7 @@ pub fn main() -> Nil {
   let assert Ok(one) = contract.from_codec(person_codec())
   let assert Ok(validated) = contract.validate(one, person())
   let decoding = person_codec()
-  observe("1,000 contract.decode calls of a two-field record", 5, fn() {
+  observe("1,000 decoded two-field records", 5, fn() {
     repeat(1000, fn() {
       let outcome = codec.decode(decoding, contract.value(validated))
       let assert True = result.is_ok(outcome)

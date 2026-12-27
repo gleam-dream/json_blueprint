@@ -980,8 +980,7 @@ pub fn decode_json_reports_invalid_json_without_a_path_test() {
   let assert Error(error) = codec.decode_json(note_codec(), "{\"title\": ")
   let assert DecodeError([], codec.InvalidJson(parse_error)) = error
   codec.is_limit_exceeded(error) |> should.be_false
-  assert parse_error
-    == value.ParseError(value.Location(0, 0, 0), value.NativeSyntax)
+  assert parse_error == value.NativeSyntax
   codec.describe_decode_error(error)
   |> should.equal("invalid JSON: native parser rejected the document")
 }
@@ -1043,7 +1042,7 @@ pub fn schema_document_test() {
   )
 }
 
-// --- value and placeholder -------------------------------------------------------
+// --- value -----------------------------------------------------------------------
 
 pub type Envelope {
   Envelope(kind: String, payload: value.Value)

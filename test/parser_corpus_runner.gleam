@@ -10,10 +10,10 @@ import json/blueprint/value
 @external(javascript, "./parser_corpus_ffi.mjs", "read_cases")
 fn read_cases() -> List(#(String, BitArray))
 
-fn rejection(reason: value.ParseReason) -> String {
-  case reason {
+fn rejection(error: value.ParseError) -> String {
+  case error {
     value.DuplicateObjectKey -> "duplicate"
-    value.InvalidUtf8 -> "utf8"
+    value.InvalidUtf8(..) -> "utf8"
     value.InvalidNumber(_) -> "number"
     value.RuntimeCapacityExceeded -> "capacity"
     value.DepthLimitExceeded(_) -> "depth"
@@ -35,7 +35,7 @@ pub fn main() -> Nil {
         let assert True = reparsed == parsed
         [#("rendered", json.string(rendered))]
       }
-      Error(error) -> [#("rejected", json.string(rejection(error.reason)))]
+      Error(error) -> [#("rejected", json.string(rejection(error)))]
     }
     json.object([#("name", json.string(name)), ..fields])
     |> json.to_string

@@ -24,19 +24,13 @@ fn padded(text: String, size: Int) -> String {
 }
 
 fn byte_limit_failure(max: Int) -> codec.DecodeError {
-  codec.DecodeError(
-    [],
-    codec.InvalidJson(value.ParseError(
-      value.Location(0, 1, 1),
-      value.ByteLimitExceeded(max),
-    )),
-  )
+  codec.DecodeError([], codec.InvalidJson(value.ByteLimitExceeded(max)))
 }
 
 pub fn default_limits_bound_input_bytes_test() {
   let limits = value.default_limits()
   value.parse(padded("[1]", one_mib), limits) |> should.be_ok
-  let assert Error(value.ParseError(_, value.ByteLimitExceeded(1_048_576))) =
+  let assert Error(value.ByteLimitExceeded(1_048_576)) =
     value.parse(padded("[1]", one_mib + 1), limits)
 }
 
@@ -183,7 +177,7 @@ pub fn escapes_decode_as_before_test() {
     ["\"\\ud83d\"", "\"\\ude00\"", "\"\\u12\"", "\"\\ud83d\\u0041\""],
     fn(text) {
       case value.parse(text, value.default_limits()) {
-        Error(value.ParseError(_, _)) -> Nil
+        Error(_) -> Nil
         other -> panic as { "expected escape error: " <> string.inspect(other) }
       }
     },
@@ -244,7 +238,7 @@ pub fn long_written_exponents_have_a_capacity_outcome_test() {
       let assert Ok(expected) = number.from_int(100)
       found |> should.equal(value.Number(expected))
     }
-    Error(value.ParseError(_, value.RuntimeCapacityExceeded)) -> Nil
+    Error(value.RuntimeCapacityExceeded) -> Nil
     other ->
       panic as { "unexpected number parsing outcome: " <> string.inspect(other) }
   }

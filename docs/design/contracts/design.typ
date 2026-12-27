@@ -96,7 +96,7 @@
   ])
 
   #section(title: "Wire values", lead: [This unit owns exact numbers, strict document admission, rendering, and explicit standard-JSON conversion.], body: [
-    #answers(title: "Wire value boundary", responsibility: [Preserve exact JSON meaning while admitting complete documents within explicit resource limits.], interface: [number construction/projection; value.object, parse, parse_bits, to_string, to_json, decoder.], interactions: [Codecs and schema loaders use strict admission. Standard-JSON bridges accept another parser's precision and duplicate-key policy.], invariants: [No NaN or infinity is a Number. Checked object construction rejects repeated keys without converting the object to a map.], failure: [ParseError retains location and reason; numeric construction and projection have separate typed outcomes.])
+    #answers(title: "Wire value boundary", responsibility: [Preserve exact JSON meaning while admitting complete documents within explicit resource limits.], interface: [number construction/projection; value.object, parse, parse_bits, to_string, to_json, decoder.], interactions: [Codecs and schema loaders use strict admission. Standard-JSON bridges accept another parser's precision and duplicate-key policy.], invariants: [No NaN or infinity is a Number. Checked object construction rejects repeated keys without converting the object to a map.], failure: [ParseError names the reason, and holds a position only for invalid UTF-8, the one failure whose position both targets find. #adr(31) Numeric construction and projection have separate typed outcomes.])
     #subsection(title: "Exact numbers")[
       #points(
         [Number parsing accepts the JSON numeric grammar: optional minus, integer digits with no leading zero except zero itself, optional nonempty fraction, and optional signed nonempty exponent. Whitespace and a leading plus are invalid.],
@@ -335,7 +335,7 @@
       #points(
         [EncodeError and DecodeError each carry a root-to-leaf List(PathSegment) and structured Reason. Field(name) and Index(index) locate data. Empty paths identify the root; parse failures become InvalidJson at the root with their own byte location.],
         [Built-in rendered value reasons omit input values and unknown names from diagnostics. The typed path can still contain a name from the input. Custom messages render verbatim; the caller owns redaction and user-facing safety.],
-        [Reason and ParseReason may gain alternatives without a breaking change. Callers use a fallback branch where exhaustiveness across upgrades matters. Schema errors, document errors, definition errors, parse errors, value errors, and number projections remain separate outcome families.],
+        [Reason and ParseError may gain alternatives without a breaking change. Callers use a fallback branch where exhaustiveness across upgrades matters. Schema errors, document errors, definition errors, parse errors, value errors, and number projections remain separate outcome families.],
       )
     ]
   ])

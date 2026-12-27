@@ -133,25 +133,23 @@ pub fn with_max_depth(limits: Limits, depth: Int) -> Limits {
 
 // --- errors ------------------------------------------------------------------
 
-/// Where a parse failed: byte offset from 0, line and column from 1.
-/// Columns count graphemes. A native diagnostic without a portable source
-/// position uses `Location(0, 0, 0)`; it does not identify the first byte.
-pub type Location {
-  Location(byte_offset: Int, line: Int, column: Int)
-}
-
 /// Why parsing failed. `ByteLimitExceeded` and `DepthLimitExceeded` are the
-/// admission failures.
+/// admission failures. It carries no input text.
+///
+/// Only `InvalidUtf8` has a position. The native parsers do not report one in
+/// a form that both targets share.
 /// May gain variants in a minor release; match with a `_` branch.
-pub type ParseReason {
-  /// The native parser rejected the document without a portable location.
+pub type ParseError {
+  /// The native parser rejected the document.
   NativeSyntax
   /// JavaScript gave no JSON.parse reviver source text, at all or for one
   /// number; no fallback is used.
   UnsupportedRuntime
   /// The host runtime could not finish parsing, independently of byte limits.
   RuntimeCapacityExceeded
-  InvalidUtf8
+  /// The first byte that is not UTF-8, from `parse_bits`: its offset from 0,
+  /// and its line and column from 1. Columns count code points.
+  InvalidUtf8(byte_offset: Int, line: Int, column: Int)
   InvalidUnicodeScalar
   ByteLimitExceeded(max: Int)
   /// An array or object is nested deeper than `with_max_depth` allows.
@@ -160,15 +158,10 @@ pub type ParseReason {
   DuplicateObjectKey
 }
 
-/// A parse failure. It carries no input text.
-pub type ParseError {
-  ParseError(location: Location, reason: ParseReason)
-}
-
 /// Whether the input exceeded a bound of `Limits`, as opposed to being
 /// invalid JSON.
 pub fn is_limit_exceeded(error: ParseError) -> Bool {
-  case error.reason {
+  case error {
     ByteLimitExceeded(_) | DepthLimitExceeded(_) -> True
     _ -> False
   }
@@ -178,27 +171,26 @@ pub fn is_limit_exceeded(error: ParseError) -> Bool {
 /// `invalid JSON at line 2, column 7: invalid UTF-8`. The text names
 /// the setter for a limit error and contains no input text.
 pub fn describe_parse_error(error: ParseError) -> String {
-  let ParseError(location, reason) = error
-  case reason, location.line {
-    UnsupportedRuntime, _ -> describe_reason(reason)
-    _, 0 -> "invalid JSON: " <> describe_reason(reason)
-    _, _ ->
+  case error {
+    UnsupportedRuntime -> describe_reason(error)
+    InvalidUtf8(line:, column:, ..) ->
       "invalid JSON at line "
-      <> int.to_string(location.line)
+      <> int.to_string(line)
       <> ", column "
-      <> int.to_string(location.column)
+      <> int.to_string(column)
       <> ": "
-      <> describe_reason(reason)
+      <> describe_reason(error)
+    _ -> "invalid JSON: " <> describe_reason(error)
   }
 }
 
-fn describe_reason(reason: ParseReason) -> String {
+fn describe_reason(reason: ParseError) -> String {
   case reason {
     NativeSyntax -> "native parser rejected the document"
     UnsupportedRuntime ->
       "JavaScript runtime requires JSON.parse reviver context.source"
     RuntimeCapacityExceeded -> "runtime parsing capacity exceeded"
-    InvalidUtf8 -> "invalid UTF-8"
+    InvalidUtf8(..) -> "invalid UTF-8"
     InvalidUnicodeScalar -> "invalid Unicode scalar"
     ByteLimitExceeded(max) ->
       "more than " <> int.to_string(max) <> " bytes (value.with_max_bytes)"
@@ -226,8 +218,7 @@ pub fn parse(source: String, limits: Limits) -> Result(Value, ParseError) {
 }
 
 /// Native parsing without building the public Value tree. Codec decoding
-/// uses this path on both targets. Native syntax and duplicate
-/// diagnostics have no portable source position and use Location(0, 0, 0).
+/// uses this path on both targets.
 @internal
 pub fn parse_native(
   source: String,
@@ -236,21 +227,15 @@ pub fn parse_native(
   native.parse(source, limits.max_bytes, limits.max_depth)
   |> result.map_error(fn(error) {
     case error {
-      native.ByteLimitExceeded(max) ->
-        ParseError(Location(0, 1, 1), ByteLimitExceeded(max))
-      native.DepthLimit(max) ->
-        ParseError(Location(0, 0, 0), DepthLimitExceeded(max))
-      native.InvalidUnicodeScalar ->
-        ParseError(Location(0, 0, 0), InvalidUnicodeScalar)
-      native.DuplicateKey -> ParseError(Location(0, 0, 0), DuplicateObjectKey)
+      native.ByteLimitExceeded(max) -> ByteLimitExceeded(max)
+      native.DepthLimit(max) -> DepthLimitExceeded(max)
+      native.InvalidUnicodeScalar -> InvalidUnicodeScalar
+      native.DuplicateKey -> DuplicateObjectKey
       // Retain explicit JavaScript runtime/number refusals.
-      native.RuntimeCapacity ->
-        ParseError(Location(0, 0, 0), RuntimeCapacityExceeded)
-      native.NumberRepresentation ->
-        ParseError(Location(0, 0, 0), InvalidNumber(number.ExponentOutOfRange))
-      native.UnsupportedRuntime ->
-        ParseError(Location(0, 0, 0), UnsupportedRuntime)
-      native.Syntax -> ParseError(Location(0, 0, 0), NativeSyntax)
+      native.RuntimeCapacity -> RuntimeCapacityExceeded
+      native.NumberRepresentation -> InvalidNumber(number.ExponentOutOfRange)
+      native.UnsupportedRuntime -> UnsupportedRuntime
+      native.Syntax -> NativeSyntax
     }
   })
 }
@@ -268,10 +253,7 @@ pub fn from_native(raw: native.Raw) -> Result(Value, ParseError) {
 @internal
 pub fn from_native(raw: native.Raw) -> Result(Value, ParseError) {
   // Capacity belongs to pure materialization, not callbacks.
-  with_parser_capacity(
-    fn() { from_native_value(raw) },
-    ParseError(Location(0, 0, 0), RuntimeCapacityExceeded),
-  )
+  with_parser_capacity(fn() { from_native_value(raw) }, RuntimeCapacityExceeded)
 }
 
 fn from_native_value(raw: native.Raw) -> Result(Value, ParseError) {
@@ -290,10 +272,8 @@ fn from_native_value(raw: native.Raw) -> Result(Value, ParseError) {
       |> result.map(Number)
       |> result.map_error(fn(error) {
         case error {
-          native.ProjectionCapacity ->
-            ParseError(Location(0, 0, 0), RuntimeCapacityExceeded)
-          _ ->
-            ParseError(Location(0, 0, 0), InvalidNumber(number.InvalidSyntax))
+          native.ProjectionCapacity -> RuntimeCapacityExceeded
+          _ -> InvalidNumber(number.InvalidSyntax)
         }
       })
     native.Array -> {
@@ -320,18 +300,15 @@ pub fn parse_bits(
 ) -> Result(Value, ParseError) {
   let size = bit_array.byte_size(bytes)
   case limits.max_bytes {
-    Some(max) if size > max ->
-      Error(ParseError(Location(0, 1, 1), ByteLimitExceeded(max)))
+    Some(max) if size > max -> Error(ByteLimitExceeded(max))
     _ ->
       case bit_array.is_utf8(bytes) {
-        False ->
-          Error(ParseError(find_invalid_utf8(bytes, 0, 1, 1), InvalidUtf8))
+        False -> Error(find_invalid_utf8(bytes, 0, 1, 1))
         True ->
           case bytes {
             // JavaScript's UTF-8 decoder drops a leading BOM. Refuse it before
             // conversion; native JSON text rejects it too.
-            <<239, 187, 191, _:bits>> ->
-              Error(ParseError(Location(0, 0, 0), NativeSyntax))
+            <<239, 187, 191, _:bits>> -> Error(NativeSyntax)
             _ -> {
               let assert Ok(source) = bit_array.to_string(bytes)
               parse_native(source, limits) |> result.try(from_native)
@@ -353,9 +330,9 @@ fn find_invalid_utf8(
   offset: Int,
   line: Int,
   col: Int,
-) -> Location {
+) -> ParseError {
   case bytes {
-    <<>> -> Location(offset, line, col)
+    <<>> -> InvalidUtf8(offset, line, col)
     <<13, 10, rest:bits>> -> find_invalid_utf8(rest, offset + 2, line + 1, 1)
     <<13, rest:bits>> -> find_invalid_utf8(rest, offset + 1, line + 1, 1)
     <<10, rest:bits>> -> find_invalid_utf8(rest, offset + 1, line + 1, 1)
@@ -411,7 +388,7 @@ fn find_invalid_utf8(
       && b4 >= 128
       && b4 <= 191
     -> find_invalid_utf8(rest, offset + 4, line, col + 1)
-    _ -> Location(offset, line, col)
+    _ -> InvalidUtf8(offset, line, col)
   }
 }
 

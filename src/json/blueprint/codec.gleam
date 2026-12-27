@@ -300,8 +300,8 @@ pub fn description(schema: Schema) -> Option(String) {
 /// Use it to publish a schema whose labels are runtime data under other
 /// labels, such as stable stand-ins for generated identifiers. Only the
 /// schema is mapped. The codec it came from still reads and writes its own
-/// labels, and `contract.decode` refuses that codec for a value validated
-/// against the mapped schema, so map the documents the same way.
+/// labels, and refuses a document that holds the mapped ones, so map the
+/// documents the same way.
 ///
 /// Labels of one enumeration must stay distinct: when `mapping` gives two of
 /// them the same string, the result is `Error(DuplicateEnumLabel(label))`
@@ -961,13 +961,7 @@ fn native_numeric_failure(
 ) -> DecodeError {
   case error {
     native.ProjectionCapacity ->
-      DecodeError(
-        [],
-        InvalidJson(value.ParseError(
-          value.Location(0, 0, 0),
-          value.RuntimeCapacityExceeded,
-        )),
-      )
+      DecodeError([], InvalidJson(value.RuntimeCapacityExceeded))
     _ -> DecodeError([], fallback)
   }
 }

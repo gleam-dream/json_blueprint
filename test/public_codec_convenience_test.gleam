@@ -142,21 +142,15 @@ pub fn public_decode_error_renderer_handles_paths_and_private_values_test() {
 
   codec.describe_decode_error(codec.DecodeError(
     [],
-    codec.InvalidJson(value.ParseError(
-      value.Location(6, 1, 7),
-      value.InvalidUtf8,
-    )),
+    codec.InvalidJson(value.InvalidUtf8(byte_offset: 6, line: 1, column: 7)),
   ))
   |> should.equal("invalid JSON at line 1, column 7: invalid UTF-8")
 
   codec.describe_decode_error(codec.DecodeError(
     [],
-    codec.InvalidJson(value.ParseError(
-      value.Location(9, 1, 10),
-      value.DuplicateObjectKey,
-    )),
+    codec.InvalidJson(value.DuplicateObjectKey),
   ))
-  |> should.equal("invalid JSON at line 1, column 10: duplicate object key")
+  |> should.equal("invalid JSON: duplicate object key")
 
   // The same texts from real decoding
   let assert Error(error) =
