@@ -127,6 +127,7 @@ pub fn the_work_grows_with_the_number_of_fields_test() -> Nil {
   let work = fn(width) {
     let codec = wide_codec(width)
     let object = value.Object(order(members(width)))
+    assert codec.decode(codec, object) == Ok(wide_record(width))
     reductions(fn() { codec.decode(codec, object) })
   }
   let small = work(100)
