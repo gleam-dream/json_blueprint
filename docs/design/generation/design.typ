@@ -66,8 +66,8 @@
     ]
     #subsection(title: "Schema materialization")[
       #points(
-        [The internal materializer exports functions that implement #term("term-schema-materialization"): they reconstruct checked schema structure without constructing codec callbacks. It validates module/accessor names, rejects duplicate accessor names, sorts exports by accessor name, and escapes labels as data.],
-        [Materialized schema functions may allocate a schema tree on each call. They generate neither native record types nor native codecs, and they establish no constant-evaluation or constant-time lookup guarantee.],
+        [The internal materializer writes the expression that implements #term("term-schema-materialization"): it reconstructs checked schema structure without constructing codec callbacks. Both generators use it, with its checks of module and accessor names and its escaping of labels as data.],
+        [A generated schema function may allocate a schema tree on each call. It establishes no constant-evaluation or constant-time lookup guarantee.],
         [Lowering emits supported tree constructors and preserves descriptions, child schemas, property requiredness, and variant payload presence. Unknown or unsupported structure returns a located MaterializationError rather than dropping constraints.],
         [Sources: #lnk("../../../src/json/blueprint/codegen/internal/schema_materialize.gleam")[materializer] and #lnk("../../../test/schema_materialization_test.gleam")[schema materialization evidence].],
       )

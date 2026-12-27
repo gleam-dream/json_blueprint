@@ -1,8 +1,7 @@
-import gleam/option.{type Option, None}
+import gleam/option.{type Option}
 import json/blueprint/codec
 import json/blueprint/codegen
 import json/blueprint/number
-import json/blueprint/value
 
 pub type OrderStatus {
   Pending
@@ -118,51 +117,6 @@ pub type Decision {
   Approve(ApprovePayload)
   Decline(DeclinePayload)
   Defer
-}
-
-pub fn build_decision_codec() -> codec.Codec(Decision) {
-  let approve = {
-    use <- codec.record
-    use quantity <- codec.field(
-      "quantity",
-      codec.integer_between(1, 100),
-      get: fn(a) { a.quantity },
-    )
-    use ratio <- codec.field("ratio", codec.number(), get: fn(a) { a.ratio })
-    codec.build(fn(row) {
-      ApprovePayload(quantity: quantity(row), ratio: ratio(row))
-    })
-  }
-  let decline = {
-    use <- codec.record
-    use reason <- codec.field("reason", codec.string(), get: fn(d) { d.reason })
-    use code <- codec.field("code", codec.int(), get: fn(d) { d.code })
-    codec.build(fn(row) { DeclinePayload(reason: reason(row), code: code(row)) })
-  }
-
-  codec.union({
-    use approve <- codec.variant("approve \"let\"", approve, Approve)
-    use decline <- codec.variant("decline \n\r\f\t\\import", decline, Decline)
-    use defer <- codec.unit_variant("defer", Defer)
-    codec.match(fn(decision) {
-      case decision {
-        Approve(payload) -> approve(payload)
-        Decline(payload) -> decline(payload)
-        Defer -> defer
-      }
-    })
-  })
-}
-
-pub fn build_custom_unknown_codec() -> codec.Codec(Int) {
-  codec.custom(
-    encode: fn(i: Int) {
-      let assert Ok(num) = number.from_int(i)
-      Ok(value.Number(num))
-    },
-    decode: fn(_) { Ok(1) },
-    schema: None,
-  )
 }
 
 pub fn build_number_range_codec() -> codec.Codec(number.Number) {

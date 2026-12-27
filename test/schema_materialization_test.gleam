@@ -1,10 +1,8 @@
-import gleam/list
 import gleam/option.{None, Some}
-import gleam/string
 import gleeunit/should
 import json/blueprint/codec
 import json/blueprint/codegen/internal/schema_materialize.{
-  InvalidAccessorName, SchemaExport, UnknownSchema, UnsupportedConstructor,
+  InvalidAccessorName, UnsupportedConstructor,
 }
 import json/blueprint/internal/schema_tree as tree
 import materialize_fixtures
@@ -115,72 +113,6 @@ fn list_all(items: List(a), predicate: fn(a) -> Bool) -> Bool {
   }
 }
 
-pub fn direct_export_invalid_name_bypass_rejected_test() {
-  let order_c = materialize_fixtures.build_order_codec()
-  let assert Ok(s) = codec.schema(order_c)
-
-  // Direct injection attempt bypassing from_codec
-  let injection_export = SchemaExport("injected() {\n}\nfn hacked", s)
-  schema_materialize.materialize("generated/catalog", [injection_export])
-  |> should.be_error
-
-  // Direct keyword bypass attempt: "else"
-  let keyword_else_export = SchemaExport("else", s)
-  schema_materialize.materialize("generated/catalog", [keyword_else_export])
-  |> should.equal(
-    Error(InvalidAccessorName("else", "accessor name cannot be a keyword")),
-  )
-
-  // Direct keyword bypass attempt: "type"
-  let keyword_type_export = SchemaExport("type", s)
-  schema_materialize.materialize("generated/catalog", [keyword_type_export])
-  |> should.equal(
-    Error(InvalidAccessorName("type", "accessor name cannot be a keyword")),
-  )
-
-  // Direct empty name bypass attempt
-  let empty_export = SchemaExport("", s)
-  schema_materialize.materialize("generated/catalog", [empty_export])
-  |> should.equal(
-    Error(InvalidAccessorName("", "accessor name cannot be empty")),
-  )
-
-  // Direct non-identifier syntax bypass attempts
-  let hyphen_export = SchemaExport("bad-name", s)
-  schema_materialize.materialize("generated/catalog", [hyphen_export])
-  |> should.be_error
-
-  let digit_export = SchemaExport("123bad", s)
-  schema_materialize.materialize("generated/catalog", [digit_export])
-  |> should.be_error
-
-  let capital_export = SchemaExport("BadCapital", s)
-  schema_materialize.materialize("generated/catalog", [capital_export])
-  |> should.be_error
-}
-
-pub fn duplicate_accessor_rejected_test() {
-  let order_c = materialize_fixtures.build_order_codec()
-  let assert Ok(s) = codec.schema(order_c)
-
-  let exports = [
-    SchemaExport("order_schema", s),
-    SchemaExport("order_schema", s),
-  ]
-
-  schema_materialize.materialize("generated/catalog", exports)
-  |> should.equal(
-    Error(InvalidAccessorName("order_schema", "accessor name repeats")),
-  )
-}
-
-pub fn unknown_schema_from_codec_test() {
-  let unknown_c = materialize_fixtures.build_custom_unknown_codec()
-
-  schema_materialize.from_codec("custom_unknown", unknown_c)
-  |> should.equal(Error(UnknownSchema("custom_unknown")))
-}
-
 pub fn described_schema_expression_preserves_escaped_text_test() {
   schema_materialize.emit_schema_expression(
     codec.from_tree(tree.DescribedSchema("owner's \"name\"", tree.StringSchema)),
@@ -192,46 +124,24 @@ pub fn described_schema_expression_preserves_escaped_text_test() {
 }
 
 pub fn unsupported_number_range_schema_located_test() {
-  let range_c = materialize_fixtures.build_number_range_codec()
-  let assert Ok(export) = schema_materialize.from_codec("range_schema", range_c)
-
-  schema_materialize.materialize("generated/catalog", [export])
-  |> should.equal(
-    Error(UnsupportedConstructor(["range_schema"], "NumberRangeSchema")),
-  )
-
-  // Also test nested inside an object property
-  let assert Ok(s) = codec.schema(range_c)
-  let nested_schema =
-    codec.from_tree(
-      tree.ObjectSchema([tree.PropertySchema("amount", True, codec.to_tree(s))]),
-    )
-  let nested_export = SchemaExport("nested_range", nested_schema)
-
-  schema_materialize.materialize("generated/catalog", [nested_export])
-  |> should.equal(
-    Error(UnsupportedConstructor(
-      ["nested_range", "amount"],
-      "NumberRangeSchema",
-    )),
-  )
-
-  // And inside a union variant's payload, located by its tag.
-  let union_schema =
-    codec.from_tree(
-      tree.UnionSchema([
-        tree.VariantSchema("empty", None),
-        tree.VariantSchema("ranged", Some(tree.ListSchema(codec.to_tree(s)))),
-      ]),
-    )
-  schema_materialize.materialize("generated/catalog", [
-    SchemaExport("union_range", union_schema),
+  let assert Ok(range) =
+    codec.schema(materialize_fixtures.build_number_range_codec())
+  let range = codec.to_tree(range)
+  let refused_at = fn(schema, path) {
+    schema_materialize.emit_schema_expression(codec.from_tree(schema), ["root"])
+    |> should.equal(Error(UnsupportedConstructor(path, "NumberRangeSchema")))
+  }
+  refused_at(range, ["root"])
+  refused_at(tree.ObjectSchema([tree.PropertySchema("amount", True, range)]), [
+    "root", "amount",
   ])
-  |> should.equal(
-    Error(UnsupportedConstructor(
-      ["union_range", "ranged", "*"],
-      "NumberRangeSchema",
-    )),
+  // Inside a union variant's payload, located by its tag.
+  refused_at(
+    tree.UnionSchema([
+      tree.VariantSchema("empty", None),
+      tree.VariantSchema("ranged", Some(tree.ListSchema(range))),
+    ]),
+    ["root", "ranged", "*"],
   )
 }
 
@@ -253,34 +163,6 @@ pub fn union_schema_expression_keeps_unit_and_payload_variants_test() {
     <> "schema_tree.VariantSchema(\"approve \\\"let\\\"\", "
     <> "option.Some(schema_tree.IntegerRangeSchema(-1_000, 1_000_000)))])",
   ))
-}
-
-pub fn decision_union_schema_materializes_test() {
-  let assert Ok(export) =
-    schema_materialize.from_codec(
-      "decision_schema",
-      materialize_fixtures.build_decision_codec(),
-    )
-  let assert codec.UnionSchema([approve, decline, defer]) =
-    codec.view(export.schema)
-  approve.tag |> should.equal("approve \"let\"")
-  decline.tag |> should.equal("decline \n\r\f\t\\import")
-  defer |> should.equal(codec.VariantSchema("defer", None))
-
-  let assert Ok(module) =
-    schema_materialize.materialize("generated/decision_catalog", [export])
-  module.path |> should.equal("generated/decision_catalog.gleam")
-  module.content
-  |> string.contains("import gleam/option\n")
-  |> should.be_true
-  module.content
-  |> string.contains("schema_tree.VariantSchema(\"defer\", option.None)")
-  |> should.be_true
-  module.content
-  |> string.contains(
-    "schema_tree.VariantSchema(\"decline \\n\\r\\f\\t\\\\import\", option.Some(",
-  )
-  |> should.be_true
 }
 
 pub fn integer_literals_use_digit_separators_test() {
@@ -319,71 +201,8 @@ pub fn string_literal_escaping_test() {
   |> should.equal("\"雪猫 🚀\"")
 }
 
-pub fn determinism_and_ordering_rule_test() {
-  let order_c = materialize_fixtures.build_order_codec()
-  let decision_c = materialize_fixtures.build_decision_codec()
-
-  let assert Ok(order_export) =
-    schema_materialize.from_codec("order_schema", order_c)
-  let assert Ok(decision_export) =
-    schema_materialize.from_codec("decision_schema", decision_c)
-
-  // 1. Emitting twice from identical inputs yields byte-identical result
-  let assert Ok(res1) =
-    schema_materialize.materialize("generated/schema_catalog", [
-      order_export,
-      decision_export,
-    ])
-  let assert Ok(res2) =
-    schema_materialize.materialize("generated/schema_catalog", [
-      order_export,
-      decision_export,
-    ])
-
-  res1.path |> should.equal(res2.path)
-  res1.content |> should.equal(res2.content)
-
-  // 2. Reordering inputs preserves canonical alphabetical accessor order
-  let assert Ok(res_reversed) =
-    schema_materialize.materialize("generated/schema_catalog", [
-      decision_export,
-      order_export,
-    ])
-
-  res1.path |> should.equal(res_reversed.path)
-  res1.content |> should.equal(res_reversed.content)
-
-  // Ensure generated content imports only json/blueprint/codec
-  let assert True =
-    res1.content
-    |> string_contains("import json/blueprint/codec")
-
-  let assert False =
-    res1.content
-    |> string_contains("schema_materialize")
-}
-
-fn string_contains(haystack: String, needle: String) -> Bool {
-  case needle {
-    "" -> True
-    _ -> {
-      let parts = string.split(haystack, needle)
-      list.length(parts) > 1
-    }
-  }
-}
-
 pub fn any_schema_materializes_test() {
   let assert Ok(any) = codec.schema(codec.list(codec.value()))
   schema_materialize.emit_schema_expression(any, ["items"])
   |> should.equal(Ok("schema_tree.ListSchema(schema_tree.AnySchema)"))
-  let assert Ok(module) =
-    schema_materialize.materialize("generated/any_catalog", [
-      SchemaExport("items", any),
-    ])
-  module.content
-  |> string.contains(
-    "pub fn items() -> codec.Schema {\n  generated.schema(schema_tree.ListSchema(schema_tree.AnySchema))\n}",
-  )
-  |> should.be_true
 }

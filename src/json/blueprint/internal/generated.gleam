@@ -74,12 +74,6 @@ pub fn expected_string() -> Result(a, DecodeError) {
   fail(codec.ExpectedString)
 }
 
-/// A placeholder `Number` for generated codecs.
-pub fn zero_number() -> Number {
-  let assert Ok(zero) = number.from_int(0)
-  zero
-}
-
 // --- Value ---------------------------------------------------------------------
 
 pub fn encode_string(item: String) -> Result(Value, EncodeError) {
@@ -124,17 +118,6 @@ pub fn decode_int(raw: Value) -> Result(Int, DecodeError) {
       number.to_int(item, native.int_digits)
       |> result.replace_error(DecodeError([], codec.ExpectedInt))
     _ -> fail(codec.ExpectedInt)
-  }
-}
-
-pub fn encode_number(item: Number) -> Result(Value, EncodeError) {
-  Ok(value.Number(item))
-}
-
-pub fn decode_number(raw: Value) -> Result(Number, DecodeError) {
-  case raw {
-    value.Number(item) -> Ok(item)
-    _ -> fail(codec.ExpectedNumber)
   }
 }
 
