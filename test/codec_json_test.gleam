@@ -6,6 +6,7 @@ import json/blueprint/codec.{DecodeError, EncodeError, Field}
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures
+import standard_decoder
 
 pub fn runtime_nested_codec_json_matches_value_renderer_test() {
   let runtime = materialize_fixtures.build_order_codec()
@@ -64,7 +65,6 @@ pub fn custom_codec_json_operations_use_its_value_functions_test() {
       encode: prefixed_encode,
       decode: prefixed_decode,
       schema: option.from_result(codec.schema(codec.string())),
-      placeholder: "",
     )
 
   codec.encode(custom, "Gleam")
@@ -90,17 +90,16 @@ pub fn gleam_json_bridges_use_the_value_functions_test() {
       encode: prefixed_encode,
       decode: prefixed_decode,
       schema: option.from_result(codec.schema(codec.string())),
-      placeholder: "",
     )
 
   let assert Ok(encoded) = codec.to_json(custom, "Gleam")
   json.to_string(encoded) |> should.equal("\"value:Gleam\"")
-  json.parse("\"wire\"", codec.decoder(custom))
+  json.parse("\"wire\"", standard_decoder.of(custom))
   |> should.equal(Ok("value-decoded:wire"))
 
   // gleam/json owns parsing; the codec owns the failure text.
   let assert Error(json.UnableToDecode([decode.DecodeError(expected:, ..)])) =
-    json.parse("{\"native\":\"Gleam\"}", codec.decoder(custom))
+    json.parse("{\"native\":\"Gleam\"}", standard_decoder.of(custom))
   expected
   |> should.equal(
     codec.describe_decode_error(DecodeError([], codec.ExpectedString)),
@@ -113,7 +112,7 @@ pub fn gleam_json_bridges_use_the_value_functions_test() {
     codec.build(fn(row) { name(row) })
   }
   let assert Error(json.UnableToDecode([decode.DecodeError(expected:, ..)])) =
-    json.parse("{\"name\":1}", codec.decoder(nested))
+    json.parse("{\"name\":1}", standard_decoder.of(nested))
   expected
   |> should.equal(
     codec.describe_decode_error(DecodeError(
@@ -129,7 +128,6 @@ pub fn custom_codec_failure_helpers_build_custom_reasons_test() {
       encode: fn(_: String) { Error(codec.encode_failure("never encodes")) },
       decode: fn(_) { Error(codec.decode_failure("never decodes")) },
       schema: None,
-      placeholder: "",
     )
   let wrapped = {
     use <- codec.record

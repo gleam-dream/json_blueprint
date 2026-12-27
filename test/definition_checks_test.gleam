@@ -92,7 +92,6 @@ pub fn a_custom_codec_without_schema_that_writes_null_fails_to_encode_test() {
       encode: fn(_: Int) { Ok(value.Null) },
       decode: fn(_) { Ok(0) },
       schema: None,
-      placeholder: 0,
     )
   let wrapped = codec.nullable(writes_null)
   assert codec.schema(wrapped) == Error(codec.UnknownSchema)

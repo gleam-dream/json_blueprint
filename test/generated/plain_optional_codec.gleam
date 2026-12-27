@@ -159,6 +159,5 @@ pub fn plain_optional_codec() -> codec.Codec(option.Option(String)) {
     strict_decode: plain_optional_compiled_strict_decode,
     text_encode: encode_plain_optional_json,
     schema: plain_optional_schema(),
-    placeholder: fn() { option.None },
   )
 }

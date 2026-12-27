@@ -70,7 +70,6 @@ pub fn a_null_inside_nullable_is_not_described_test() {
       encode: fn(_: String) { Ok(value.Null) },
       decode: fn(_) { Ok("") },
       schema: None,
-      placeholder: "",
     )
   let _ =
     refused_without(

@@ -19,9 +19,10 @@ boundary.
 
 ## From 4.x to the next major version
 
-Not released yet. The compiler finds the changes in sections 1 to 4, except
-for a type that contains itself, for a codec made from loaded data, and for code
-in comments and documentation. It does not find those in sections 5 and 6.
+Not released yet. The compiler finds the changes in sections 1 to 4, 7 and 9,
+except for a type that contains itself, for a codec made from loaded data, and
+for code in comments and documentation. It does not find those in sections 5, 6
+and 8.
 
 Every version range that ends in `< 5.0.0` must be widened to accept the
 release. Libraries that depend on this package come first and applications
@@ -58,7 +59,7 @@ and the one under
 
 In 4.x a later field could be built from an earlier value, such as
 `codec.integer_between(0, max)`. The published schema then described the
-placeholder and not the document, so it could refuse a document that the codec
+values the library made up and not the document, so it could refuse a document that the codec
 reads. That code no longer compiles.
 
 In every case below, a name that held a value now holds a function that reads
@@ -235,12 +236,11 @@ pub fn money_codec() -> Codec(Money) {
   |> codec.try_map(
     decode: fn(pair) { money(pair.0, pair.1) },
     encode: fn(money: Money) { Ok(#(money.currency, money.cents)) },
-    placeholder: Money("EUR", 0),
   )
 }
 ```
 
-`money` returns `Result(Money, String)`. It runs twice on decoding and once on
+`money` returns `Result(Money, String)`. It runs twice, on decoding and on
 encoding. Without `verify` the codec reads the same documents, and the error has
 the path of the record.
 
@@ -315,7 +315,6 @@ fn answers_codec(names: List(String)) -> Codec(List(Int)) {
         False -> Error("needs one answer for each name")
       }
     },
-    placeholder: list.map(names, fn(_) { 0 }),
   )
 }
 
@@ -432,11 +431,6 @@ until a value reaches it or somebody asks for the schema. For a type that
 contains itself, `schema` still stops at a mistake inside, within the limit
 above. Otherwise it answers `Error(UnknownSchema)`.
 
-`codec.decoder` needs a placeholder value for a document that it refuses, and
-the placeholder of a union is its first variant. A union whose first variant
-needs the union itself has none. `schema` stops for such a codec, so a test
-finds it before a wrong document does. Put another variant first.
-
 **For a library that takes a codec to define a tool:** ask for the schema when
 the tool is defined. `Error(UnknownSchema)` is an answer to handle: the codec
 converts values but cannot describe them, so refuse the tool with your own
@@ -491,7 +485,7 @@ Delete the branches that name them:
 
 | Type | Removed variants |
 | --- | --- |
-| `value.ParseReason` | `UnexpectedCharacter`, `UnexpectedEndOfInput`, `UnterminatedString`, `InvalidEscape`, `InvalidUnicodeEscape`, `TrailingContent`; malformed text is `NativeSyntax` |
+| `value.ParseError` | `UnexpectedCharacter`, `UnexpectedEndOfInput`, `UnterminatedString`, `InvalidEscape`, `InvalidUnicodeEscape`, `TrailingContent`; malformed text is `NativeSyntax` |
 | `contract.MalformedReason` | `MissingKeyword`, `UndeclaredRequiredName`, `IncompleteIntegerRange`, `IncompleteNumberRange`, `ExpectedObjectSchema`, `ExpectedClosedTag`; an absent keyword is `UnsupportedDocument` |
 | `number.FloatProjectionError` | `InvalidFloatCandidate` |
 | `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
@@ -500,13 +494,9 @@ Delete the branches that name them:
 ### 5. Contracts load and describe some schemas differently
 
 - `null` beside a schema that already accepts `null` loads as that schema
-  alone. For `anyOf [null, {}]`, `contract.decode` with `codec.value()` succeeds
-  where it returned `ContractMismatch`.
+  alone. `anyOf [null, {}]` is the schema of `codec.value()`.
 - In a document with several mistakes, a different one may be reported.
 - Error messages escape quotes, backslashes and control characters in names.
-- The placeholder of `contract.value_codec` is a small value the contract
-  accepts, not `null`. Functions given to `codec.map` receive it when a codec
-  describes itself.
 
 ### 6. Format sets are checked in full
 
@@ -521,6 +511,111 @@ the call to `codec.formats`:
 The check runs once, when the set is built. Keep the codec instead of building
 it for each conversion, also when the set is one variant of a union, and build
 it before `use <- codec.record`.
+
+### 7. A codec holds no value of its own
+
+`try_map` and `custom` lose their last argument, and `codec.placeholder` is
+gone:
+
+```gleam
+// 4.x
+codec.try_map(codec.string(), decode: date, encode: Ok, placeholder: "1970-01-01")
+
+// next
+codec.try_map(codec.string(), decode: date, encode: Ok)
+```
+
+`codec.decoder` is removed with it, because a `gleam/dynamic/decode` decoder
+needs a value of the type also when it fails. Decode the text with the codec
+itself:
+
+```gleam
+// 4.x
+json.parse(text, codec.decoder(user_codec()))
+
+// next
+codec.decode_json(user_codec(), text)
+```
+
+`decode_json` refuses a repeated key, a text over 1 MiB and more than 128
+levels, which `json.parse` accepts. For text that your own program stored, pass
+other bounds: `codec.decode_json_with_limits(codec, text, value.unlimited())`.
+
+A library that takes a `Decoder` and nothing else still gets one. The caller,
+who knows the type, chooses the value of a failure:
+
+```gleam
+pub fn user_decoder() -> decode.Decoder(User) {
+  use raw <- decode.then(value.decoder())
+  case codec.decode(user_codec(), raw) {
+    Ok(user) -> decode.success(user)
+    Error(error) ->
+      decode.failure(nobody, codec.describe_decode_error(error))
+  }
+}
+```
+
+`contract.decode`, `contract.decoder` and the reason `ContractMismatch` are
+removed. Decode the validated value with the codec, which applies its own rules:
+
+```gleam
+// 4.x
+contract.decode(input_codec, validated)
+
+// next
+codec.decode(input_codec, contract.value(validated))
+```
+
+Both give the same result when the contract was made from that codec. When it
+was not and the schemas must be equal, compare them once with
+`contract.same_schema`.
+
+A union that contains itself may now list that variant first.
+
+Regenerate each committed generated module: the generator no longer writes a
+placeholder, and a module written by 4.x does not compile.
+
+### 8. `try_map` does not write what it would not read
+
+Encoding runs `decode` on what `encode` returned, and fails with its message.
+In 4.x a codec with `encode: Ok` wrote a value that its own `decode` refused,
+and the error showed when the text was read:
+
+```gleam
+let day = codec.try_map(codec.string(), decode: date, encode: Ok)
+
+codec.encode_json(day, "banana")
+// 4.x: Ok("\"banana\"")
+// next: Error(EncodeError([], Custom("not a date")))
+```
+
+- A check given to both `decode` and `encode` can be removed from `encode`.
+- The message of `decode` can now also come from encoding. Keep the value out of
+  it when it can hold private data.
+- The check costs its own time once more on each write. For a costly check over
+  a type that already proves it, such as an opaque type over a large text, write
+  the codec with `codec.custom`, which has no check.
+- A codec that only writes, with a `decode` that always fails, now writes
+  nothing. Use `codec.custom`.
+
+### 9. A parse error is one value
+
+`value.Location` and `value.ParseReason` are gone. Every error but one had the
+location `Location(0, 0, 0)` or that of the first byte, so only `InvalidUtf8`
+keeps a position, in its own fields:
+
+```gleam
+// 4.x
+Error(value.ParseError(location, value.InvalidUtf8)) -> location.line
+Error(value.ParseError(_, value.ByteLimitExceeded(max))) -> max
+
+// next
+Error(value.InvalidUtf8(line:, ..)) -> line
+Error(value.ByteLimitExceeded(max)) -> max
+```
+
+`describe_parse_error` no longer says `at line 1, column 1` for a text over the
+byte limit.
 
 ### Not changed: numbers keep their value, not their spelling
 
@@ -685,8 +780,7 @@ equals the contract of the same schema without annotations.
 
 ### Not breaking
 
-`contract.decoder(codec, for: contract)` is new: it compares a codec with a
-contract once and returns a function that decodes many validated values. Loading
+Loading
 nested schemas, validating large enums and unions, and rendering nested JSON text
 no longer cost time quadratic in size or breadth. No result changes.
 
@@ -735,7 +829,7 @@ same reason. Code that still uses either does not compile against 3.0.
 | `union_type_encoder` / `union_type_decoder`        | `codec.union` with `variant` and `unit_variant`; the envelope changes (below)                                  |
 | `enum_type_encoder` / `enum_type_decoder`          | `codec.string_enum`; the label is no longer wrapped in an object                                               |
 | `generate_json_schema`, `json/blueprint/schema`    | `codec.schema_json` and `codec.schema`, Draft 2020-12                                                          |
-| `get_dynamic_decoder`                              | `codec.decoder(codec)`, a `gleam/dynamic/decode` decoder for data another parser produced                      |
+| `get_dynamic_decoder`                              | `value.decoder()` and `codec.decode`, for data another parser produced                                         |
 | `self_decoder`, `reuse_decoder` (recursive types)  | `codec.recursive` around the inner codec                                                                       |
 | generated `decode_<name>_json_native`              | generated `decode_<name>_json`                                                                                 |
 
@@ -807,9 +901,8 @@ to strict text/byte parsing and codec JSON decoding. See [browser/runtime requir
 Native parsing changes the JavaScript diagnostic contract as well as the Erlang
 contract. Do not match native error wording or depend on source-order errors:
 
-- Native syntax, duplicate-key and raw Unicode-scalar failures have
-  `Location(0, 0, 0)`, meaning unavailable, rather than precise byte/line/column
-  coordinates. Typed field/index paths remain available.
+- Native syntax, duplicate-key and raw Unicode-scalar failures have no byte,
+  line or column. Typed field/index paths remain available.
 - Malformed syntax and unpaired escaped surrogates return `NativeSyntax`; raw
   unpaired UTF-16 surrogates return `InvalidUnicodeScalar`. They are rejected
   before UTF-8 conversion can replace them. Errors retain no source text.
@@ -885,9 +978,8 @@ modules to drop `decode_<name>_json_native`.
 Two observable details now align with runtime codecs. The shared generated
 Value decoder checks declared fields before unknown or repeated members, including
 for existing generated modules. Regenerated codec accessor construction no longer
-evaluates mapped placeholders eagerly.
-Placeholder mappings run when a placeholder is needed. Strict text duplicates
-still fail before typed callbacks. Replay multi-error fixtures and any mapping
+evaluates mapped placeholders eagerly. Strict text duplicates still fail
+before typed callbacks. Replay multi-error fixtures and any mapping
 callbacks with observable effects; source references must match the supplied
 runtime functions. Mappings should be pure: generated schema and known-field
 metadata do not replay runtime placeholder introspection. Conversion order is

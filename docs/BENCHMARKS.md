@@ -19,7 +19,6 @@ states the verification model, and [AGENTS.md](../AGENTS.md#references) points h
 | `gleam run -m render_benchmark_runner` | `value.to_string` on deeply nested and wide values, on either target |
 | `gleam run -m limit_benchmark_runner` | Strict native parsing with the default byte and depth bounds and with `value.unlimited()`, on either target |
 | `gleam run -m contract_load_benchmark_runner` | `contract.load` on deeply nested schema documents, on either target |
-| `gleam run -m contract_decode_benchmark_runner` | `contract.decode` against a function prepared with `contract.decoder`, on either target |
 | `gleam run -m contract_validate_benchmark_runner` | `contract.validate` against large enums and unions, with ordinary controls, on either target |
 
 Native parsing does not enforce the same duplicate-key, exact-number or schema
@@ -550,7 +549,8 @@ host stack.
 
 `contract.decode` discovers the codec's schema, normalizes it and compares it
 with the validating contract on every call. `contract.decoder` does that once
-and returns a function. `gleam run -m contract_decode_benchmark_runner` times
+and returns a function. [ADR 0030](adr/0030-hold-no-value-in-a-codec.md) removed
+both for `codec.decode`, the last column. A runner timed
 seven batches of 2,000 calls after one untimed batch; a cell is the median
 batch mean in nanoseconds per call, with the minimum and maximum in
 brackets. The last column is `codec.decode` with no contract check. One VM on

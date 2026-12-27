@@ -5,7 +5,8 @@
     external_bytes/1,
     reference_words/0,
     round_trip/1,
-    through_process/1
+    through_process/1,
+    allocated_words/1
 ]).
 
 %% Words a copy to another process takes: sharing is not preserved.
@@ -33,4 +34,29 @@ through_process(Term) ->
     Pid ! {term, Term},
     receive
         {back, Back} -> Back
+    end.
+
+%% Words that one run allocates on a process heap, from what the collector
+%% reclaims after it. The least of three runs, since other processes count too.
+allocated_words(Run) ->
+    Self = self(),
+    Measure = fun() ->
+        Run(),
+        erlang:garbage_collect(),
+        {_, Before, _} = erlang:statistics(garbage_collection),
+        Run(),
+        erlang:garbage_collect(),
+        {_, After, _} = erlang:statistics(garbage_collection),
+        After - Before
+    end,
+    {Pid, Monitor} = spawn_opt(
+        fun() -> Self ! {allocated, lists:min([Measure() || _ <- [1, 2, 3]])} end,
+        [monitor, {min_heap_size, 10000000}]
+    ),
+    receive
+        {allocated, Words} ->
+            erlang:demonitor(Monitor, [flush]),
+            Words;
+        {'DOWN', Monitor, process, Pid, Reason} ->
+            erlang:error(Reason)
     end.

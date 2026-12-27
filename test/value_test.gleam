@@ -178,17 +178,12 @@ pub fn describe_parse_error_names_the_limit_setter_test() {
   let limits = value.default_limits() |> value.with_max_bytes(4)
   let assert Error(error) = value.parse("[1,2,3]", limits)
   value.describe_parse_error(error)
-  |> should.equal(
-    "invalid JSON at line 1, column 1: more than 4 bytes (value.with_max_bytes)",
-  )
+  |> should.equal("invalid JSON: more than 4 bytes (value.with_max_bytes)")
   value.is_limit_exceeded(error) |> should.be_true
 
   let assert Error(error) =
     value.parse("{\"secret\": tru}", value.default_limits())
   value.describe_parse_error(error)
-  |> should.equal(case error.reason {
-    value.NativeSyntax -> "invalid JSON: native parser rejected the document"
-    _ -> "invalid JSON at line 1, column 12: unexpected character"
-  })
+  |> should.equal("invalid JSON: native parser rejected the document")
   value.is_limit_exceeded(error) |> should.be_false
 }

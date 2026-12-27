@@ -23,3 +23,7 @@ export function round_trip(term) {
 export function through_process(term) {
   return term;
 }
+
+export function allocated_words(_run) {
+  return -1;
+}

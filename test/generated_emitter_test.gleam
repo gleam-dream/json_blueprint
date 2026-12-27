@@ -30,7 +30,7 @@ pub fn generated_names_and_types_test() {
 }
 
 // Pure named mappings preserve results and error order inside records. Cached
-// schema/name metadata need not replay the runtime's placeholder callbacks.
+// schema/name metadata need not replay the runtime's callbacks.
 pub fn generated_mapped_field_result_and_error_parity_test() {
   let generated = mapped_field_codec.mapped_field_codec()
   let runtime =

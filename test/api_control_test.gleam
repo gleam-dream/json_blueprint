@@ -34,7 +34,7 @@ pub fn explicit_limits_and_exact_float_defaults_test() {
   let short = value.default_limits() |> value.with_max_bytes(4)
   let assert Error(DecodeError(
     [],
-    codec.InvalidJson(value.ParseError(_, value.ByteLimitExceeded(4))),
+    codec.InvalidJson(value.ByteLimitExceeded(4)),
   )) =
     codec.decode_json_with_limits(codec.number(), number.to_string(num), short)
 

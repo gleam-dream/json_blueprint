@@ -80,10 +80,10 @@ pub fn described_schema_reaches_fields_and_preserves_behavior_test() {
   // descriptions, and one validated by the unannotated contract decodes with
   // the described codec: descriptions do not affect matching
   let assert Ok(validated) = contract.validate(described_contract, raw)
-  contract.decode(bare_person_codec(), validated)
+  codec.decode(bare_person_codec(), contract.value(validated))
   |> should.equal(Ok(#("Ada", 37, None)))
   let assert Ok(validated) = contract.validate(unannotated, raw)
-  contract.decode(described, validated)
+  codec.decode(described, contract.value(validated))
   |> should.equal(Ok(#("Ada", 37, None)))
 
   codec.schema_json(described)
@@ -142,21 +142,15 @@ pub fn public_decode_error_renderer_handles_paths_and_private_values_test() {
 
   codec.describe_decode_error(codec.DecodeError(
     [],
-    codec.InvalidJson(value.ParseError(
-      value.Location(6, 1, 7),
-      value.InvalidUtf8,
-    )),
+    codec.InvalidJson(value.InvalidUtf8(byte_offset: 6, line: 1, column: 7)),
   ))
   |> should.equal("invalid JSON at line 1, column 7: invalid UTF-8")
 
   codec.describe_decode_error(codec.DecodeError(
     [],
-    codec.InvalidJson(value.ParseError(
-      value.Location(9, 1, 10),
-      value.DuplicateObjectKey,
-    )),
+    codec.InvalidJson(value.DuplicateObjectKey),
   ))
-  |> should.equal("invalid JSON at line 1, column 10: duplicate object key")
+  |> should.equal("invalid JSON: duplicate object key")
 
   // The same texts from real decoding
   let assert Error(error) =

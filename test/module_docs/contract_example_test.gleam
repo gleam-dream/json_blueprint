@@ -12,7 +12,7 @@ pub fn example() {
   let assert Ok(remote) = contract.parse(schema_text, value.default_limits())
   let assert Ok(parsed) = value.parse("[\"a\"]", value.default_limits())
   let assert Ok(validated) = contract.validate(remote, parsed)
-  let assert Ok(["a"]) = contract.decode(names, validated)
+  let assert Ok(["a"]) = codec.decode(names, contract.value(validated))
 }
 
 pub fn contract_module_example_test() {

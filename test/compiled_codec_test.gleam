@@ -16,6 +16,7 @@ import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
 import materialize_fixtures
+import standard_decoder
 import stopping
 
 const max_safe_integer = 9_007_199_254_740_991
@@ -157,19 +158,20 @@ pub fn generated_codec_is_interchangeable_with_runtime_codec_test() {
   |> should.be_true
   let assert Ok(encoded) = codec.encode(generated, order)
   let assert Ok(validated) = contract.validate(runtime_contract, encoded)
-  contract.decode(generated, validated) |> should.equal(Ok(order))
+  codec.decode(generated, contract.value(validated)) |> should.equal(Ok(order))
 
   // The gleam/json bridges agree.
   let assert Ok(runtime_json) = codec.to_json(runtime, order)
   let assert Ok(generated_json) = codec.to_json(generated, order)
   json.to_string(generated_json) |> should.equal(json.to_string(runtime_json))
   let assert Ok(wire) = codec.encode_json(runtime, order)
-  json.parse(wire, codec.decoder(generated)) |> should.equal(Ok(order))
+  json.parse(wire, standard_decoder.of(generated))
+  |> should.equal(Ok(order))
   let bad_wire = order_json_source("0")
-  json.parse(bad_wire, codec.decoder(generated))
-  |> should.equal(json.parse(bad_wire, codec.decoder(runtime)))
+  json.parse(bad_wire, standard_decoder.of(generated))
+  |> should.equal(json.parse(bad_wire, standard_decoder.of(runtime)))
   let assert Error(json.UnableToDecode([decode.DecodeError(expected:, ..)])) =
-    json.parse(bad_wire, codec.decoder(generated))
+    json.parse(bad_wire, standard_decoder.of(generated))
   expected
   |> should.equal(
     codec.describe_decode_error(DecodeError(
@@ -229,10 +231,8 @@ pub fn generated_json_rejects_text_above_one_mebibyte_test() {
   order_codec.decode_order_json(fitting) |> should.be_ok
 
   let assert Error(strict_error) = order_codec.decode_order_json(oversized)
-  let assert DecodeError(
-    [],
-    codec.InvalidJson(value.ParseError(_, value.ByteLimitExceeded(max))),
-  ) = strict_error
+  let assert DecodeError([], codec.InvalidJson(value.ByteLimitExceeded(max))) =
+    strict_error
   max |> should.equal(one_mebibyte)
   codec.is_limit_exceeded(strict_error) |> should.be_true
 }
@@ -365,10 +365,8 @@ pub fn generated_json_decoding_refuses_input_nested_beyond_the_default_depth_tes
     <> string.repeat("]", 129)
     <> ",\"items_\\\"list\\\"\":[],\"type\":true,\"status\":\"pending\"}"
   let assert Error(error) = order_codec.decode_order_json(deep)
-  let assert DecodeError(
-    [],
-    codec.InvalidJson(value.ParseError(_, value.DepthLimitExceeded(128))),
-  ) = error
+  let assert DecodeError([], codec.InvalidJson(value.DepthLimitExceeded(128))) =
+    error
   codec.is_limit_exceeded(error) |> should.be_true
 }
 

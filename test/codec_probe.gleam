@@ -21,6 +21,7 @@ import json/blueprint/codec.{type Codec}
 import json/blueprint/contract
 import json/blueprint/number
 import json/blueprint/value
+import standard_decoder
 
 @external(erlang, "codec_probe_ffi", "log")
 @external(javascript, "./codec_probe_ffi.mjs", "log")
@@ -346,7 +347,7 @@ pub fn lines() -> List(String) {
         decoded(codec.decode(c, parsed(good_text)), show_order)
       }),
       case_line("decoder good", fn() {
-        case json.parse(good_text, codec.decoder(c)) {
+        case json.parse(good_text, standard_decoder.of(c)) {
           Ok(order) -> "ok " <> show_order(order)
           Error(_) -> "error"
         }
@@ -354,7 +355,6 @@ pub fn lines() -> List(String) {
       case_line("schema_json", fn() {
         codec.schema_json(c) |> result.unwrap("unknown")
       }),
-      case_line("placeholder", fn() { show_order(codec.placeholder(c)) }),
       case_line("check", fn() { defined(c) }),
       case_line("view", fn() {
         let assert Ok(schema) = codec.schema(c)
@@ -458,10 +458,6 @@ fn definition_cases() -> List(String) {
       encoded(codec.encode_json(misplaced_check(), 1))
     }),
     case_line("check later mistakes", fn() { defined(later_mistakes()) }),
-    case_line("placeholder later mistakes", fn() {
-      let #(a, b, c) = codec.placeholder(later_mistakes())
-      ints([a, b, c])
-    }),
     case_line("check repeated tag", fn() { defined(repeated_tag()) }),
     case_line("encode repeated tag", fn() {
       encoded(codec.encode_json(repeated_tag(), Empty))
@@ -494,7 +490,6 @@ fn mapping_cases(c: Codec(Order), good: Order) -> List(String) {
         }
       },
       schema: option.from_result(codec.schema(codec.string())),
-      placeholder: 0,
     )
   let wrapper = {
     use <- codec.record
@@ -547,7 +542,7 @@ fn mapping_cases(c: Codec(Order), good: Order) -> List(String) {
     case_line("contract decode", fn() {
       let assert Ok(validated) =
         contract.validate(order_contract, parsed(good_text))
-      decoded(contract.decode(c, validated), show_order)
+      decoded(codec.decode(c, contract.value(validated)), show_order)
     }),
     case_line("contract value codec", fn() {
       decoded(
@@ -583,7 +578,6 @@ fn mapping_cases(c: Codec(Order), good: Order) -> List(String) {
         encode: fn(_: Int) { Ok(value.Null) },
         decode: fn(_) { Ok(1) },
         schema: None,
-        placeholder: 0,
       ))
       |> codec.schema_json
       |> result.unwrap("unknown")
@@ -626,8 +620,8 @@ fn leaf_cases() -> List(String) {
     case_line("enum unknown value", fn() {
       encoded(codec.encode_json(codec.string_enum([#("a", 1)]), 2))
     }),
-    case_line("decoder failure placeholder", fn() {
-      case json.parse("null", codec.decoder(order_codec())) {
+    case_line("decoder failure", fn() {
+      case json.parse("null", standard_decoder.of(order_codec())) {
         Ok(_) -> "ok"
         Error(_) -> "error"
       }
@@ -752,13 +746,13 @@ fn composite_cases() -> List(String) {
     }),
     case_line("composite list check", fn() { defined(lc) }),
     case_line("composite list decoder", fn() {
-      case json.parse(two, codec.decoder(lc)) {
+      case json.parse(two, standard_decoder.of(lc)) {
         Ok(l) -> "ok " <> int.to_string(list.length(l))
         Error(_) -> "error"
       }
     }),
     case_line("composite list decoder bad", fn() {
-      case json.parse("[1]", codec.decoder(lc)) {
+      case json.parse("[1]", standard_decoder.of(lc)) {
         Ok(_) -> "ok"
         Error(_) -> "error"
       }
@@ -778,9 +772,6 @@ fn composite_cases() -> List(String) {
         fn(b: Box) { show_order(b.order) },
       )
     }),
-    case_line("composite union placeholder", fn() {
-      show_order(codec.placeholder(boxu).order)
-    }),
     case_line("composite union schema", fn() {
       codec.schema_json(boxu) |> result.unwrap("unknown")
     }),
@@ -798,9 +789,6 @@ fn composite_cases() -> List(String) {
         codec.decode_json(nested, "{\"o\":" <> good_text <> ",\"n\":\"q\"}"),
         fn(b: Box) { show_order(b.order) },
       )
-    }),
-    case_line("composite nested placeholder", fn() {
-      show_order(codec.placeholder(nested).order)
     }),
     case_line("composite pair nullable", fn() {
       let p = codec.pair(codec.nullable(order_codec()), traced_int("pr"))

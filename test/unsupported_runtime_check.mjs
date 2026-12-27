@@ -24,7 +24,7 @@ const { Option$None$const: none } =
 const limits = v.default_limits();
 const refused = (result) => {
   assert.equal(result.isOk(), false);
-  assert.ok(result[0].reason instanceof v.UnsupportedRuntime);
+  assert.ok(result[0] instanceof v.UnsupportedRuntime);
   assert.equal(v.is_limit_exceeded(result[0]), false);
   assert.equal(
     v.describe_parse_error(result[0]),
@@ -41,20 +41,19 @@ const custom = c.custom(
     throw new Error("unsupported runtime must precede callbacks");
   },
   none,
-  undefined,
 );
 assert.equal(c.decode_json(custom, "null").isOk(), false);
 const decoded = c.decode_json(c.int(), "1");
 assert.equal(decoded.isOk(), false);
 assert.ok(decoded[0].reason instanceof c.InvalidJson);
-assert.ok(decoded[0].reason[0].reason instanceof v.UnsupportedRuntime);
+assert.ok(decoded[0].reason[0] instanceof v.UnsupportedRuntime);
 assert.ok(
-  v.parse("null", v.with_max_bytes(limits, 1))[0].reason instanceof
+  v.parse("null", v.with_max_bytes(limits, 1))[0] instanceof
     v.ByteLimitExceeded,
 );
 assert.ok(
-  v.parse_bits(b.from_string("null"), v.with_max_bytes(limits, 1))[0]
-    .reason instanceof v.ByteLimitExceeded,
+  v.parse_bits(b.from_string("null"), v.with_max_bytes(limits, 1))[0] instanceof
+    v.ByteLimitExceeded,
 );
 console.log(
   "Unsupported JavaScript runtime: explicit refusal, byte precedence and diagnostics passed",

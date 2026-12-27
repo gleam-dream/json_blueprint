@@ -283,8 +283,8 @@ JSON Schema validation. See the [oracle and its limits](https://github.com/gleam
 exponent, and, on JavaScript, only integers within the safe range; encoding an
 `Int` outside that domain returns an encode error. Use `codec.number()` for
 larger exact values.
-`codec.decoder` inherits the parser's precision, duplicate-key, and resource
-behavior.
+`value.decoder` reads what another parser produced and inherits its precision,
+duplicate-key, and resource behavior.
 
 ## Upgrading from 1.x
 
@@ -377,9 +377,8 @@ pub fn example() {
   a record; the generated codec
   replaces value, text, and schema operations, not the builder capability.
 - Named source callbacks must be pure and agree with their supplied runtime
-  functions. Generated schema and known-field metadata do not replay runtime
-  placeholder introspection; equal conversion results do not imply equal
-  callback effects during schema or field discovery.
+  functions. Equal conversion results do not imply equal callback effects
+  during schema or field discovery.
   Exact `Number` definitions work through `runtime`, but typed `compile` still
   returns `NativeNumberUnsupported`; the schema-driven generator below supports
   exact numbers through ordinary codecs.

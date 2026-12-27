@@ -6,8 +6,11 @@
 //// inside` follows ADR 0024, which refuses a nullable around a codec that
 //// can write null where it is defined. The record cases follow ADR 0028:
 //// a record block runs once for each use and gets no value, and a check
-//// across fields runs over the whole record. A line changes only in a commit
-//// that names the design or ADR change it follows; new cases are appended.
+//// across fields runs over the whole record. `contract decode` and `decoder
+//// failure` follow ADR 0030: a codec holds no value of its own, and a
+//// validated value is decoded without building the schema again. A line
+//// changes only in a commit that names the design or ADR change it follows;
+//// new cases are appended.
 
 pub const lines = [
   "construct =>  | trace: order_codec",
@@ -18,7 +21,6 @@ pub const lines = [
   "decode good => ok Order(1, [2,3], 5, Some(hi), Circle(4), B, 0.5 2) | trace: order block; id.decode 1; item.decode 2; item.decode 3; note.decode; radius.decode 4; construct circle; build; check total",
   "decoder good => ok Order(1, [2,3], 5, Some(hi), Circle(4), B, 0.5 2) | trace: order block; id.decode 1; item.decode 2; item.decode 3; note.decode; radius.decode 4; construct circle; build; check total",
   "schema_json => {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"items\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}},\"total\":{\"type\":\"integer\"},\"note\":{\"type\":\"string\"},\"shape\":{\"type\":\"object\",\"oneOf\":[{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"circle\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"square\"},\"value\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"empty\"}},\"required\":[\"tag\"],\"additionalProperties\":false}]},\"kind\":{\"description\":\"a kind\",\"type\":\"string\",\"enum\":[\"a\",\"b\",\"c\"]},\"at\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"number\"},{\"type\":\"number\",\"minimum\":-1.5,\"maximum\":1000}],\"minItems\":2,\"maxItems\":2}},\"required\":[\"id\",\"items\",\"total\",\"shape\",\"kind\",\"at\"],\"additionalProperties\":false} | trace: order block",
-  "placeholder => Order(0, [], 0, None, Circle(0), A, 0.0 -1.5) | trace: order block; id.decode 0; radius.decode 0; construct circle; build",
   "check => ok | trace: order block",
   "view => object id!:int,items!:list,total!:int,note?:string,shape!:union circle,square,empty,kind!:enum a,b,c,at!:pair | trace: order block",
   "decode_json bad 0 => error $[\"total\"]: total differs | trace: order block; id.decode 1; item.decode 2; item.decode 3; build; check total",
@@ -65,7 +67,6 @@ pub const lines = [
   "check misplaced check => panic json_blueprint: invalid codec definition: a `verify` reports at \"b\", which is no field; the record has the fields \"a\" | trace: ",
   "encode misplaced check => panic json_blueprint: invalid codec definition: a `verify` reports at \"b\", which is no field; the record has the fields \"a\" | trace: ",
   "check later mistakes => panic json_blueprint: invalid codec definition: enum label \"p\" appears twice | trace: ",
-  "placeholder later mistakes => panic json_blueprint: invalid codec definition: enum label \"p\" appears twice | trace: ",
   "check repeated tag => panic json_blueprint: invalid codec definition: union tag \"x\" appears twice | trace: ",
   "encode repeated tag => panic json_blueprint: invalid codec definition: union tag \"x\" appears twice | trace: ",
   "check reversed bounds => panic json_blueprint: invalid codec definition: integer bounds 3 to 1 are reversed | trace: ",
@@ -74,7 +75,7 @@ pub const lines = [
   "map labels => ok {\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"items\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}},\"total\":{\"type\":\"integer\"},\"note\":{\"type\":\"string\"},\"shape\":{\"type\":\"object\",\"oneOf\":[{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"circle\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"square\"},\"value\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"empty\"}},\"required\":[\"tag\"],\"additionalProperties\":false}]},\"kind\":{\"description\":\"a kind\",\"type\":\"string\",\"enum\":[\"La\",\"Lb\",\"Lc\"]},\"at\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"number\"},{\"type\":\"number\",\"minimum\":-1.5,\"maximum\":1000}],\"minItems\":2,\"maxItems\":2}},\"required\":[\"id\",\"items\",\"total\",\"shape\",\"kind\",\"at\"],\"additionalProperties\":false} | trace: ",
   "map labels repeated => error enum label \"same\" appears twice | trace: ",
   "map descriptions => {\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"items\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}},\"total\":{\"type\":\"integer\"},\"note\":{\"type\":\"string\"},\"shape\":{\"type\":\"object\",\"oneOf\":[{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"circle\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"square\"},\"value\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"empty\"}},\"required\":[\"tag\"],\"additionalProperties\":false}]},\"kind\":{\"description\":\"A KIND\",\"type\":\"string\",\"enum\":[\"a\",\"b\",\"c\"]},\"at\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"number\"},{\"type\":\"number\",\"minimum\":-1.5,\"maximum\":1000}],\"minItems\":2,\"maxItems\":2}},\"required\":[\"id\",\"items\",\"total\",\"shape\",\"kind\",\"at\"],\"additionalProperties\":false} | trace: ",
-  "contract decode => ok Order(1, [2,3], 5, Some(hi), Circle(4), B, 0.5 2) | trace: order block; order block; id.decode 1; item.decode 2; item.decode 3; note.decode; radius.decode 4; construct circle; build; check total",
+  "contract decode => ok Order(1, [2,3], 5, Some(hi), Circle(4), B, 0.5 2) | trace: order block; id.decode 1; item.decode 2; item.decode 3; note.decode; radius.decode 4; construct circle; build; check total",
   "contract value codec => error $[1][\"at\"]: missing field | trace: ",
   "custom encode => ok {\"x\":\"7\",\"v\":[null],\"n\":null} | trace: custom.encode",
   "custom decode => ok 7 [null,{}] Some(None) | trace: custom.decode",
@@ -89,7 +90,7 @@ pub const lines = [
   "int digits => error $: expected an integer | trace: ",
   "int spelling => ok 12 | trace: ",
   "enum unknown value => error $: value is not in the enum | trace: ",
-  "decoder failure placeholder => error | trace: order_codec; order block; id.decode 0; radius.decode 0; construct circle; build",
+  "decoder failure => error | trace: order_codec; order block",
   "adr-0018 foreign tagging function => panic json_blueprint: the union with tags \"inner\" was given a value tagged by a tagging function or tagged value from another codec.union; in `match`, use only what this union's `variant` and `unit_variant` pass on | trace: ",
   "adr-0018 foreign tagged value => panic json_blueprint: the union with tags \"inner\" was given a value tagged by a tagging function or tagged value from another codec.union; in `match`, use only what this union's `variant` and `unit_variant` pass on | trace: ",
   "adr-0018 match calls two tagging functions => ok {\"tag\":\"square\",\"value\":2} | trace: match after first; second.encode 2",
@@ -103,12 +104,10 @@ pub const lines = [
   "composite union record encode => ok {\"tag\":\"box\",\"value\":{\"id\":1,\"items\":[2,3],\"total\":5,\"note\":\"hi\",\"shape\":{\"tag\":\"circle\",\"value\":4},\"kind\":\"b\",\"at\":[0.5,2]}} | trace: box match; order block; check total; get id; id.encode 1; get items; item.encode 2; item.encode 3; get total; get note; note.encode; get shape; match; radius.encode 4; get kind; get at",
   "composite union int encode => ok {\"tag\":\"n\",\"value\":3} | trace: box match; n.encode 3",
   "composite union record decode => ok Order(1, [2,3], 5, Some(hi), Circle(4), B, 0.5 2) | trace: order block; id.decode 1; item.decode 2; item.decode 3; note.decode; radius.decode 4; construct circle; build; check total",
-  "composite union placeholder => Order(0, [], 0, None, Circle(0), A, 0.0 -1.5) | trace: order block; id.decode 0; radius.decode 0; construct circle; build",
   "composite union schema => {\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"oneOf\":[{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"box\"},\"value\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"items\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}},\"total\":{\"type\":\"integer\"},\"note\":{\"type\":\"string\"},\"shape\":{\"type\":\"object\",\"oneOf\":[{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"circle\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"square\"},\"value\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"empty\"}},\"required\":[\"tag\"],\"additionalProperties\":false}]},\"kind\":{\"description\":\"a kind\",\"type\":\"string\",\"enum\":[\"a\",\"b\",\"c\"]},\"at\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"number\"},{\"type\":\"number\",\"minimum\":-1.5,\"maximum\":1000}],\"minItems\":2,\"maxItems\":2}},\"required\":[\"id\",\"items\",\"total\",\"shape\",\"kind\",\"at\"],\"additionalProperties\":false}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false},{\"type\":\"object\",\"properties\":{\"tag\":{\"const\":\"n\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"tag\",\"value\"],\"additionalProperties\":false}]} | trace: order block",
   "composite nested encode => ok {\"o\":{\"id\":1,\"items\":[2,3],\"total\":5,\"note\":\"hi\",\"shape\":{\"tag\":\"circle\",\"value\":4},\"kind\":\"b\",\"at\":[0.5,2]},\"n\":2} | trace: order_codec; order block; get o; check total; get id; id.encode 1; get items; item.encode 2; item.encode 3; get total; get note; note.encode; get shape; match; radius.encode 4; get kind; get at; get n; nn.encode 2",
   "composite nested decode => ok Order(1, [2,3], 5, Some(hi), Circle(4), B, 0.5 2)0 | trace: order_codec; order block; id.decode 1; item.decode 2; item.decode 3; note.decode; radius.decode 4; construct circle; build; check total; nested build",
   "composite nested decode bad => error $[\"n\"]: expected an integer | trace: order_codec; order block; id.decode 1; item.decode 2; item.decode 3; note.decode; radius.decode 4; construct circle; build; check total",
-  "composite nested placeholder => Order(0, [], 0, None, Circle(0), A, 0.0 -1.5) | trace: order_codec; order block; id.decode 0; radius.decode 0; construct circle; build; nested build",
   "composite pair nullable => ok [null,1] / ok [{\"id\":1,\"items\":[2,3],\"total\":5,\"note\":\"hi\",\"shape\":{\"tag\":\"circle\",\"value\":4},\"kind\":\"b\",\"at\":[0.5,2]},2] | trace: order_codec; order block; pr.encode 1; order block; check total; get id; id.encode 1; get items; item.encode 2; item.encode 3; get total; get note; note.encode; get shape; match; radius.encode 4; get kind; get at; pr.encode 2",
   "composite check nested list bounds => panic json_blueprint: invalid codec definition: integer bounds 3 to 1 are reversed | trace: ",
   "composite check pair mistakes => panic json_blueprint: invalid codec definition: enum label \"a\" appears twice | trace: ",

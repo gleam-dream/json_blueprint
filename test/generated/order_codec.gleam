@@ -889,11 +889,5 @@ pub fn order_codec() -> codec.Codec(materialize_fixtures.Order) {
     strict_decode: order_compiled_strict_decode,
     text_encode: encode_order_json,
     schema: order_schema(),
-    placeholder: fn() {
-      materialize_fixtures.order_from_fields(#(
-        #(#(#(1, []), option.None), False),
-        materialize_fixtures.Pending,
-      ))
-    },
   )
 }

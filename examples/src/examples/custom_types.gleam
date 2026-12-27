@@ -2,8 +2,8 @@
 ////
 //// `codec.map` converts with total functions, `codec.try_map` with functions
 //// that may fail, and `codec.custom` builds a codec from functions over
-//// `Value`. `try_map` and `custom` take a placeholder: any value of the type,
-//// used where a value is needed without input, as `decode.failure` does.
+//// `Value`. `try_map` runs its `decode` on writing too, so it never writes a
+//// text that it would not read back.
 ////
 //// A failed conversion is the reason `Custom(message)` at the codec's path.
 //// A `try_map` over a whole record fails at the record's own path, `[]` at
@@ -28,7 +28,6 @@ pub fn email_codec() -> Codec(Email) {
       }
     },
     encode: fn(email: Email) { Ok(email.address) },
-    placeholder: Email(""),
   )
 }
 

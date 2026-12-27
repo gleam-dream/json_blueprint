@@ -94,7 +94,7 @@ pub fn a_nullable_of_a_nullable_stops_test() {
   stopped(codec.value())
   stopped(codec.describe(codec.nullable(codec.int()), "x"))
   stopped(codec.map(codec.nullable(codec.int()), fn(x) { x }, fn(x) { x }))
-  stopped(codec.try_map(codec.nullable(codec.int()), Ok, Ok, option.None))
+  stopped(codec.try_map(codec.nullable(codec.int()), Ok, Ok))
   let assert Ok(or_null) = codec.schema(codec.nullable(codec.int()))
   stopped(without_input(option.Some(or_null)))
 }
@@ -104,7 +104,6 @@ fn without_input(schema: Option(codec.Schema)) -> Codec(Nil) {
     encode: fn(_) { Ok(value.Null) },
     decode: fn(_) { Ok(Nil) },
     schema:,
-    placeholder: Nil,
   )
 }
 
@@ -250,13 +249,7 @@ pub fn a_check_placed_at_no_field_stops_test() {
 /// Asking for the schema is how a program finds a record's mistake at startup,
 /// so it walks the whole codec, past the parts that have no schema.
 pub fn the_schema_finds_a_bad_record_behind_an_unknown_schema_test() {
-  let unknown =
-    codec.custom(
-      encode: Ok,
-      decode: Ok,
-      schema: option.None,
-      placeholder: value.Null,
-    )
+  let unknown = codec.custom(encode: Ok, decode: Ok, schema: option.None)
   let because = "\"a\" appears twice"
   stops(fn() { codec.schema(codec.pair(unknown, repeated())) }, because)
   let union =

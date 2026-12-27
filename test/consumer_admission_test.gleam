@@ -256,7 +256,6 @@ pub fn relay_and_standalone_llm_admission_test() {
       },
       decode: fn(_) { Ok(1) },
       schema: None,
-      placeholder: 0,
     )
   codec.schema(custom_codec)
   |> should.equal(Error(codec.UnknownSchema))

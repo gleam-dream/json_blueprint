@@ -72,9 +72,8 @@
 //// one value and writes each value back in the format it was read in, so a
 //// format can change readers first while records stay closed. `map` and `try_map` convert to your
 //// own types, `custom` builds a codec from functions, and `value` passes any
-//// JSON through as a `Value`. `placeholder` gives a generic wrapper the
-//// value a codec describes itself with. `recursive` is for a type that
-//// contains itself, such as a tree.
+//// JSON through as a `Value`. `recursive` is for a type that contains itself,
+//// such as a tree.
 ////
 //// `decode_json` applies `value.default_limits()`, a 1 MiB byte bound and a
 //// nesting-depth bound of 128, and rejects duplicate keys.
@@ -82,8 +81,7 @@
 //// built-in codecs directly from the native parse tree; custom codecs and
 //// `value()` materialize their requested `Value` subtree. JavaScript uses
 //// JSON.parse with exact source retention and strict duplicate/Unicode checks.
-//// `to_json` and `decoder` bridge to `gleam/json` and
-//// `gleam/dynamic/decode`.
+//// `to_json` writes for a library that takes a `gleam/json` value.
 ////
 //// A definition written wrongly, such as a field named twice or an enum label
 //// repeated, panics with a message naming the field or label in the call that
@@ -146,7 +144,6 @@
 
 import gleam/bit_array
 import gleam/dynamic.{type Dynamic}
-import gleam/dynamic/decode
 import gleam/int
 import gleam/json
 import gleam/list
@@ -303,8 +300,8 @@ pub fn description(schema: Schema) -> Option(String) {
 /// Use it to publish a schema whose labels are runtime data under other
 /// labels, such as stable stand-ins for generated identifiers. Only the
 /// schema is mapped. The codec it came from still reads and writes its own
-/// labels, and `contract.decode` refuses that codec for a value validated
-/// against the mapped schema, so map the documents the same way.
+/// labels, and refuses a document that holds the mapped ones, so map the
+/// documents the same way.
 ///
 /// Labels of one enumeration must stay distinct: when `mapping` gives two of
 /// them the same string, the result is `Error(DuplicateEnumLabel(label))`
@@ -459,8 +456,6 @@ pub type Reason {
   UnknownTag
   /// The number is beyond the largest finite float.
   FloatOutOfRange
-  /// `contract.decode`: the codec's schema differs from the contract's.
-  ContractMismatch
   UnknownEnumValue
   /// On JavaScript, an `Int` outside the safe integer range.
   UnsafeInteger
@@ -537,8 +532,6 @@ type Ops(a) {
     // wherever it is. Computed on demand, so record codecs built inside a
     // decode stay cheap.
     definition: fn() -> Result(Tree, List(Unopened)),
-    // A value of `a` for describing records and for failed `decoder` runs.
-    placeholder: fn() -> a,
   )
 }
 
@@ -690,62 +683,12 @@ fn value_to_json(
   }
 }
 
-/// A `gleam/dynamic/decode` decoder, for libraries that take one, such as
-/// `json.parse(text, codec.decoder(user_codec()))`.
-///
-/// The parser that produced the data owns duplicate keys, number precision
-/// and size limits; see `value.decoder`. A failure is one `decode.DecodeError`
-/// whose `expected` is the `describe_decode_error` text. A failure needs the
-/// codec's `placeholder`; ask for the `schema` in a test to find a codec whose
-/// placeholder has no end.
-pub fn decoder(codec: Codec(a)) -> decode.Decoder(a) {
-  value.decoder()
-  |> decode.then(fn(raw) {
-    let found = ops(codec)
-    case found.decode(raw) {
-      Ok(item) -> decode.success(item)
-      Error(error) ->
-        decode.failure(found.placeholder(), describe_decode_error(error))
-    }
-  })
-}
-
-/// A value of `a` that the codec holds for describing itself, for a generic
-/// wrapper that needs one without input: the `placeholder` of a `try_map`
-/// or `custom` over this codec, or `decode.failure` in a hand-written
-/// `gleam/dynamic/decode` decoder. It is the value the codec was built
-/// with, such as `""` for `string()`, `minimum` for `integer_between`, the
-/// first variant of a union or the record built from its fields'
-/// placeholders. It need not be valid input and is not a default: never
-/// encode it as data.
-///
-/// ```gleam
-/// pub fn non_empty(inner: Codec(List(a))) -> Codec(List(a)) {
-///   codec.try_map(
-///     inner,
-///     decode: fn(items) {
-///       case items {
-///         [] -> Error("expected at least one item")
-///         _ -> Ok(items)
-///       }
-///     },
-///     encode: Ok,
-///     placeholder: codec.placeholder(inner),
-///   )
-/// }
-/// ```
-pub fn placeholder(codec: Codec(a)) -> a {
-  ops(codec).placeholder()
-}
-
 /// The codec's schema, or `Error(UnknownSchema)` for a codec that holds a
 /// `custom` without a schema or a `recursive`.
 ///
 /// This opens every record of the codec, also inside a `recursive` up to the
-/// limit below, and panics on a mistake in one. For a codec that holds a
-/// `recursive`, it also makes the placeholder, and panics when the placeholder
-/// has no end. A library that needs a schema, for a tool's input for example,
-/// asks for it when the tool is defined.
+/// limit below, and panics on a mistake in one. A library that needs a schema,
+/// for a tool's input for example, asks for it when the tool is defined.
 ///
 /// It opens each function given to `recursive` once, the nearest first, and
 /// at most 128 of them, so a mistake behind more than that is not found. A
@@ -760,9 +703,6 @@ pub fn schema(codec: Codec(a)) -> Result(Schema, SchemaError) {
     Error([]) -> Error(UnknownSchema)
     Error(unopened) -> {
       open_each(unopened, [])
-      // `decoder` makes it for a document that it refuses. Here it stops
-      // first when it has no end.
-      let _ = found.placeholder()
       Error(UnknownSchema)
     }
   }
@@ -831,7 +771,6 @@ const string_operations =
     decode: decode_string,
     native_decode: native_decode_string,
     definition: string_definition,
-    placeholder: string_placeholder,
   )
 
 fn string_definition() -> Result(Tree, List(Unopened)) {
@@ -852,10 +791,6 @@ fn decode_string(raw: Value) -> Result(String, DecodeError) {
 fn native_decode_string(raw: native.Raw) -> Result(String, DecodeError) {
   native.string(raw)
   |> result.replace_error(DecodeError([], ExpectedString))
-}
-
-fn string_placeholder() -> String {
-  ""
 }
 
 /// A JSON integer as an `Int`, with the schema `{"type": "integer"}`.
@@ -885,7 +820,6 @@ const int_operations =
     decode: decode_int,
     native_decode: native_decode_int,
     definition: int_definition,
-    placeholder: int_placeholder,
   )
 
 fn int_definition() -> Result(Tree, List(Unopened)) {
@@ -907,10 +841,6 @@ fn encode_checked_int(item: Int) -> Result(Value, EncodeError) {
 fn native_decode_int(raw: native.Raw) -> Result(Int, DecodeError) {
   native.int(raw)
   |> result.map_error(fn(error) { native_numeric_failure(error, ExpectedInt) })
-}
-
-fn int_placeholder() -> Int {
-  0
 }
 
 fn encode_int(item: Int) -> Result(Value, EncodeError) {
@@ -952,7 +882,6 @@ const float_operations =
     decode: decode_float,
     native_decode: native_decode_float,
     definition: float_definition,
-    placeholder: float_placeholder,
   )
 
 fn float_definition() -> Result(Tree, List(Unopened)) {
@@ -987,10 +916,6 @@ fn native_decode_float(raw: native.Raw) -> Result(Float, DecodeError) {
   }
 }
 
-fn float_placeholder() -> Float {
-  0.0
-}
-
 /// A JSON number, exactly, as a `number.Number`.
 pub fn number() -> Codec(Number) {
   leaf(number_ops)
@@ -1007,7 +932,6 @@ const number_operations =
     decode: decode_number,
     native_decode: native_number,
     definition: number_definition,
-    placeholder: zero,
   )
 
 fn number_definition() -> Result(Tree, List(Unopened)) {
@@ -1037,13 +961,7 @@ fn native_numeric_failure(
 ) -> DecodeError {
   case error {
     native.ProjectionCapacity ->
-      DecodeError(
-        [],
-        InvalidJson(value.ParseError(
-          value.Location(0, 0, 0),
-          value.RuntimeCapacityExceeded,
-        )),
-      )
+      DecodeError([], InvalidJson(value.RuntimeCapacityExceeded))
     _ -> DecodeError([], fallback)
   }
 }
@@ -1076,7 +994,6 @@ const bool_operations =
     decode: decode_bool,
     native_decode: native_decode_bool,
     definition: bool_definition,
-    placeholder: bool_placeholder,
   )
 
 fn bool_definition() -> Result(Tree, List(Unopened)) {
@@ -1096,10 +1013,6 @@ fn decode_bool(raw: Value) -> Result(Bool, DecodeError) {
 
 fn native_decode_bool(raw: native.Raw) -> Result(Bool, DecodeError) {
   native.bool(raw) |> result.replace_error(DecodeError([], ExpectedBool))
-}
-
-fn bool_placeholder() -> Bool {
-  False
 }
 
 /// Any JSON value, passed through unchanged as a `Value`: for JSON that the
@@ -1127,7 +1040,6 @@ const value_operations =
     decode: pass_value,
     native_decode: native_value,
     definition: value_definition,
-    placeholder: value_placeholder,
   )
 
 fn value_definition() -> Result(Tree, List(Unopened)) {
@@ -1136,10 +1048,6 @@ fn value_definition() -> Result(Tree, List(Unopened)) {
 
 fn pass_value(item: Value) -> Result(Value, a) {
   Ok(item)
-}
-
-fn value_placeholder() -> Value {
-  value.Null
 }
 
 // --- refinements -------------------------------------------------------------
@@ -1219,7 +1127,6 @@ fn sound_integer_between(minimum: Int, maximum: Int) -> Codec(Int) {
         }
       },
       definition: fn() { Ok(tree.IntegerRangeSchema(minimum, maximum)) },
-      placeholder: fn() { minimum },
     )
   })
 }
@@ -1286,7 +1193,6 @@ fn sound_number_between(minimum: Number, maximum: Number) -> Codec(Number) {
         }
       },
       definition: fn() { Ok(tree.NumberRangeSchema(minimum, maximum)) },
-      placeholder: fn() { minimum },
     )
   })
 }
@@ -1348,12 +1254,6 @@ fn sound_string_enum(variants: List(#(String, a))) -> Codec(a) {
       },
       definition: fn() {
         Ok(tree.StringEnumSchema(list.map(variants, fn(variant) { variant.0 })))
-      },
-      placeholder: fn() {
-        case variants {
-          [#(_, first), ..] -> first
-          [] -> definition_panic(EmptyEnum)
-        }
       },
     )
   })
@@ -1451,7 +1351,6 @@ pub fn list(of item: Codec(a)) -> Codec(List(a)) {
         )
       },
       definition: fn() { item_definition() |> result.map(tree.ListSchema) },
-      placeholder: fn() { [] },
     )
   })
 }
@@ -1486,8 +1385,6 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
     let decode_native_right = right_ops.native_decode
     let left_definition = left_ops.definition
     let right_definition = right_ops.definition
-    let left_placeholder = left_ops.placeholder
-    let right_placeholder = right_ops.placeholder
     Ops(
       text_encode: None,
       encode: fn(items: #(a, b)) {
@@ -1533,7 +1430,6 @@ pub fn pair(left: Codec(a), right: Codec(b)) -> Codec(#(a, b)) {
             ))
         }
       },
-      placeholder: fn() { #(left_placeholder(), right_placeholder()) },
     )
   })
 }
@@ -1595,7 +1491,6 @@ fn sound_nullable(inner: Codec(a)) -> Codec(Option(a)) {
         }
       },
       definition: fn() { inner_definition() |> result.map(tree.NullableSchema) },
-      placeholder: fn() { None },
     )
   })
 }
@@ -1675,7 +1570,6 @@ type Member(r) {
     // The value of an absent member, or `None` when it is required.
     missing: Option(Dynamic),
     definition: fn() -> Result(Tree, List(Unopened)),
-    placeholder: fn() -> Dynamic,
   )
 }
 
@@ -1752,7 +1646,6 @@ pub fn field(
     native_decode: coerce(found.native_decode),
     missing: None,
     definition: found.definition,
-    placeholder: coerce(found.placeholder),
   )
 }
 
@@ -1794,7 +1687,6 @@ pub fn optional_field(
     },
     missing: Some(coerce(None)),
     definition: found.definition,
-    placeholder: fn() { coerce(None) },
   )
 }
 
@@ -1836,10 +1728,6 @@ fn reader(identity: Identity, position: Int) -> fn(Row(r)) -> a {
 /// The compiler does not find two mistakes. Two readers of one type in each
 /// other's place compile, and swap the fields. A reader of another record of
 /// the same type compiles too, and panics when the record is read.
-///
-/// `construct` also runs with placeholder values when a value is needed
-/// without input, as `placeholder` does, so keep it a plain constructor
-/// call.
 pub fn build(construct: fn(Row(r)) -> r) -> Record(r) {
   use _, _ <- Record
   Parts([], construct, [])
@@ -1906,12 +1794,6 @@ pub fn verify(
 /// has no schema: `schema` returns `UnknownSchema`, after it has opened what
 /// is inside to find a mistake. How deep a document may nest is the parser's
 /// limit.
-///
-/// The placeholder of a union is its first variant, so the first variant must
-/// not need the union itself. Otherwise `schema` panics, and so do
-/// `placeholder` and a `decoder` that refuses a document. A placeholder that
-/// opens more than 128 `recursive` inside each other counts as one without an
-/// end.
 pub fn recursive(make: fn() -> Codec(a)) -> Codec(a) {
   use <- never_null
   Ops(
@@ -1921,11 +1803,6 @@ pub fn recursive(make: fn() -> Codec(a)) -> Codec(a) {
     native_decode: fn(raw) { ops(make()).native_decode(raw) },
     definition: fn() {
       Error([Unopened(coerce(make), fn() { ops(make()).definition() })])
-    },
-    placeholder: fn() {
-      nested(max_open_records, fn() { ops(make()).placeholder() }, fn() {
-        panic as "json_blueprint: invalid codec definition: a `codec.recursive` has no finite placeholder; make the union's first variant one that does not contain the union"
-      })
     },
   )
 }
@@ -2023,9 +1900,6 @@ fn record_ops(record: Record(r)) -> Ops(r) {
       })
       |> all_described
       |> result.map(tree.ObjectSchema)
-    },
-    placeholder: fn() {
-      make(list.map(fields, fn(field) { field.placeholder() }))
     },
   )
 }
@@ -2218,7 +2092,6 @@ type VariantOps(t) {
     decode: fn(Value) -> Result(t, DecodeError),
     native_decode: fn(native.Raw) -> Result(t, DecodeError),
     definition: fn() -> Result(Tree, List(Unopened)),
-    placeholder: fn() -> t,
   )
 }
 
@@ -2282,12 +2155,6 @@ pub fn union(variants: Union(t)) -> Codec(t) {
       decode: fn(raw) { decode_union(variants, raw) },
       native_decode: fn(raw) { decode_native_union(variants, raw) },
       definition: fn() { union_schema(variants) },
-      placeholder: fn() {
-        case variants {
-          [first, ..] -> first.ops().placeholder()
-          [] -> definition_panic(EmptyUnion)
-        }
-      },
     )
   })
 }
@@ -2316,7 +2183,6 @@ pub fn variant(
           payload_ops.native_decode(raw) |> result.map(construct)
         },
         definition: payload_ops.definition,
-        placeholder: fn() { construct(payload_ops.placeholder()) },
       )
     }),
   )
@@ -2339,7 +2205,6 @@ pub fn unit_variant(
         decode: fn(_) { Ok(item) },
         native_decode: fn(_) { Ok(item) },
         definition: fn() { Error([]) },
-        placeholder: fn() { item },
       )
     }),
   )
@@ -2583,12 +2448,6 @@ fn sound_formats(formats: Formats(t)) -> Codec(t) {
         |> all_described
         |> result.map(formats_schema)
       },
-      placeholder: fn() {
-        case formats {
-          [first, ..] -> first.ops().placeholder()
-          [] -> definition_panic(EmptyFormats)
-        }
-      },
     )
   })
 }
@@ -2615,7 +2474,6 @@ pub fn format(
           format_ops.native_decode(raw) |> result.map(construct)
         },
         definition: format_ops.definition,
-        placeholder: fn() { construct(format_ops.placeholder()) },
       )
     })
   Formats([found, ..rest.formats], rest.select)
@@ -2849,21 +2707,42 @@ pub fn map(
     let encode_inner = codec_ops.encode
     let decode_inner = codec_ops.decode
     let decode_native_inner = codec_ops.native_decode
-    let inner_placeholder = codec_ops.placeholder
     Ops(
       text_encode: None,
       encode: fn(item) { encode_inner(to(item)) },
       decode: fn(raw) { decode_inner(raw) |> result.map(from) },
       native_decode: fn(raw) { decode_native_inner(raw) |> result.map(from) },
       definition: codec_ops.definition,
-      placeholder: fn() { from(inner_placeholder()) },
     )
   })
 }
 
 /// Like `map`, with conversions that may fail with a message. A failure is
-/// `Custom(message)` at the codec's path. `placeholder` is any value of `b`,
-/// used where a value is needed without input, as `decode.failure` does.
+/// `Custom(message)` at the codec's path.
+///
+/// Encoding runs `decode` on what `encode` returned and fails with its message
+/// when it refuses, so a rule stands in `decode` only and the codec never
+/// writes what it would not read back:
+///
+/// ```gleam
+/// pub fn non_empty(inner: Codec(List(a))) -> Codec(List(a)) {
+///   codec.try_map(
+///     inner,
+///     decode: fn(items) {
+///       case items {
+///         [] -> Error("expected at least one item")
+///         _ -> Ok(items)
+///       }
+///     },
+///     encode: Ok,
+///   )
+/// }
+/// ```
+///
+/// Both functions must be pure. The value that `decode` returns is not
+/// compared with the one written. Where `decode` is costly and the type
+/// already proves its rule, such as an opaque type over a large text, `custom`
+/// writes without the check.
 ///
 /// Over a whole record, the path of a failure is the record's own, `[]` at
 /// the root. To report a check across fields at the field it concerns, use
@@ -2872,7 +2751,6 @@ pub fn try_map(
   codec: Codec(a),
   decode from: fn(a) -> Result(b, String),
   encode to: fn(b) -> Result(a, String),
-  placeholder placeholder: b,
 ) -> Codec(b) {
   Codec(codec.accepts_null, fn() {
     let codec_ops = ops(codec)
@@ -2883,7 +2761,12 @@ pub fn try_map(
       text_encode: None,
       encode: fn(item) {
         case to(item) {
-          Ok(inner) -> encode_inner(inner)
+          // `decode` runs here too, so every value written reads back.
+          Ok(inner) ->
+            case from(inner) {
+              Ok(_) -> encode_inner(inner)
+              Error(message) -> refuse(Custom(message))
+            }
           Error(message) -> refuse(Custom(message))
         }
       },
@@ -2898,7 +2781,6 @@ pub fn try_map(
         |> result.map_error(fn(message) { DecodeError([], Custom(message)) })
       },
       definition: codec_ops.definition,
-      placeholder: fn() { placeholder },
     )
   })
 }
@@ -2909,24 +2791,12 @@ pub fn try_map(
 /// codec whose JSON yours matches, such as
 /// `option.from_result(codec.schema(codec.string()))`, or from a contract
 /// with `contract.schema`. Build errors with `decode_failure` and
-/// `encode_failure`, or return those of other codecs. `placeholder` is any
-/// value of `a`.
+/// `encode_failure`, or return those of other codecs. Nothing checks that
+/// `decode` reads what `encode` writes.
 pub fn custom(
   encode encode: fn(a) -> Result(Value, EncodeError),
   decode decode: fn(Value) -> Result(a, DecodeError),
   schema schema: Option(Schema),
-  placeholder placeholder: a,
-) -> Codec(a) {
-  custom_with(encode:, decode:, schema:, placeholder: fn() { placeholder })
-}
-
-/// `custom` with a placeholder built only when it is asked for.
-@internal
-pub fn custom_with(
-  encode encode: fn(a) -> Result(Value, EncodeError),
-  decode decode: fn(Value) -> Result(a, DecodeError),
-  schema schema: Option(Schema),
-  placeholder placeholder: fn() -> a,
 ) -> Codec(a) {
   let accepts_null = case schema {
     Some(found) -> tree_accepts_null(found.tree)
@@ -2947,7 +2817,6 @@ pub fn custom_with(
           None -> Error([])
         }
       },
-      placeholder:,
     )
   })
 }
@@ -3087,7 +2956,6 @@ fn describe_reason(reason: Reason) -> String {
     UnknownEnumLabel -> "unknown enum label"
     UnknownTag -> "unknown tag"
     FloatOutOfRange -> "number outside the float range"
-    ContractMismatch -> "the codec's schema differs from the contract's"
     UnknownEnumValue -> "value is not in the enum"
     UnsafeInteger -> "integer outside the JavaScript safe range"
     NonFiniteFloat -> "float is not finite"
@@ -3294,7 +3162,7 @@ pub fn deferred(
 
 /// Register compiler-checked generated operations and their checked schema.
 /// Generated modules share the strict parser and decode its retained evidence
-/// directly. The placeholder stays lazy, as it is for ordinary codecs.
+/// directly.
 @internal
 pub fn generated(
   encode encode: fn(a) -> Result(Value, EncodeError),
@@ -3302,7 +3170,6 @@ pub fn generated(
   strict_decode strict_decode: fn(native.Raw) -> Result(a, DecodeError),
   text_encode text_encode: fn(a) -> Result(String, EncodeError),
   schema schema: Schema,
-  placeholder placeholder: fn() -> a,
 ) -> Codec(a) {
   Codec(tree_accepts_null(schema.tree), fn() {
     Ops(
@@ -3311,7 +3178,6 @@ pub fn generated(
       decode:,
       native_decode: strict_decode,
       definition: fn() { Ok(schema.tree) },
-      placeholder:,
     )
   })
 }

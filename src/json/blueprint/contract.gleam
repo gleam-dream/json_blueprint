@@ -23,10 +23,10 @@
 ////
 //// `validate` checks a `Value` and returns a `ValidatedValue` or a
 //// `ValidationError` with the path of the first failure; validation uses the
-//// same `codec.Reason` vocabulary as decoding. `decode` decodes a validated
-//// value with a codec whose schema matches the contract, and fails with
-//// `ContractMismatch` otherwise; `decoder` does that match once for many
-//// values. `value_codec` is a `Codec(ValidatedValue)` that validates while
+//// same `codec.Reason` vocabulary as decoding. To decode a validated value,
+//// give its `value` to `codec.decode`; the codec applies its own rules, also
+//// when the contract came from elsewhere. `same_schema` compares a contract
+//// with the codec's when an application needs them equal. `value_codec` is a `Codec(ValidatedValue)` that validates while
 //// decoding and writes a validated value unchanged, for passing
 //// schema-checked JSON through without changing its representation.
 ////
@@ -49,7 +49,7 @@
 ////   let assert Ok(remote) = contract.parse(schema_text, value.default_limits())
 ////   let assert Ok(parsed) = value.parse("[\"a\"]", value.default_limits())
 ////   let assert Ok(validated) = contract.validate(remote, parsed)
-////   let assert Ok(["a"]) = contract.decode(names, validated)
+////   let assert Ok(["a"]) = codec.decode(names, contract.value(validated))
 //// }
 //// ```
 
@@ -327,67 +327,6 @@ pub fn value(validated: ValidatedValue) -> Value {
   validated.value
 }
 
-/// Decode a validated value with a codec whose normalized schema structure
-/// matches the validating contract. A codec with another schema, or none,
-/// fails with `DecodeError([], ContractMismatch)`.
-///
-/// Each call discovers and compares the codec's schema. To decode many
-/// values with one codec, prepare it once with `decoder`.
-pub fn decode(
-  codec: Codec(a),
-  validated: ValidatedValue,
-) -> Result(a, DecodeError) {
-  case codec.schema(codec) {
-    Ok(found) ->
-      case
-        shape(normalize(codec.to_tree(found)))
-        == shape(plan_tree(validated.plan))
-      {
-        True -> codec.decode(codec, validated.value)
-        False -> Error(codec.DecodeError([], codec.ContractMismatch))
-      }
-    Error(codec.UnknownSchema) ->
-      Error(codec.DecodeError([], codec.ContractMismatch))
-  }
-}
-
-/// Check once that `codec` matches `contract`, and return a function that
-/// decodes values validated by that contract. Use it where the same codec
-/// decodes many validated values: `decode` discovers, normalizes and compares
-/// the codec's schema on every call, and the returned function does not.
-///
-/// A codec with another schema, or none, fails here with
-/// `DecodeError([], ContractMismatch)`. The returned function fails with the
-/// same error for a value validated by a contract of another normalized schema
-/// structure, and otherwise returns what `codec.decode` returns.
-pub fn decoder(
-  codec: Codec(a),
-  for contract: Contract,
-) -> Result(fn(ValidatedValue) -> Result(a, DecodeError), DecodeError) {
-  let mismatch = codec.DecodeError([], codec.ContractMismatch)
-  let expected = shape(plan_tree(contract.plan))
-  case codec.schema(codec) {
-    Ok(found) ->
-      case shape(normalize(codec.to_tree(found))) == expected {
-        True ->
-          Ok(fn(validated: ValidatedValue) {
-            // A value validated by this very contract holds the same plan
-            // term, which equality settles without walking it. Another
-            // contract of the same structure may differ in descriptions.
-            case
-              validated.plan == contract.plan
-              || shape(plan_tree(validated.plan)) == expected
-            {
-              True -> codec.decode(codec, validated.value)
-              False -> Error(mismatch)
-            }
-          })
-        False -> Error(mismatch)
-      }
-    Error(codec.UnknownSchema) -> Error(mismatch)
-  }
-}
-
 /// A `Codec(ValidatedValue)` with the contract's schema. Decoding validates
 /// against the contract, and a failure keeps the first validation path and
 /// reason in `DecodeError`; enclosing fields and lists prepend their paths
@@ -404,17 +343,12 @@ pub fn decoder(
 /// call, including exact numbers beyond native Int/Float representation. It
 /// adds no independent resource limits. Typed and generated codecs do not
 /// gain a validation pass.
-///
-/// Its placeholder is a small value the contract accepts, such as an object
-/// with only its required fields, or the label or variant that comes first in
-/// sorted order. Functions given to `codec.map` and to other combinators
-/// receive it when a codec describes itself.
 pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
   // One stored closure holds the contract; its encode, decode and schema are
   // built from it when the codec is used.
   use <- codec.deferred(accepts_null: plan_accepts_null(contract.plan))
   let tree = plan_tree(contract.plan)
-  codec.custom_with(
+  codec.custom(
     encode: fn(validated: ValidatedValue) {
       // A value validated by this very contract holds the same plan term,
       // which equality settles without walking it.
@@ -438,56 +372,7 @@ pub fn value_codec(contract: Contract) -> Codec(ValidatedValue) {
       })
     },
     schema: Some(codec.from_tree(tree)),
-    placeholder: fn() { ValidatedValue(smallest_value(tree), contract.plan) },
   )
-}
-
-/// A value the schema accepts: the first label or variant in sorted order, the
-/// lower bound, the first format as written, and otherwise the empty value. A
-/// contract's enums, unions and format sets
-/// are never empty, and its integer bounds are exact on this target.
-fn smallest_value(schema: Tree) -> Value {
-  case schema {
-    tree.DescribedSchema(_, inner) -> smallest_value(inner)
-    tree.AnySchema | tree.NullableSchema(_) -> value.Null
-    tree.StringSchema -> value.String("")
-    tree.StringEnumSchema(labels) -> {
-      let assert [label, ..] = labels
-      value.String(label)
-    }
-    tree.BoolSchema -> value.Bool(False)
-    tree.IntSchema | tree.NumberSchema -> integer_value(0)
-    tree.IntegerRangeSchema(minimum, _) -> integer_value(minimum)
-    tree.NumberRangeSchema(minimum, _) -> value.Number(minimum)
-    tree.PairSchema(left, right) ->
-      value.Array([smallest_value(left), smallest_value(right)])
-    tree.ListSchema(_) -> value.Array([])
-    tree.ObjectSchema(properties) ->
-      properties
-      |> list.filter(fn(property) { property.required })
-      |> list.map(fn(property) {
-        #(property.name, smallest_value(property.schema))
-      })
-      |> value.Object
-    tree.UnionSchema(variants) -> {
-      let assert [variant, ..] = variants
-      let tag = #("tag", value.String(variant.tag))
-      case variant.payload {
-        None -> value.Object([tag])
-        Some(payload) ->
-          value.Object([tag, #("value", smallest_value(payload))])
-      }
-    }
-    tree.FormatsSchema(formats) -> {
-      let assert [first, ..] = formats
-      smallest_value(first)
-    }
-  }
-}
-
-fn integer_value(item: Int) -> Value {
-  let assert Ok(exact) = number.from_int(item)
-  value.Number(exact)
 }
 
 /// Render a validation error like `codec.describe_decode_error`, such as

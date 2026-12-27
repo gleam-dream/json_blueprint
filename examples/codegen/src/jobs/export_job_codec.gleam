@@ -734,8 +734,5 @@ pub fn export_job_codec() -> codec.Codec(export_job.ExportJob) {
     strict_decode: export_job_compiled_strict_decode,
     text_encode: encode_export_job_json,
     schema: export_job_schema(),
-    placeholder: fn() {
-      export_job.from_fields(#(#(#(#("", export_job.Csv), 1), []), option.None))
-    },
   )
 }
