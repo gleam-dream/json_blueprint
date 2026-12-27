@@ -368,8 +368,7 @@ Such a codec has no schema: `codec.schema` returns `UnknownSchema`.
 
 #### Modules generated from a JSON Schema
 
-Generate them again: they call `codec.success`, which is gone. Modules
-generated from a typed `Definition` keep compiling.
+Generate them again: they call `codec.success`, which is gone.
 
 `DefinitionError` loses `NotARecord`, which can no longer be written, and gains
 `CheckAtNoField`.
@@ -449,8 +448,7 @@ they are written, where `codegen.compile` returned `InvalidDefinition` before.
 ### 3. Generated modules have no fingerprint
 
 `codegen.GeneratedModule` holds `path` and `content` only, and a regenerated
-module no longer has the `generated_fingerprint` constant. Modules that 4.x
-generated from a typed `Definition` keep compiling.
+module no longer has the `generated_fingerprint` constant.
 
 ```gleam
 // 4.x
@@ -572,8 +570,14 @@ was not and the schemas must be equal, compare them once with
 
 A union that contains itself may now list that variant first.
 
-Regenerate each committed generated module: the generator no longer writes a
-placeholder, and a module written by 4.x does not compile.
+Regenerate each committed generated module. A module written by 4.x does not
+compile: the generator no longer writes a placeholder, and the functions that
+read fields take a `generated.Fields`. When the generator is in the same
+package, it cannot run until the old module compiles, so change that first:
+
+```sh
+sed -i.bak -e 's/fields: List(#(String, value.Value))/fields: generated.Fields/' -e '/^    placeholder: /,/^  )$/{/^  )$/!d;}' src/extractor/generated/document_job_codec.gleam
+```
 
 ### 8. `try_map` does not write what it would not read
 

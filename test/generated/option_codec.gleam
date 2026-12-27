@@ -85,7 +85,7 @@ fn option_compiled_properties_encode(
 }
 
 fn option_compiled_properties_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(option.Option(option.Option(String)), codec.DecodeError) {
   generated.decode_optional(
     "note",

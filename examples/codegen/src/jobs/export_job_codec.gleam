@@ -77,7 +77,7 @@ fn export_job_compiled_inner_properties_left_left_left_left_encode(
 }
 
 fn export_job_compiled_inner_properties_left_left_left_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(String, codec.DecodeError) {
   generated.decode_required(
     "customerId",
@@ -167,7 +167,7 @@ fn export_job_compiled_inner_properties_left_left_left_right_encode(
 }
 
 fn export_job_compiled_inner_properties_left_left_left_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(export_job.Format, codec.DecodeError) {
   generated.decode_required(
     "format",
@@ -207,7 +207,7 @@ fn export_job_compiled_inner_properties_left_left_left_encode(
 }
 
 fn export_job_compiled_inner_properties_left_left_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(#(String, export_job.Format), codec.DecodeError) {
   generated.decode_fields_pair(
     export_job_compiled_inner_properties_left_left_left_left_decode,
@@ -271,7 +271,7 @@ fn export_job_compiled_inner_properties_left_left_right_encode(
 }
 
 fn export_job_compiled_inner_properties_left_left_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(Int, codec.DecodeError) {
   generated.decode_required(
     "attempt",
@@ -311,7 +311,7 @@ fn export_job_compiled_inner_properties_left_left_encode(
 }
 
 fn export_job_compiled_inner_properties_left_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(#(#(String, export_job.Format), Int), codec.DecodeError) {
   generated.decode_fields_pair(
     export_job_compiled_inner_properties_left_left_left_decode,
@@ -411,7 +411,7 @@ fn export_job_compiled_inner_properties_left_right_encode(
 }
 
 fn export_job_compiled_inner_properties_left_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(List(String), codec.DecodeError) {
   generated.decode_required(
     "recipients",
@@ -451,7 +451,7 @@ fn export_job_compiled_inner_properties_left_encode(
 }
 
 fn export_job_compiled_inner_properties_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(
   #(#(#(String, export_job.Format), Int), List(String)),
   codec.DecodeError,
@@ -521,7 +521,7 @@ fn export_job_compiled_inner_properties_right_encode(
 }
 
 fn export_job_compiled_inner_properties_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(option.Option(String), codec.DecodeError) {
   generated.decode_optional(
     "note",
@@ -564,7 +564,7 @@ fn export_job_compiled_inner_properties_encode(
 }
 
 fn export_job_compiled_inner_properties_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(
   #(
     #(#(#(String, export_job.Format), Int), List(String)),

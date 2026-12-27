@@ -59,7 +59,7 @@ fn unicode_compiled_properties_encode(
 }
 
 fn unicode_compiled_properties_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(String, codec.DecodeError) {
   generated.decode_required(
     "quote\"́ slash\\́ control\u{0}",
