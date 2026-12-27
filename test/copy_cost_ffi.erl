@@ -6,7 +6,8 @@
     reference_words/0,
     round_trip/1,
     through_process/1,
-    allocated_words/1
+    allocated_words/1,
+    reductions/1
 ]).
 
 %% Words a copy to another process takes: sharing is not preserved.
@@ -57,6 +58,27 @@ allocated_words(Run) ->
         {allocated, Words} ->
             erlang:demonitor(Monitor, [flush]),
             Words;
+        {'DOWN', Monitor, process, Pid, Reason} ->
+            erlang:error(Reason)
+    end.
+
+%% The function calls of one run, in a process of its own.
+reductions(Run) ->
+    Self = self(),
+    {Pid, Monitor} = spawn_opt(
+        fun() ->
+            Run(),
+            {reductions, Before} = process_info(self(), reductions),
+            Run(),
+            {reductions, After} = process_info(self(), reductions),
+            Self ! {reductions_used, After - Before}
+        end,
+        [monitor, {min_heap_size, 1000000}]
+    ),
+    receive
+        {reductions_used, Used} ->
+            erlang:demonitor(Monitor, [flush]),
+            Used;
         {'DOWN', Monitor, process, Pid, Reason} ->
             erlang:error(Reason)
     end.

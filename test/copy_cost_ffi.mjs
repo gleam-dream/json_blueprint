@@ -27,3 +27,7 @@ export function through_process(term) {
 export function allocated_words(_run) {
   return -1;
 }
+
+export function reductions(_run) {
+  return -1;
+}

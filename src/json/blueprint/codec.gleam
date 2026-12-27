@@ -143,6 +143,7 @@
 //// codec as it is.
 
 import gleam/bit_array
+import gleam/dict
 import gleam/dynamic.{type Dynamic}
 import gleam/int
 import gleam/json
@@ -1852,12 +1853,13 @@ fn record_ops(record: Record(r)) -> Ops(r) {
     decode: fn(raw) {
       case raw {
         value.Object(present) -> {
-          use #(values, used) <- result.try(decode_members(
-            fields,
-            present,
-            [],
-            0,
-          ))
+          use #(values, used) <- result.try(case list.drop(fields, 32) {
+            [] -> decode_members(fields, present, present, [], 0)
+            _ -> {
+              let ordered = in_field_order(fields, present)
+              decode_members(fields, [], ordered, [], 0)
+            }
+          })
           use Nil <- result.try(case used == list.length(present) {
             True -> Ok(Nil)
             // A member was not used: name it, as an unknown or repeated key.
@@ -1963,26 +1965,66 @@ fn encode_members(
   }
 }
 
+/// The members that the fields name, in the order of the fields. For a record
+/// of many fields one index costs less than a search for each field: Erlang's
+/// parser gives the members of a large object in no useful order.
+fn in_field_order(
+  fields: List(Member(r)),
+  present: List(#(String, Value)),
+) -> List(#(String, Value)) {
+  let index = dict.from_list(present)
+  use field <- list.filter_map(fields)
+  use raw <- result.map(dict.get(index, field.name))
+  #(field.name, raw)
+}
+
+/// Decode each field from its member. `ahead` holds the members after the last
+/// one read. Documents mostly hold their members in the order of the fields,
+/// so its first member is tried before the search in `present`.
 fn decode_members(
   members: List(Member(r)),
   present: List(#(String, Value)),
+  ahead: List(#(String, Value)),
   done: List(Dynamic),
   used: Int,
 ) -> Result(#(List(Dynamic), Int), DecodeError) {
   case members {
     [] -> Ok(#(list.reverse(done), used))
     [member, ..rest] ->
-      case list.key_find(present, member.name), member.missing {
-        Ok(raw), _ ->
+      case from_member(ahead, present, member.name), member.missing {
+        [#(_, raw), ..ahead], _ ->
           case member.decode(raw) {
-            Ok(item) -> decode_members(rest, present, [item, ..done], used + 1)
+            Ok(item) ->
+              decode_members(rest, present, ahead, [item, ..done], used + 1)
             Error(error) -> Error(error) |> at_decode(Field(member.name))
           }
-        Error(Nil), Some(item) ->
-          decode_members(rest, present, [item, ..done], used)
-        Error(Nil), None ->
-          Error(DecodeError([Field(member.name)], MissingField))
+        [], Some(item) ->
+          decode_members(rest, present, ahead, [item, ..done], used)
+        [], None -> Error(DecodeError([Field(member.name)], MissingField))
       }
+  }
+}
+
+/// The members from the one named `name` on, or none.
+fn from_member(
+  ahead: List(#(String, Value)),
+  present: List(#(String, Value)),
+  name: String,
+) -> List(#(String, Value)) {
+  case ahead {
+    [#(next, _), ..] if next == name -> ahead
+    _ -> search_member(present, name)
+  }
+}
+
+fn search_member(
+  present: List(#(String, Value)),
+  name: String,
+) -> List(#(String, Value)) {
+  case present {
+    [] -> []
+    [#(found, _), ..] if found == name -> present
+    [_, ..rest] -> search_member(rest, name)
   }
 }
 
