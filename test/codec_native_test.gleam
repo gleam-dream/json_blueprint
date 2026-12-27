@@ -71,7 +71,6 @@ pub fn native_custom_codec_materializes_only_its_value_test() {
       encode: fn(n) { Ok(value.Number(n)) },
       decode: fn(raw) { codec.decode(codec.number(), raw) },
       schema: None,
-      placeholder: codec.placeholder(codec.number()),
     )
   let c = codec.pair(codec.string(), exact)
   let assert Ok(expected) =
@@ -163,7 +162,6 @@ pub fn native_custom_failures_keep_nested_paths_test() {
       encode: fn(_) { Ok(value.Null) },
       decode: fn(_) { Error(codec.decode_failure("custom refusal")) },
       schema: None,
-      placeholder: Nil,
     )
   codec.decode_json(codec.list(custom), "[{}]")
   |> should.equal(

@@ -186,6 +186,5 @@ pub fn mapped_field_codec() -> codec.Codec(Int) {
     strict_decode: mapped_field_compiled_strict_decode,
     text_encode: encode_mapped_field_json,
     schema: mapped_field_schema(),
-    placeholder: fn() { generated_emitter_fixtures.from_native_decode(0) },
   )
 }

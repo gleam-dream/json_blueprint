@@ -44,7 +44,8 @@ pub fn generated_codec_roundtrip_and_schema_laws_test() {
       codec.encode(current, candidate) |> should.equal(Ok(encoded))
       codec.decode(current, encoded) |> should.equal(Ok(candidate))
       codec.decode_json(current, wire) |> should.equal(Ok(candidate))
-      contract.decode(current, witness) |> should.equal(Ok(candidate))
+      codec.decode(current, contract.value(witness))
+      |> should.equal(Ok(candidate))
     })
     order_codec.decode_order_json(wire) |> should.equal(Ok(candidate))
 

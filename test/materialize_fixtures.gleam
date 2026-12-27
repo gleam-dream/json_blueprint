@@ -162,7 +162,6 @@ pub fn build_custom_unknown_codec() -> codec.Codec(Int) {
     },
     decode: fn(_) { Ok(1) },
     schema: None,
-    placeholder: 0,
   )
 }
 

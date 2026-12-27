@@ -2,6 +2,7 @@
 
 <a id="adr-0006"></a>
 
+- **Status.** Amended by [ADR-0030](0030-hold-no-value-in-a-codec.md#adr-0030): a caller decodes the accepted value with its own codec, and `same_schema` compares contracts.
 - **Decision.** Runtime validation returns an immutable value/schema witness. Native decoding requires normalized finite shape equality, ignoring descriptions and unordered-member order. The package does not infer native types or certify custom callbacks from a schema.
 - **Rationale.** Reconstructed equal schemas should match without process-local identity. A schema document cannot create the missing compiled native type. Schema acceptance can exceed native representability or caller business predicates.
 - **Alternatives.** Identity tokens prevent equal reconstructed contracts from matching. General semantic equivalence would require a broader solver and does not establish callback correctness. Treating a schema annotation as a callback certificate overstates the available evidence.

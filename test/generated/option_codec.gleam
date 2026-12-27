@@ -184,6 +184,5 @@ pub fn option_codec() -> codec.Codec(option.Option(option.Option(String))) {
     strict_decode: option_compiled_strict_decode,
     text_encode: encode_option_json,
     schema: option_schema(),
-    placeholder: fn() { option.None },
   )
 }

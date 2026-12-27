@@ -105,6 +105,5 @@ pub fn dynamic_codec() -> codec.Codec(dynamic.Dynamic) {
     strict_decode: dynamic_compiled_strict_decode,
     text_encode: encode_dynamic_json,
     schema: dynamic_schema(),
-    placeholder: fn() { dynamic.int(0) },
   )
 }

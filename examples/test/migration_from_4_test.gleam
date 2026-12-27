@@ -103,7 +103,6 @@ pub fn money_codec() -> Codec(Money) {
   |> codec.try_map(
     decode: fn(pair) { money(pair.0, pair.1) },
     encode: fn(money: Money) { Ok(#(money.currency, money.cents)) },
-    placeholder: Money("EUR", 0),
   )
 }
 
@@ -153,7 +152,6 @@ fn answers_codec(names: List(String)) -> Codec(List(Int)) {
         False -> Error("needs one answer for each name")
       }
     },
-    placeholder: list.map(names, fn(_) { 0 }),
   )
 }
 

@@ -8,6 +8,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import json/blueprint/codec.{type Codec}
 import json/blueprint/value
+import standard_decoder
 
 @external(erlang, "codec_test_ffi", "panic_message")
 @external(javascript, "./codec_test_ffi.mjs", "panic_message")
@@ -257,26 +258,21 @@ fn sign() -> Codec(Sign) {
   })
 }
 
-/// A union's placeholder is its first variant, which here has no end.
-pub fn a_placeholder_without_an_end_stops_with_a_message_test() {
-  agrees(sign(), Not(Yes), "{\"tag\":\"not\",\"value\":{\"tag\":\"yes\"}}")
-  let assert Ok(message) = panic_message(fn() { codec.placeholder(sign()) })
-  assert string.contains(message, "first variant")
+/// A union may list the variant that contains it first: no value is made to
+/// describe the codec, so the order of the variants does not matter.
+pub fn a_union_that_contains_itself_first_is_a_plain_codec_test() {
+  assert codec.schema(sign()) == Error(codec.UnknownSchema)
+  assert codec.schema(codec.describe(sign(), "x")) == Error(codec.UnknownSchema)
+  let item = Not(Not(Yes))
+  let assert Ok(text) = codec.encode_json(sign(), item)
+  assert codec.decode_json(sign(), text) == Ok(item)
+  let assert Error(_) =
+    json.parse("{\"tag\":\"zzz\"}", standard_decoder.of(sign()))
 }
 
-/// `decoder` needs a placeholder for a document that it refuses. `schema`
-/// finds the missing end first, so no document is the first to show it.
-pub fn the_schema_finds_a_placeholder_without_an_end_test() {
-  let assert Ok(message) = panic_message(fn() { codec.schema(sign()) })
-  assert string.contains(message, "first variant")
-  let described = codec.describe(sign(), "x")
-  let assert Ok(message) = panic_message(fn() { codec.schema(described) })
-  assert string.contains(message, "first variant")
-}
-
-/// A list's placeholder is empty, so it has an end whatever its items are.
 pub fn a_codec_that_reads_every_document_keeps_its_answer_test() {
   let signs = codec.list(sign())
   assert codec.schema(signs) == Error(codec.UnknownSchema)
-  let assert Error(_) = json.parse("[{\"tag\":\"zzz\"}]", codec.decoder(signs))
+  let assert Error(_) =
+    json.parse("[{\"tag\":\"zzz\"}]", standard_decoder.of(signs))
 }

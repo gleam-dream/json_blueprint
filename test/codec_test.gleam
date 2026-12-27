@@ -9,6 +9,7 @@ import json/blueprint/codec.{type Codec, DecodeError, EncodeError, Field, Index}
 import json/blueprint/internal/schema_tree as tree
 import json/blueprint/number
 import json/blueprint/value
+import standard_decoder
 import stopping
 
 pub type Priority {
@@ -617,7 +618,6 @@ pub fn try_map_reports_a_custom_reason_at_the_path_test() {
           _ -> Error("odd")
         }
       },
-      placeholder: 0,
     )
   let pairs = codec.list(even)
   codec.decode_json(pairs, "[2,3]")
@@ -652,13 +652,7 @@ fn ordered(span: Span) -> Result(Span, String) {
 }
 
 pub fn record_level_try_map_fails_at_the_record_path_test() {
-  let span =
-    codec.try_map(
-      span_fields(),
-      decode: ordered,
-      encode: ordered,
-      placeholder: Span(0, 0),
-    )
+  let span = codec.try_map(span_fields(), decode: ordered, encode: ordered)
   let nested = {
     use <- codec.record
     use span <- codec.field("span", span, get: fn(s) { s })
@@ -696,8 +690,7 @@ pub fn cross_field_check_fails_at_the_dependent_field_test() {
 }
 
 pub fn custom_codec_test() {
-  let passthrough =
-    codec.custom(encode: Ok, decode: Ok, schema: None, placeholder: value.Null)
+  let passthrough = codec.custom(encode: Ok, decode: Ok, schema: None)
   codec.decode_json(passthrough, "[1]") |> should.be_ok
   codec.schema(passthrough) |> should.equal(Error(codec.UnknownSchema))
   codec.schema(codec.list(passthrough))
@@ -719,7 +712,6 @@ pub fn custom_codec_test() {
         }
       },
       schema: option.from_result(codec.schema(codec.int())),
-      placeholder: 1,
     )
   codec.decode_json(positive, "0")
   |> should.equal(fail([], codec.Custom("not positive")))
@@ -818,8 +810,7 @@ pub fn mistakes_inside_composites_stop_test() {
   }
   stopping.with(fn() { codec.schema(record) }, codec.DuplicateEnumLabel("a"))
   // An unknown schema elsewhere does not hide a mistake.
-  let unknown =
-    codec.custom(encode: Ok, decode: Ok, schema: None, placeholder: value.Null)
+  let unknown = codec.custom(encode: Ok, decode: Ok, schema: None)
   stopping.with(
     fn() { codec.schema(codec.pair(unknown, bad())) },
     codec.DuplicateEnumLabel("a"),
@@ -965,15 +956,21 @@ pub fn to_json_reports_unrepresentable_numbers_with_a_path_test() {
 }
 
 pub fn decoder_bridges_to_gleam_json_test() {
-  json.parse("{\"title\":\"Book\",\"count\":5}", codec.decoder(note_codec()))
+  json.parse(
+    "{\"title\":\"Book\",\"count\":5}",
+    standard_decoder.of(note_codec()),
+  )
   |> should.equal(Ok(Note("Book", 5, None)))
   let assert Error(json.UnableToDecode([error])) =
     json.parse(
       "{\"title\":\"Book\",\"count\":\"x\"}",
-      codec.decoder(note_codec()),
+      standard_decoder.of(note_codec()),
     )
   error.expected |> should.equal("$[\"count\"]: expected an integer")
-  json.parse("[{\"tag\":\"empty\"}]", decode.list(codec.decoder(shape_codec())))
+  json.parse(
+    "[{\"tag\":\"empty\"}]",
+    decode.list(standard_decoder.of(shape_codec())),
+  )
   |> should.equal(Ok([Empty]))
 }
 
@@ -1126,38 +1123,10 @@ pub fn value_bridges_to_gleam_json_and_decode_test() {
     value.parse("{\"n\":[1,\"two\"]}", value.default_limits())
   let assert Ok(encoded) = codec.to_json(codec.value(), parsed)
   json.to_string(encoded) |> should.equal("{\"n\":[1,\"two\"]}")
-  json.parse("{\"n\":[1,\"two\"]}", codec.decoder(codec.value()))
+  json.parse("{\"n\":[1,\"two\"]}", standard_decoder.of(codec.value()))
   |> should.equal(Ok(parsed))
 }
 
-pub fn placeholder_returns_the_value_a_codec_describes_itself_with_test() {
-  codec.placeholder(codec.string()) |> should.equal("")
-  codec.placeholder(codec.int()) |> should.equal(0)
-  codec.placeholder(codec.bool()) |> should.equal(False)
-  codec.placeholder(codec.integer_between(3, 9)) |> should.equal(3)
-  codec.placeholder(codec.list(codec.int())) |> should.equal([])
-  codec.placeholder(codec.nullable(codec.int())) |> should.equal(None)
-  codec.placeholder(codec.value()) |> should.equal(value.Null)
-  codec.placeholder(codec.pair(codec.int(), codec.string()))
-  |> should.equal(#(0, ""))
-  codec.placeholder(note_codec()) |> should.equal(Note("", 0, None))
-  codec.placeholder(shape_codec()) |> should.equal(Circle(0))
-  codec.placeholder(codec.string_enum([#("low", Low), #("urgent", Urgent)]))
-  |> should.equal(Low)
-  codec.placeholder(
-    codec.map(codec.int(), decode: fn(n) { n + 1 }, encode: fn(n) { n - 1 }),
-  )
-  |> should.equal(1)
-  codec.placeholder(codec.custom(
-    encode: fn(_) { Ok(value.Null) },
-    decode: fn(_) { Ok(Urgent) },
-    schema: None,
-    placeholder: Urgent,
-  ))
-  |> should.equal(Urgent)
-}
-
-/// The generic wrapper from `placeholder`'s docs.
 fn non_empty(inner: Codec(List(a))) -> Codec(List(a)) {
   codec.try_map(
     inner,
@@ -1168,20 +1137,22 @@ fn non_empty(inner: Codec(List(a))) -> Codec(List(a)) {
       }
     },
     encode: Ok,
-    placeholder: codec.placeholder(inner),
   )
 }
 
-pub fn placeholder_lets_a_generic_wrapper_derive_its_own_test() {
+pub fn a_generic_wrapper_checks_both_directions_test() {
   let c = non_empty(codec.list(codec.string()))
   codec.decode_json(c, "[\"a\"]") |> should.equal(Ok(["a"]))
   codec.decode_json(c, "[]")
   |> should.equal(fail([], codec.Custom("expected at least one item")))
+  codec.encode_json(c, [])
+  |> should.equal(
+    Error(codec.EncodeError([], codec.Custom("expected at least one item"))),
+  )
   codec.schema(c)
   |> result.map(codec.to_tree)
   |> should.equal(Ok(tree.ListSchema(tree.StringSchema)))
-  // A failed `decoder` run returns the placeholder with its error.
-  json.parse("[]", codec.decoder(c)) |> should.be_error()
+  json.parse("[]", standard_decoder.of(c)) |> should.be_error()
 }
 
 // --- schema view -----------------------------------------------------------------
@@ -1292,7 +1263,6 @@ pub fn custom_takes_the_schema_of_another_codec_test() {
       encode: fn(text: String) { Ok(value.String(string.uppercase(text))) },
       decode: fn(raw) { codec.decode(codec.string(), raw) },
       schema: option.from_result(codec.schema(codec.string())),
-      placeholder: "",
     )
   codec.schema(upper) |> should.equal(codec.schema(codec.string()))
   codec.schema_json(upper)

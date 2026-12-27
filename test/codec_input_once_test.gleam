@@ -254,10 +254,7 @@ pub fn map_holds_its_inputs_once_test() {
 }
 
 pub fn try_map_holds_its_inputs_once_test() {
-  held_once(
-    codec.try_map(stateful(), decode: Ok, encode: Ok, placeholder: 41),
-    0,
-  )
+  held_once(codec.try_map(stateful(), decode: Ok, encode: Ok), 0)
 }
 
 pub fn custom_holds_its_inputs_once_test() {
@@ -266,7 +263,6 @@ pub fn custom_holds_its_inputs_once_test() {
       encode: fn(x: Int) { Ok(value.String(int.to_string(x))) },
       decode: fn(_: Value) { Ok(3) },
       schema: option.from_result(codec.schema(codec.string())),
-      placeholder: 5,
     ),
     0,
   )
@@ -281,7 +277,6 @@ pub fn generated_holds_its_inputs_once_test() {
       strict_decode: fn(_) { Ok(0) },
       text_encode: codec.encode_json(codec.int(), _),
       schema:,
-      placeholder: fn() { 0 },
     ),
     0,
   )

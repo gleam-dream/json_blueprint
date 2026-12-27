@@ -191,8 +191,10 @@ pub fn mapped_schema_validates_mapped_documents_test() {
   contract.validate(mapped_contract, original) |> should.be_error
   // The codec is not mapped: it still reads and writes its own labels.
   codec.decode(live, original) |> should.equal(Ok([First]))
-  contract.decode(live, validated)
-  |> should.equal(Error(codec.DecodeError([], codec.ContractMismatch)))
+  codec.decode(live, contract.value(validated))
+  |> should.equal(
+    Error(codec.DecodeError([codec.Index(0)], codec.UnknownEnumLabel)),
+  )
 }
 
 pub fn every_description_is_mapped_and_nothing_else_test() {

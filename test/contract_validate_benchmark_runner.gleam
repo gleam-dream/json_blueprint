@@ -152,7 +152,7 @@ pub fn main() -> Nil {
   let decoding = person_codec()
   observe("1,000 contract.decode calls of a two-field record", 5, fn() {
     repeat(1000, fn() {
-      let outcome = contract.decode(decoding, validated)
+      let outcome = codec.decode(decoding, contract.value(validated))
       let assert True = result.is_ok(outcome)
       consume(outcome)
     })

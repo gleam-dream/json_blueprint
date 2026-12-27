@@ -155,6 +155,5 @@ pub fn unicode_codec() -> codec.Codec(String) {
     strict_decode: unicode_compiled_strict_decode,
     text_encode: encode_unicode_json,
     schema: unicode_schema(),
-    placeholder: fn() { "" },
   )
 }

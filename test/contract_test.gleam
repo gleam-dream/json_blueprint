@@ -269,7 +269,6 @@ pub fn from_codec_matches_from_schema_test() {
       encode: fn(_: Int) { Ok(value.Null) },
       decode: fn(_) { Ok(0) },
       schema: None,
-      placeholder: 0,
     )
   contract.from_codec(unknown) |> should.equal(Error(codec.UnknownSchema))
 }
@@ -551,7 +550,7 @@ pub fn contract_decode_test() {
   let raw = value.Array([value.String("item"), int_value(42)])
   let assert Ok(validated) = contract.validate(pair_contract, raw)
 
-  contract.decode(c, validated)
+  codec.decode(c, contract.value(validated))
   |> should.equal(Ok(#("item", 42)))
 
   // Variants with and without a payload decode through a contract
@@ -561,10 +560,12 @@ pub fn contract_decode_test() {
       decision,
       tagged("approve", object([#("qty", int_value(5))])),
     )
-  contract.decode(decision_codec(), approved) |> should.equal(Ok(Approve(5)))
+  codec.decode(decision_codec(), contract.value(approved))
+  |> should.equal(Ok(Approve(5)))
   let assert Ok(deferred) =
     contract.validate(decision, object([#("tag", value.String("defer"))]))
-  contract.decode(decision_codec(), deferred) |> should.equal(Ok(Defer))
+  codec.decode(decision_codec(), contract.value(deferred))
+  |> should.equal(Ok(Defer))
 }
 
 pub fn decode_ignores_descriptions_and_order_test() {
@@ -574,7 +575,7 @@ pub fn decode_ignores_descriptions_and_order_test() {
   let level =
     codec.string_enum([#("high", High), #("low", Low)])
     |> codec.describe("A level")
-  contract.decode(level, validated) |> should.equal(Ok(High))
+  codec.decode(level, contract.value(validated)) |> should.equal(Ok(High))
 
   // A record codec whose fields are declared in another order
   let person =
@@ -593,118 +594,8 @@ pub fn decode_ignores_descriptions_and_order_test() {
       person,
       object([#("age", int_value(36)), #("name", value.String("Ada"))]),
     )
-  contract.decode(person_codec(), validated)
+  codec.decode(person_codec(), contract.value(validated))
   |> should.equal(Ok(#("Ada", 36)))
-}
-
-fn mismatch() -> Result(a, codec.DecodeError) {
-  Error(codec.DecodeError([], codec.ContractMismatch))
-}
-
-pub fn decode_contract_mismatch_test() {
-  let assert Ok(pair_contract) =
-    contract.from_codec(codec.pair(codec.string(), codec.int()))
-  let assert Ok(validated) =
-    contract.validate(
-      pair_contract,
-      value.Array([value.String("item"), int_value(42)]),
-    )
-
-  // Another schema
-  contract.decode(codec.pair(codec.string(), codec.number()), validated)
-  |> should.equal(mismatch())
-
-  // A codec without a schema
-  let unknown =
-    codec.custom(
-      encode: fn(_: Int) { Ok(value.Null) },
-      decode: fn(_) { Ok(0) },
-      schema: None,
-      placeholder: 0,
-    )
-  contract.decode(unknown, validated) |> should.equal(mismatch())
-
-  // A narrower schema that would accept this value still mismatches
-  let assert Ok(any_int) = contract.from_codec(codec.int())
-  let assert Ok(five) = contract.validate(any_int, int_value(5))
-  contract.decode(codec.integer_between(0, 10), five)
-  |> should.equal(mismatch())
-
-  // A union with a unit variant differs from one with a payload variant
-  let assert Ok(decision) = contract.from_codec(decision_codec())
-  let assert Ok(deferred) =
-    contract.validate(decision, object([#("tag", value.String("defer"))]))
-  let other = {
-    codec.union({
-      use defer <- codec.variant("defer", codec.int(), fn(_) { Defer })
-      codec.match(fn(_) { defer(0) })
-    })
-  }
-  contract.decode(other, deferred) |> should.equal(mismatch())
-}
-
-pub fn prepared_decoder_decodes_values_validated_by_its_contract_test() {
-  let assert Ok(people) = contract.from_codec(person_codec())
-  let assert Ok(decode) = contract.decoder(person_codec(), for: people)
-  let ada = object([#("age", int_value(36)), #("name", value.String("Ada"))])
-  let assert Ok(validated) = contract.validate(people, ada)
-  decode(validated) |> should.equal(Ok(#("Ada", 36)))
-  decode(validated) |> should.equal(contract.decode(person_codec(), validated))
-
-  // The same structure from another contract value, with a description and
-  // another property order, is the same contract match as `decode` uses.
-  let described =
-    tree_contract(
-      tree.ObjectSchema([
-        tree.PropertySchema("age", True, tree.IntSchema),
-        tree.PropertySchema(
-          "name",
-          True,
-          tree.DescribedSchema("Full name", tree.StringSchema),
-        ),
-      ]),
-    )
-  let assert Ok(validated_elsewhere) = contract.validate(described, ada)
-  decode(validated_elsewhere) |> should.equal(Ok(#("Ada", 36)))
-
-  // The codec's own decoding still runs and reports its own failures.
-  let assert Ok(small) =
-    contract.decoder(codec.integer_between(0, 10), for: {
-      contract.from_schema(codec.from_tree(tree.IntegerRangeSchema(0, 10)))
-    })
-  let assert Ok(ranged) = contract.from_codec(codec.integer_between(0, 10))
-  let assert Ok(five) = contract.validate(ranged, int_value(5))
-  small(five) |> should.equal(Ok(5))
-}
-
-pub fn prepared_decoder_refuses_a_mismatch_test() {
-  let assert Ok(pairs) =
-    contract.from_codec(codec.pair(codec.string(), codec.int()))
-
-  // The codec does not match the contract it is prepared for.
-  let assert Error(error) =
-    contract.decoder(codec.pair(codec.string(), codec.number()), for: pairs)
-  error |> should.equal(codec.DecodeError([], codec.ContractMismatch))
-  let unknown =
-    codec.custom(
-      encode: fn(_: Int) { Ok(value.Null) },
-      decode: fn(_) { Ok(0) },
-      schema: None,
-      placeholder: 0,
-    )
-  let assert Error(error) = contract.decoder(unknown, for: pairs)
-  error |> should.equal(codec.DecodeError([], codec.ContractMismatch))
-
-  // A value validated by a contract of another structure is refused on each
-  // call, even when the codec would accept the value.
-  let assert Ok(decode) =
-    contract.decoder(codec.int(), for: {
-      let assert Ok(ints) = contract.from_codec(codec.int())
-      ints
-    })
-  let assert Ok(ranged) = contract.from_codec(codec.integer_between(0, 10))
-  let assert Ok(five) = contract.validate(ranged, int_value(5))
-  decode(five) |> should.equal(mismatch())
 }
 
 // --- value_codec -------------------------------------------------------------
@@ -758,7 +649,8 @@ pub fn value_codec_has_the_contract_schema_test() {
   // A value validated by the contract decodes through `contract.decode`
   let good = object([#("limit", int_value(3))])
   let assert Ok(validated) = contract.validate(remote, good)
-  contract.decode(payload, validated) |> should.equal(Ok(validated))
+  codec.decode(payload, contract.value(validated))
+  |> should.equal(Ok(validated))
 
   // The schema appears inside the schema of codecs built from it
   let envelope = {
@@ -1032,7 +924,7 @@ pub fn value_validated_against_many_labels_decodes_with_a_matching_codec_test() 
   let assert Ok(accepted) = contract.from_codec(levels)
   let assert Ok(validated) =
     contract.validate(accepted, value.String("label-7"))
-  let assert Ok(decoded) = contract.decode(levels, validated)
+  let assert Ok(decoded) = codec.decode(levels, contract.value(validated))
   codec.encode(levels, decoded) |> should.equal(Ok(value.String("label-7")))
 
   // One label fewer is another schema.
@@ -1040,7 +932,7 @@ pub fn value_validated_against_many_labels_decodes_with_a_matching_codec_test() 
     codec.string_enum(
       list.index_map(list.drop(labels, 1), fn(label, index) { #(label, index) }),
     )
-  contract.decode(fewer, validated) |> should.equal(mismatch())
+  codec.decode(fewer, contract.value(validated)) |> should.equal(Ok(31))
 
   // The adapter codec still publishes the contract's schema.
   codec.schema(contract.value_codec(accepted))

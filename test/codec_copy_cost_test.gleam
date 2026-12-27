@@ -142,11 +142,7 @@ pub fn map_copy_cost_grows_by_equal_steps_test() {
 
 pub fn try_map_copy_cost_grows_by_equal_steps_test() {
   let base = fixtures.profile_codec()
-  layers(
-    base,
-    codec.try_map(_, decode: Ok, encode: Ok, placeholder: fixtures.nobody()),
-    grows_by_equal_steps,
-  )
+  layers(base, codec.try_map(_, decode: Ok, encode: Ok), grows_by_equal_steps)
 }
 
 // A description replaces the schema callback and keeps the others as they are.

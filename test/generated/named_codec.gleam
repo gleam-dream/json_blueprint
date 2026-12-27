@@ -96,6 +96,5 @@ pub fn named_codec() -> codec.Codec(Int) {
     strict_decode: named_compiled_strict_decode,
     text_encode: encode_named_json,
     schema: named_schema(),
-    placeholder: fn() { generated_emitter_fixtures.from_native_decode(0) },
   )
 }

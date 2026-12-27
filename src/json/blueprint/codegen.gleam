@@ -122,7 +122,6 @@ type Lowered {
     native_supported: Bool,
     declarations: List(String),
     imports: List(String),
-    placeholder: String,
   )
 }
 
@@ -189,7 +188,6 @@ fn lower_with(
   signature: Signature,
   bodies: Bodies,
   imports: List(String),
-  placeholder: String,
 ) -> Lowered {
   Lowered(
     prefix:,
@@ -202,7 +200,6 @@ fn lower_with(
       imports,
       list.flat_map(children, fn(child) { child.imports }),
     ),
-    placeholder:,
   )
 }
 
@@ -281,14 +278,14 @@ pub fn string() -> Definition(String) {
         ..helper_calls("string", fn(_) { ["item"] }, fn(_) { ["raw"] }),
         native_encode: "  Ok(json.string(item))",
       )
-    lower_with(prefix, [], value_of("String"), bodies, [], "\"\"")
+    lower_with(prefix, [], value_of("String"), bodies, [])
   })
 }
 
 pub fn int() -> Definition(Int) {
   Definition(codec.int(), "Int", fn(prefix) {
     let bodies = helper_calls("int", fn(_) { ["item"] }, fn(_) { ["raw"] })
-    lower_with(prefix, [], value_of("Int"), bodies, [], "0")
+    lower_with(prefix, [], value_of("Int"), bodies, [])
   })
 }
 
@@ -296,13 +293,7 @@ pub fn int() -> Definition(Int) {
 /// `gleam/json` cannot write an exact number, so it declares no functions.
 pub fn number() -> Definition(number.Number) {
   Definition(codec.number(), "number.Number", fn(prefix) {
-    Lowered(
-      prefix:,
-      native_supported: False,
-      declarations: [],
-      imports: [],
-      placeholder: "",
-    )
+    Lowered(prefix:, native_supported: False, declarations: [], imports: [])
   })
 }
 
@@ -313,7 +304,7 @@ pub fn bool() -> Definition(Bool) {
         ..helper_calls("bool", fn(_) { ["item"] }, fn(_) { ["raw"] }),
         native_encode: "  Ok(json.bool(item))",
       )
-    lower_with(prefix, [], value_of("Bool"), bodies, [], "False")
+    lower_with(prefix, [], value_of("Bool"), bodies, [])
   })
 }
 
@@ -329,7 +320,7 @@ pub fn integer_between(min: Int, max: Int) -> Definition(Int) {
         fn(_) { [min_text, max_text, "item"] },
         fn(_) { [min_text, max_text, "raw"] },
       )
-    lower_with(prefix, [], value_of("Int"), bodies, [], min_text)
+    lower_with(prefix, [], value_of("Int"), bodies, [])
   })
 }
 
@@ -346,9 +337,8 @@ pub fn pair(left: Definition(a), right: Definition(b)) -> Definition(#(a, b)) {
         fn(suffix) { [left.prefix <> suffix, right.prefix <> suffix, "item"] },
         fn(suffix) { [left.prefix <> suffix, right.prefix <> suffix, "raw"] },
       )
-    let placeholder = tuple_text(left.placeholder, right.placeholder)
     let signature = value_of(pair_type)
-    lower_with(prefix, [left, right], signature, bodies, [], placeholder)
+    lower_with(prefix, [left, right], signature, bodies, [])
   })
 }
 
@@ -368,7 +358,7 @@ pub fn list(inner: Definition(a)) -> Definition(List(a)) {
         fn(suffix) { [inner.prefix <> suffix, "raw"] },
       )
     let signature = Signature(..value_of(list_type), item: "items")
-    lower_with(prefix, [inner], signature, bodies, [], "[]")
+    lower_with(prefix, [inner], signature, bodies, [])
   })
 }
 
@@ -385,7 +375,7 @@ pub fn nullable(inner: Definition(a)) -> Definition(Option(a)) {
       )
     let imports = ["gleam/option"]
     let signature = value_of(option_type)
-    lower_with(prefix, [inner], signature, bodies, imports, "option.None")
+    lower_with(prefix, [inner], signature, bodies, imports)
   })
 }
 
@@ -405,11 +395,6 @@ pub fn string_enum(
         codec.try_string_enum(runtime_variants)
         |> result.map_error(InvalidDefinition),
       )
-      let placeholder = case variants {
-        [EnumVariant(_, _, reference), ..] ->
-          normalize_reference_unchecked(reference)
-        [] -> "panic"
-      }
       Ok(
         Definition(runtime_codec, type_name, fn(prefix) {
           let encoder_arms = fn(constructor) {
@@ -451,7 +436,7 @@ pub fn string_enum(
               reference_module_unchecked(variant.reference)
             })
           let signature = value_of(type_name)
-          lower_with(prefix, [], signature, bodies, imports, placeholder)
+          lower_with(prefix, [], signature, bodies, imports)
         }),
       )
     }
@@ -475,7 +460,7 @@ pub fn required(name: String, inner: Definition(a)) -> Properties(r, a) {
           fn(suffix) { [quoted, "fields", inner.prefix <> suffix] },
         )
       let signature = members_of(inner_type)
-      lower_with(prefix, [inner], signature, bodies, [], inner.placeholder)
+      lower_with(prefix, [inner], signature, bodies, [])
     },
   )
 }
@@ -506,7 +491,7 @@ pub fn optional(
         )
       let imports = ["gleam/option"]
       let signature = members_of(optional_type)
-      lower_with(prefix, [inner], signature, bodies, imports, "option.None")
+      lower_with(prefix, [inner], signature, bodies, imports)
     },
   )
 }
@@ -541,9 +526,8 @@ pub fn combine(
             [left.prefix <> suffix, right.prefix <> suffix, "fields"]
           },
         )
-      let placeholder = tuple_text(left.placeholder, right.placeholder)
       let signature = members_of(pair_type)
-      lower_with(prefix, [left, right], signature, bodies, [], placeholder)
+      lower_with(prefix, [left, right], signature, bodies, [])
     },
   )
 }
@@ -566,8 +550,7 @@ pub fn object(properties: Properties(a, a)) -> Definition(a) {
         fn(suffix) { [names_name, inner.prefix <> suffix, "raw"] },
       )
     let signature = value_of(object_type)
-    let lowered =
-      lower_with(prefix, [inner], signature, bodies, [], inner.placeholder)
+    let lowered = lower_with(prefix, [inner], signature, bodies, [])
     let property_names =
       "const " <> names_name <> ": List(String) = " <> emit_string_list(names)
     Lowered(..lowered, declarations: [property_names, ..lowered.declarations])
@@ -617,8 +600,7 @@ pub fn imap(
                 <> "(item))\n    Error(error) -> Error(error)\n  }",
             )
           let signature = value_of(output_type)
-          let placeholder = from_expr <> "(" <> inner.placeholder <> ")"
-          lower_with(prefix, [inner], signature, bodies, modules, placeholder)
+          lower_with(prefix, [inner], signature, bodies, modules)
         }),
       )
     }
@@ -783,9 +765,7 @@ fn compile_supported(
     <> json_encoder_name
     <> ",\n    schema: "
     <> schema_name
-    <> "(),\n    placeholder: fn() { "
-    <> lowered.placeholder
-    <> " },\n  )\n}\n"
+    <> "(),\n  )\n}\n"
   Ok(GeneratedModule(module_path <> ".gleam", content))
 }
 

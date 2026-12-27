@@ -166,7 +166,8 @@ pub fn a_contract_of_the_published_schema_accepts_both_formats_test() {
   |> list_each(fn(document) {
     let assert Ok(parsed) = value.parse(document, value.default_limits())
     let assert Ok(validated) = contract.validate(published, parsed)
-    let assert Ok(read) = contract.decode(record_codec(), validated)
+    let assert Ok(read) =
+      codec.decode(record_codec(), contract.value(validated))
     assert codec.encode_json(record_codec(), read) == Ok(document)
   })
   let assert Ok(neither) =
@@ -394,7 +395,6 @@ pub fn a_format_without_a_schema_is_read_in_the_listed_order_test() {
       encode: codec.encode(v1_codec(), _),
       decode: codec.decode(v1_codec(), _),
       schema: None,
-      placeholder: V1(""),
     )
   let either =
     codec.formats({
@@ -516,7 +516,6 @@ fn without_schema() -> Codec(String) {
     encode: codec.encode(codec.string(), _),
     decode: codec.decode(codec.string(), _),
     schema: None,
-    placeholder: "",
   )
 }
 

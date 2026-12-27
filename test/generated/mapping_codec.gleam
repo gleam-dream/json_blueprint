@@ -134,10 +134,5 @@ pub fn mapping_codec() -> codec.Codec(Int) {
     strict_decode: mapping_compiled_strict_decode,
     text_encode: encode_mapping_json,
     schema: mapping_schema(),
-    placeholder: fn() {
-      generated_mapping_fixtures.outer_from(
-        generated_mapping_fixtures.inner_from(1),
-      )
-    },
   )
 }

@@ -127,7 +127,8 @@ pub fn document_any_schema_test() {
     ],
     fn(item) {
       let assert Ok(validated) = contract.validate(bare, item)
-      contract.decode(codec.value(), validated) |> should.equal(Ok(item))
+      codec.decode(codec.value(), contract.value(validated))
+      |> should.equal(Ok(item))
     },
   )
   let assert Ok(envelope) =
@@ -142,7 +143,7 @@ pub fn document_any_schema_test() {
   }
   let raw = value.Object([#("body", value.Array([int_value(2)]))])
   let assert Ok(validated) = contract.validate(envelope, raw)
-  contract.decode(body, validated)
+  codec.decode(body, contract.value(validated))
   |> should.equal(Ok(value.Array([int_value(2)])))
   contract.validate(envelope, value.Object([]))
   |> should.equal(
@@ -493,7 +494,7 @@ pub fn document_load_unit_variants_test() {
   contract.same_schema(loaded, contract_of(switch)) |> should.equal(True)
   let assert Ok(raw) = value.parse("{\"tag\":\"on\"}", value.default_limits())
   let assert Ok(validated) = contract.validate(loaded, raw)
-  contract.decode(switch, validated) |> should.equal(Ok(Some(-1)))
+  codec.decode(switch, contract.value(validated)) |> should.equal(Ok(Some(-1)))
 }
 
 pub fn document_union_shape_errors_test() {
@@ -641,7 +642,7 @@ pub fn parse_schema_text_test() {
   |> should.equal(codec.ListSchema(schema_of(codec.string())))
   let assert Ok(parsed) = value.parse("[\"a\"]", value.default_limits())
   let assert Ok(validated) = contract.validate(remote, parsed)
-  contract.decode(codec.list(codec.string()), validated)
+  codec.decode(codec.list(codec.string()), contract.value(validated))
   |> should.equal(Ok(["a"]))
 
   // The text of a codec's schema parses back to the same contract

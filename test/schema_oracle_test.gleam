@@ -171,7 +171,7 @@ fn family(name: String, codec: codec.Codec(a), cases: List(Case)) -> Family {
     contract:,
     decodes: fn(raw) { result.is_ok(codec.decode(codec, raw)) },
     decodes_validated: fn(validated) {
-      result.is_ok(contract.decode(codec, validated))
+      result.is_ok(codec.decode(codec, contract.value(validated)))
     },
     cases:,
   )

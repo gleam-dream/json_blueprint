@@ -2,6 +2,7 @@
 
 <a id="adr-0029"></a>
 
+- **Status.** Amended by [ADR-0030](0030-hold-no-value-in-a-codec.md#adr-0030): asking for the schema makes no placeholder, and the order of a union's variants is free.
 - **Decision.** A definition mistake panics in the call that makes it: `string_enum`, `integer_between`, `number_between`, `union`, `formats` and `nullable`. A record's block runs when the codec is used, so a mistake inside it panics at the first decode, encode or schema of anything that opens the record, whatever the JSON holds. The message names the record's fields, because the panic does not come from the line that wrote the record. Text that is not JSON is refused with an error first. `try_string_enum`, `try_integer_between`, `try_number_between`, `try_nullable` and `try_formats` return a `DefinitionError` for loaded data: labels, bounds and the codec of a loaded contract. Repeated field names and union tags have no such function; a caller that loads them checks for repeats first. `codec.check` is removed.
 - **Problem.** A mistake panicked only when a conversion reached it. An empty list, an absent field or an earlier failure hid it, so a service could start, pass its tests and stop on a later document. `check` found such mistakes only where somebody called it.
 - **Rule.** A codec that exists is valid, except a record that was never used. No later step has to carry or test a mistake.

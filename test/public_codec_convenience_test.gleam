@@ -80,10 +80,10 @@ pub fn described_schema_reaches_fields_and_preserves_behavior_test() {
   // descriptions, and one validated by the unannotated contract decodes with
   // the described codec: descriptions do not affect matching
   let assert Ok(validated) = contract.validate(described_contract, raw)
-  contract.decode(bare_person_codec(), validated)
+  codec.decode(bare_person_codec(), contract.value(validated))
   |> should.equal(Ok(#("Ada", 37, None)))
   let assert Ok(validated) = contract.validate(unannotated, raw)
-  contract.decode(described, validated)
+  codec.decode(described, contract.value(validated))
   |> should.equal(Ok(#("Ada", 37, None)))
 
   codec.schema_json(described)
