@@ -19,11 +19,6 @@
   error precedence, including for existing generated modules. Regenerated
   accessors evaluate mapped placeholders on demand rather than at construction. The explicitly named standard-native decoder remains
   separate and weaker. Frozen legacy APIs and version 2.0.0 are unchanged.
-- **Fields by name.** A generated function reads its field from an opaque
-  `Fields`, not from the list of members, so the helpers choose how to find a
-  name: a search up to 32 fields and one index above. With the list each field
-  was a search, and the time grew with the square of the number of fields. The
-  type is part of the generated source, so it changed in a major version.
 - **Tradeoff.** Specialized output is larger than ordinary combinator output,
   but avoids interpretation and intermediate Value construction during strict
   decoding. Ordinary container and map composition retains behavior and direct

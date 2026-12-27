@@ -38,11 +38,11 @@ pub opaque type Fields {
 }
 
 /// For an object of many fields one index costs less than a search for each
-/// field.
+/// field. Of two members with one name both find the first.
 fn fields(names: List(String), members: Members) -> Fields {
   case list.drop(names, 32) {
     [] -> Listed(members)
-    _ -> Indexed(dict.from_list(members))
+    _ -> Indexed(dict.from_list(list.reverse(members)))
   }
 }
 

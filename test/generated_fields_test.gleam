@@ -117,12 +117,20 @@ pub fn a_wrong_member_is_reported_at_its_name_test() -> Nil {
   // An unknown member in the place of an absent one keeps the count equal.
   assert read(width, [#("extra", value.Null), ..list.drop(members, 1)])
     == refused("extra", codec.UnknownField)
-  // The strict parser refuses a repeated name before a codec reads it.
-  assert codec.decode(
-      wide_codec(width),
-      value.Object(list.append(members, list.take(members, 1))),
-    )
-    == refused("f1", codec.DuplicateField)
+}
+
+/// Only a value made by hand repeats a name: the strict parser refuses it. The
+/// first of the two members is the one that is read, for every width.
+pub fn the_first_of_two_members_with_one_name_is_read_test() -> Nil {
+  use width <- list.each(widths)
+  let members = members(width)
+  let read = fn(members) {
+    codec.decode(wide_codec(width), value.Object(members))
+  }
+  assert read(list.append(members, [#("f3", value.Null)]))
+    == Error(DecodeError([Field("f3")], codec.DuplicateField))
+  assert read([#("f3", value.Null), ..members])
+    == Error(DecodeError([Field("f3")], codec.ExpectedInt))
 }
 
 /// Four times the fields take at most six times the work.
