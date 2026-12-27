@@ -209,9 +209,11 @@ fn emit_functions(
   bodies: Bodies,
 ) -> List(String) {
   let Signature(item:, gleam_type:, members:) = signature
-  let #(raw, wire) = case members {
-    True -> #("fields: ", fn(json) { "List(#(String, " <> json <> "))" })
-    False -> #("raw: ", fn(json) { json })
+  let #(raw, read, wire) = case members {
+    True -> #("fields: ", "generated.Fields", fn(json) {
+      "List(#(String, " <> json <> "))"
+    })
+    False -> #("raw: ", "value.Value", fn(json) { json })
   }
   let emit = fn(suffix, argument, output, error, body) {
     "fn "
@@ -232,7 +234,7 @@ fn emit_functions(
   let json = wire("json.Json")
   [
     emit("_encode", item, value, "EncodeError", bodies.encode),
-    emit("_decode", raw <> value, gleam_type, "DecodeError", bodies.decode),
+    emit("_decode", raw <> read, gleam_type, "DecodeError", bodies.decode),
     emit("_native_encode", item, json, "EncodeError", bodies.native_encode),
     emit(
       "_strict_decode",
@@ -498,6 +500,10 @@ pub fn optional(
 
 /// Both groups of properties, as a pair. A name in both groups is a
 /// definition mistake, and panics in the call to `object`.
+///
+/// The names of generated functions grow with each pair inside another, and
+/// Erlang refuses names of more than 255 characters. Properties added one by
+/// one reach that at about 40; combine groups of properties for more.
 pub fn combine(
   left: Properties(r, a),
   right: Properties(r, b),

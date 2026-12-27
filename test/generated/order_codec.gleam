@@ -90,7 +90,7 @@ fn order_compiled_inner_properties_left_left_left_left_encode(
 }
 
 fn order_compiled_inner_properties_left_left_left_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(Int, codec.DecodeError) {
   generated.decode_required(
     "order_id",
@@ -254,7 +254,7 @@ fn order_compiled_inner_properties_left_left_left_right_encode(
 }
 
 fn order_compiled_inner_properties_left_left_left_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(List(#(String, Int)), codec.DecodeError) {
   generated.decode_required(
     "items_\"list\"",
@@ -294,7 +294,7 @@ fn order_compiled_inner_properties_left_left_left_encode(
 }
 
 fn order_compiled_inner_properties_left_left_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(#(Int, List(#(String, Int))), codec.DecodeError) {
   generated.decode_fields_pair(
     order_compiled_inner_properties_left_left_left_left_decode,
@@ -394,7 +394,7 @@ fn order_compiled_inner_properties_left_left_right_encode(
 }
 
 fn order_compiled_inner_properties_left_left_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(option.Option(option.Option(String)), codec.DecodeError) {
   generated.decode_optional(
     "customer\n\r\f\t\\note",
@@ -434,7 +434,7 @@ fn order_compiled_inner_properties_left_left_encode(
 }
 
 fn order_compiled_inner_properties_left_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(
   #(#(Int, List(#(String, Int))), option.Option(option.Option(String))),
   codec.DecodeError,
@@ -504,7 +504,7 @@ fn order_compiled_inner_properties_left_right_encode(
 }
 
 fn order_compiled_inner_properties_left_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(Bool, codec.DecodeError) {
   generated.decode_required(
     "type",
@@ -547,7 +547,7 @@ fn order_compiled_inner_properties_left_encode(
 }
 
 fn order_compiled_inner_properties_left_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(
   #(#(#(Int, List(#(String, Int))), option.Option(option.Option(String))), Bool),
   codec.DecodeError,
@@ -652,7 +652,7 @@ fn order_compiled_inner_properties_right_encode(
 }
 
 fn order_compiled_inner_properties_right_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(materialize_fixtures.OrderStatus, codec.DecodeError) {
   generated.decode_required(
     "status",
@@ -698,7 +698,7 @@ fn order_compiled_inner_properties_encode(
 }
 
 fn order_compiled_inner_properties_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(
   #(
     #(

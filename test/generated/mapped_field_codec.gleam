@@ -86,7 +86,7 @@ fn mapped_field_compiled_properties_encode(
 }
 
 fn mapped_field_compiled_properties_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(Int, codec.DecodeError) {
   generated.decode_required(
     "value",

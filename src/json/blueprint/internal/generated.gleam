@@ -12,6 +12,7 @@
 //// native evidence, preserving its limits, exact numbers and duplicate-key
 //// rejection without a Value conversion.
 
+import gleam/dict.{type Dict}
 import gleam/int
 import gleam/json
 import gleam/list
@@ -29,6 +30,36 @@ import json/blueprint/value.{type Value}
 
 type Members =
   List(#(String, Value))
+
+/// The members of an object, to be read by name.
+pub opaque type Fields {
+  Listed(Members)
+  Indexed(Dict(String, Value))
+}
+
+/// For an object of many fields one index costs less than a search for each
+/// field. Of two members with one name both find the first.
+fn fields(names: List(String), members: Members) -> Fields {
+  case list.drop(names, 32) {
+    [] -> Listed(members)
+    _ -> Indexed(dict.from_list(list.reverse(members)))
+  }
+}
+
+fn find(fields: Fields, name: String) -> Result(Value, Nil) {
+  case fields {
+    Listed(members) -> find_member(members, name)
+    Indexed(index) -> dict.get(index, name)
+  }
+}
+
+fn find_member(members: Members, name: String) -> Result(Value, Nil) {
+  case members {
+    [] -> Error(Nil)
+    [#(found, raw), ..] if found == name -> Ok(raw)
+    [_, ..rest] -> find_member(rest, name)
+  }
+}
 
 /// The schema that a generated module declares as a `const` tree.
 pub fn schema(tree: Tree) -> codec.Schema {
@@ -277,10 +308,10 @@ pub fn encode_optional(
 
 pub fn decode_required(
   name: String,
-  members: Members,
+  fields: Fields,
   decode_item: fn(Value) -> Result(a, DecodeError),
 ) -> Result(a, DecodeError) {
-  case list.key_find(members, name) {
+  case find(fields, name) {
     Error(Nil) -> Error(DecodeError([Field(name)], codec.MissingField))
     Ok(raw) -> decode_item(raw) |> at_decode(Field(name))
   }
@@ -288,10 +319,10 @@ pub fn decode_required(
 
 pub fn decode_optional(
   name: String,
-  members: Members,
+  fields: Fields,
   decode_item: fn(Value) -> Result(a, DecodeError),
 ) -> Result(Option(a), DecodeError) {
-  case list.key_find(members, name) {
+  case find(fields, name) {
     Error(Nil) -> Ok(None)
     Ok(raw) -> decode_item(raw) |> at_decode(Field(name)) |> result.map(Some)
   }
@@ -308,12 +339,12 @@ pub fn encode_fields_pair(
 }
 
 pub fn decode_fields_pair(
-  decode_left: fn(Members) -> Result(a, DecodeError),
-  decode_right: fn(Members) -> Result(b, DecodeError),
-  members: Members,
+  decode_left: fn(Fields) -> Result(a, DecodeError),
+  decode_right: fn(Fields) -> Result(b, DecodeError),
+  fields: Fields,
 ) -> Result(#(a, b), DecodeError) {
-  use left <- result.try(decode_left(members))
-  use right <- result.map(decode_right(members))
+  use left <- result.try(decode_left(fields))
+  use right <- result.map(decode_right(fields))
   #(left, right)
 }
 
@@ -328,14 +359,22 @@ pub fn encode_object(
 /// record error precedence.
 pub fn decode_object(
   names: List(String),
-  decode_fields: fn(Members) -> Result(a, DecodeError),
+  decode_fields: fn(Fields) -> Result(a, DecodeError),
   raw: Value,
 ) -> Result(a, DecodeError) {
   case raw {
     value.Object(members) -> {
-      use decoded <- result.try(decode_fields(members))
-      check_members(list.map(members, fn(member) { member.0 }), names, [])
-      |> result.replace(decoded)
+      let fields = fields(names, members)
+      use decoded <- result.try(decode_fields(fields))
+      let used =
+        list.count(names, fn(name) { result.is_ok(find(fields, name)) })
+      case used == list.length(members) {
+        True -> Ok(decoded)
+        // A member was not used: name it, as an unknown or repeated key.
+        False ->
+          check_members(list.map(members, fn(member) { member.0 }), names, [])
+          |> result.replace(decoded)
+      }
     }
     _ -> fail(codec.ExpectedObject)
   }
@@ -600,13 +639,24 @@ pub fn decode_strict_object(
   decode_fields: fn(native.Raw) -> Result(a, DecodeError),
   raw: native.Raw,
 ) -> Result(a, DecodeError) {
-  case native.keys(raw) {
+  case native.size(raw) {
     Error(_) -> fail(codec.ExpectedObject)
-    Ok(keys) -> {
+    Ok(present) -> {
       use item <- result.try(decode_fields(raw))
       // Raw comes only from the strict parser, which has already rejected
-      // duplicate decoded names. Retain field-first unknown-key diagnostics.
-      check_strict_keys(keys, names) |> result.replace(item)
+      // duplicate decoded names, so a member that no field used is unknown.
+      let used =
+        list.count(names, fn(name) { result.is_ok(native.field(raw, name)) })
+      case used == present {
+        True -> Ok(item)
+        False -> {
+          use keys <- result.try(
+            native.keys(raw)
+            |> result.replace_error(DecodeError([], codec.ExpectedObject)),
+          )
+          check_strict_keys(keys, names) |> result.replace(item)
+        }
+      }
     }
   }
 }

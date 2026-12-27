@@ -57,7 +57,7 @@ fn plain_optional_compiled_properties_encode(
 }
 
 fn plain_optional_compiled_properties_decode(
-  fields: List(#(String, value.Value)),
+  fields: generated.Fields,
 ) -> Result(option.Option(String), codec.DecodeError) {
   generated.decode_optional(
     "x_native_decode(\"\\",
