@@ -2,8 +2,8 @@
 #let title = [Source generation]
 #let accent = "violet"
 #let body = [
-  #section(title: "Foundation", lead: [Development tools return reviewable Gleam source for native types and codecs. The application build owns writing, formatting and compiling that source.], body: [
-    #goal(title: "Generate reviewable native source")[A caller-authored typed definition produces Gleam source that compiles to a codec with the behavior of the public combinators.]
+  #section(title: "Foundation", lead: [A development tool returns reviewable Gleam source for the codec of an existing native type. The application build owns writing, formatting and compiling that source.], body: [
+    #goal(title: "Generate reviewable codec source")[A caller-authored typed definition produces Gleam source that compiles to a codec with the behavior of the public combinators.]
     #invariant(title: "Generation never discards a supported constraint", enforcement: "partial")[Descriptions, exact bounds, requiredness, and wire names survive lowering. A shape the generator cannot lower returns a located failure instead of a weaker codec.]
     #invariant(title: "A failed generation returns no module", enforcement: "mechanism")[Invalid names, name collisions, and unsupported shapes return a typed failure. No partial source is returned, and generation performs no file effect.]
     #principle(title: "Keep generation out of application runtime")[Generated applications depend on the contracts runtime and their compiled source. The caller writes each native type; no type is made from a schema. #adr(34)]
@@ -32,7 +32,7 @@
     ))
   ])
 
-  #section(title: "Source generation", lead: [Development tools return reviewable source. Runtime document loading never constructs a new native type.], body: [
+  #section(title: "Source generation", lead: [A development tool returns reviewable source. Runtime document loading never constructs a new native type.], body: [
     #subsection(title: "Typed-definition generator")[
       #answers(title: "Codegen definition boundary", responsibility: [Lower a typed definition to a standalone Gleam module with matching runtime behavior.], interface: [json/blueprint/codegen: Definition, named_mapping, enum_variant, runtime, compile.], interactions: [The runtime codec is checked before lowering. Generated source uses runtime internal/generated helpers under the generated-helper compatibility contract.], invariants: [Names/references are explicit. Runtime conversion does not invoke generation.], failure: [CompileError preserves invalid names/references/imports, invalid definitions, unavailable schemas, unsupported constructors, and native-number restrictions.])
       #entity(id: "generation-definition", title: "Definition(a)", description: [Immutable source-lowering definition whose native type belongs to the compiled caller.], kind: "value-object", owner: "Source generation", domain: "JSON contracts", lifecycle: "immutable", tint: "teal")[
