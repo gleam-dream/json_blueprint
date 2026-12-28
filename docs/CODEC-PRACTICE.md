@@ -17,7 +17,7 @@ An application decides by its lock file as well: with a minimum of 2.2.0 in
 `gleam.toml`, a build cannot resolve an older version.
 Every Gleam, Erlang and JavaScript block below is synchronised from a compiled
 example that the repository's gate runs on Erlang and JavaScript. The blocks
-use the record form of the next major version. Up to 4.x, a record has no
+use the record form of version 5. Up to 4.x, a record has no
 `use <- codec.record` line and ends in `codec.success` with the decoded values;
 the [migration guide](MIGRATION.md#1-records-open-with-record-and-end-with-build)
 shows both forms.
@@ -33,7 +33,7 @@ Depend on `json_blueprint` 2.1.1 or later. A new project takes the current major
 version:
 
 ```toml
-json_blueprint = ">= 4.0.0 and < 5.0.0"
+json_blueprint = ">= 5.0.0 and < 6.0.0"
 ```
 
 A BEAM process copy (a message, a spawn argument, a supervisor child

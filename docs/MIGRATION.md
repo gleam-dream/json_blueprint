@@ -1,31 +1,24 @@
-# Migrating to JSON Blueprint 4.0
+# Migrating to JSON Blueprint 5.0
 
-This page also describes the next major version, which is not released yet. To
-migrate to version 4, read
-[the guide of 4.0.0](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/docs/MIGRATION.md).
-
-JSON Blueprint 4.0 is a breaking release. Encoding still returns a `Result`, as
-in 3.x; the breaks are a few definition mistakes that 4.0 refuses where a codec
-is defined instead of when a value reaches them, and `contract.value_codec`,
-which now encodes validated values. This guide has three parts:
-[from 3.x](#from-3x-to-40) for applications on a 3.x release,
+JSON Blueprint 5.0 is a breaking release. This guide has four parts:
+[from 4.x](#from-4x-to-50), [from 3.x](#from-3x-to-40),
 [from 2.x](#from-2x-to-30), and [from 1.x](#from-1x), which maps each removed
-1.x function to its codec replacement. An application on 2.x applies the 3.0
-steps, then the 4.0 steps.
+1.x function to its codec replacement. Apply the steps of each version in
+order: an application on 3.x applies the 4.0 steps, then the 5.0 steps.
 
 The 1.x part compares published 1.7.1 with the current codec API. It does not
 claim complete equivalence for every 1.x schema, error path, or numeric
 boundary.
 
-## From 4.x to the next major version
+## From 4.x to 5.0
 
-Not released yet. The compiler finds the changes in sections 1 to 4, 7, 9 and
+The compiler finds the changes in sections 1 to 4, 7, 9 and
 10, except for a type that contains itself, for a codec made from loaded data, and
 for code in comments and documentation. It does not find those in sections 5, 6
 and 8.
 
-Every version range that ends in `< 5.0.0` must be widened to accept the
-release. Libraries that depend on this package come first and applications
+Every version range that ends in `< 5.0.0` must change to
+`>= 5.0.0 and < 6.0.0`. Libraries that depend on this package come first and applications
 after them: `llm_wire` is released before the `extractor` application of
 Oversight can upgrade, because both must agree on one version.
 
@@ -42,7 +35,7 @@ pub fn user_codec() -> Codec(User) {
   codec.success(User(name:, age:))
 }
 
-// next
+// 5.0
 pub fn user_codec() -> Codec(User) {
   use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(u) { u.name })
@@ -82,7 +75,7 @@ pub fn order_codec() -> Codec(Order) {
   codec.success(Order(id:, note:, lines:))
 }
 
-// next
+// 5.0
 pub fn order_codec() -> Codec(Order) {
   let line = {
     use <- codec.record
@@ -114,7 +107,7 @@ pub fn label_codec() -> Codec(Label) {
   codec.success(Label(name:, shown:, size:))
 }
 
-// next
+// 5.0
 pub fn label_codec() -> Codec(Label) {
   use <- codec.record
   use name <- codec.field("name", codec.string(), get: fn(l) { l.name })
@@ -139,7 +132,7 @@ fn text(
   next(string.trim(found))
 }
 
-// next
+// 5.0
 fn text(
   name: String,
   get get: fn(r) -> String,
@@ -158,7 +151,7 @@ Calls to `text` stay as they are, inside a record.
 // 4.x
 codec.success(Nil)
 
-// next
+// 5.0
 codec.record(fn() { codec.build(fn(_) { Nil }) })
 ```
 
@@ -177,7 +170,7 @@ pub fn basket_codec() -> Codec(Basket) {
   codec.success(Basket(items:, total:))
 }
 
-// next
+// 5.0
 pub fn basket_codec() -> Codec(Basket) {
   use <- codec.record
   use items <- codec.field("items", codec.list(codec.int()), get: fn(b) {
@@ -217,7 +210,7 @@ use currency <- codec.field("currency", codec.string(), get: fn(m) { m.currency 
 use money <- codec.field("cents", cents_of(currency), get: fn(m) { m })
 codec.success(money)
 
-// next
+// 5.0
 pub fn money_codec() -> Codec(Money) {
   codec.record(fn() {
     use currency <- codec.field("currency", codec.string(), get: fn(pair) {
@@ -258,7 +251,7 @@ case kind {
   _ -> ..
 }
 
-// next
+// 5.0
 pub fn payment_codec() -> Codec(Payment) {
   codec.formats({
     use card <- codec.format(card_codec(), Card)
@@ -391,7 +384,7 @@ could stay hidden behind an empty list or an absent field.
   // 4.x
   codec.string_enum(labels) |> codec.check
 
-  // next
+  // 5.0
   codec.try_string_enum(labels)
   ```
 
@@ -455,7 +448,7 @@ module no longer has the `generated_fingerprint` constant.
 // 4.x
 let assert Ok(codegen.GeneratedModule(path:, content:, fingerprint: _)) = ..
 
-// next
+// 5.0
 let assert Ok(codegen.GeneratedModule(path:, content:)) = ..
 ```
 
@@ -519,7 +512,7 @@ gone:
 // 4.x
 codec.try_map(codec.string(), decode: date, encode: Ok, placeholder: "1970-01-01")
 
-// next
+// 5.0
 codec.try_map(codec.string(), decode: date, encode: Ok)
 ```
 
@@ -531,7 +524,7 @@ itself:
 // 4.x
 json.parse(text, codec.decoder(user_codec()))
 
-// next
+// 5.0
 codec.decode_json(user_codec(), text)
 ```
 
@@ -560,7 +553,7 @@ removed. Decode the validated value with the codec, which applies its own rules:
 // 4.x
 contract.decode(input_codec, validated)
 
-// next
+// 5.0
 codec.decode(input_codec, contract.value(validated))
 ```
 
@@ -590,7 +583,7 @@ let day = codec.try_map(codec.string(), decode: date, encode: Ok)
 
 codec.encode_json(day, "banana")
 // 4.x: Ok("\"banana\"")
-// next: Error(EncodeError([], Custom("not a date")))
+// 5.0: Error(EncodeError([], Custom("not a date")))
 ```
 
 - A check given to both `decode` and `encode` can be removed from `encode`.
@@ -613,7 +606,7 @@ keeps a position, in its own fields:
 Error(value.ParseError(location, value.InvalidUtf8)) -> location.line
 Error(value.ParseError(_, value.ByteLimitExceeded(max))) -> max
 
-// next
+// 5.0
 Error(value.InvalidUtf8(line:, ..)) -> line
 Error(value.ByteLimitExceeded(max)) -> max
 ```
@@ -827,7 +820,7 @@ gleam build --warnings-as-errors
 gleam test
 ```
 
-The rest of this part names the replacements of the next major version. Version
+The rest of this part names the replacements of version 5. Version
 4 has no `codec.record`, `codec.build` and `codec.recursive`; for version 4, read
 [the guide of 4.0.0](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/docs/MIGRATION.md#from-1x).
 
