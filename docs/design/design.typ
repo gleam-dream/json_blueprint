@@ -35,7 +35,7 @@
     ))
     #points(
       [The package exports pure values and synchronous conversion operations. It starts no process, owns no connection, and keeps no mutable runtime state between calls; while a codec opens a record, it counts the records open around it. #adr(28) Building a union is the one impure construction. #adr(18)],
-      [#ctx("contracts") holds Wire values, Typed codecs and Runtime contracts. #ctx("generation") holds the typed-definition generator, schema materialization and the schema-driven native generator. #lnk("../CONTEXT-MAP.md")[The context map] declares their relationship.],
+      [#ctx("contracts") holds Wire values, Typed codecs and Runtime contracts. #ctx("generation") holds the typed-definition generator and schema materialization. #lnk("../CONTEXT-MAP.md")[The context map] declares their relationship.],
       [Relay owns protocol declarations and revision-specific generation. Fabric owns tool and model execution. LLM adapters own provider lowering and admission. These consumers inspect opaque schema children; they never acquire authority from a dialect label alone.],
       [No operation supplies authorization, identifiers for business entities, correlation, idempotency keys, retries, cancellation, or a wall-clock deadline. Applications own those capabilities where their operation requires them.],
     )
@@ -47,9 +47,9 @@
         [Check], [Scope],
         [Formatting], [A Nix check formats a copied source tree; frozen oracle bytes, generated fixtures, rendered design evidence and build output are excluded],
         [Native compilation], [Authored Erlang FFI compiles independently with warnings as errors],
-        [Package tests], [Compilation with warnings as errors and the test suite on Erlang and JavaScript for the runtime and generators in the root package],
+        [Package tests], [Compilation with warnings as errors and the test suite on Erlang and JavaScript for the runtime and generator in the root package],
         [Usage examples], [The examples package builds with warnings as errors, runs its tests on Erlang and JavaScript, and runs once; every usage topic and the migration forms are compiled code],
-        [Schema consumer], [Fresh generation in disposable packages, tests on both targets, and an isolated production build without development dependencies],
+        [Code generation consumer], [Fresh generation in a disposable package, tests on both targets, and an isolated production build without development dependencies],
         [Independent oracles], [Python checkers compare schemas with a Draft 2020-12 validator, exact arithmetic with Decimal/Fraction, and both-target parsing with a pinned upstream corpus and generated cases. #lnk("../ORACLE.md")[The oracle document] pins the references and states the limits of each comparison],
       ))
       #points(

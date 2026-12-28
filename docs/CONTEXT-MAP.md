@@ -1,7 +1,7 @@
 # Context map
 
 - [Contracts](./design/contracts/CONTEXT.typ) — exact numbers, strict wire values, typed codecs, schemas and runtime contracts.
-- [Generation](./design/generation/CONTEXT.typ) — development-time generators that return Gleam source for native types and codecs.
+- [Generation](./design/generation/CONTEXT.typ) — a development-time generator that returns Gleam source for native types and codecs.
 
 ## Relationships
 

@@ -1,11 +1,5 @@
 -module(consumer_ffi).
--export([read_file/1, write_file/2, flat_size_bytes/1]).
-read_file(Path) ->
-    case file:read_file(Path) of
-        {ok, Text} -> {ok, Text};
-        {error, Reason} -> {error, atom_to_binary(Reason)}
-    end.
-
+-export([write_file/2, flat_size_bytes/1]).
 write_file(Path, Content) ->
     case filelib:ensure_dir(Path) of
         ok ->

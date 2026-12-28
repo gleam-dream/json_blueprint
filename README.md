@@ -22,7 +22,7 @@ Define a JSON codec in Gleam to encode native values, decode JSON strictly, and
 publish a Draft 2020-12 schema from the same definition.
 
 JSON Blueprint includes typed codecs, exact JSON values, runtime schema
-contracts, and build-time source generators in one package. Every text
+contracts, and a build-time source generator in one package. Every text
 decoder parses within a byte bound and a nesting-depth bound by default.
 
 ## When to use it
@@ -62,8 +62,8 @@ authorization, protocol policy, and effects in custom callbacks.
 - Opaque schemas can be rendered as JSON or inspected with `codec.view` for
   consumer-side translation. `codec.map_enum_labels` and
   `codec.map_descriptions` derive a schema with other labels or descriptions.
-- Included source generators produce specialized functions for an existing
-  native type, or native records and a codec from a supported schema.
+- The included source generator produces specialized functions for an existing
+  native type.
 
 ## Core model
 
@@ -310,18 +310,14 @@ shows each replacement and wire difference on Erlang and JavaScript.
 
 ## Build-time generation
 
-Generate reviewable Gleam source through two development-time paths:
-
-- A caller-authored typed `Definition(a)` generates specialized encoder, decoder, and schema functions for an existing native type.
-- An [admitted closed-object schema](#generate-native-records-from-a-schema) generates native record types and an ordinary typed codec.
-
-Your build task writes, formats, and compiles the returned source. Both paths use
-JSON Blueprint at runtime. The [codec practice guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md#choose-generated-codecs-or-combinators)
+A typed `Definition(a)` for a Gleam type that you already have generates
+specialized encoder, decoder and schema functions as Gleam source. Your build
+task writes, formats, and compiles that source, which uses JSON Blueprint at
+runtime. The [codec practice guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md#choose-generated-codecs-or-combinators)
 says when a generated codec is the better choice.
 
-`json_blueprint` includes the runtime and both generators,
-`json/blueprint/codegen` and `json/blueprint/codegen/schema`; no separate
-`json_blueprint_codegen` package is needed. Choose a dependency from
+`json_blueprint` includes the runtime and the generator,
+`json/blueprint/codegen`; no separate `json_blueprint_codegen` package is needed. Choose a dependency from
 [Installation](#installation).
 
 <!-- prettier-ignore-start -->
@@ -380,28 +376,16 @@ pub fn example() {
   functions. Equal conversion results do not imply equal callback effects
   during schema or field discovery.
   Exact `Number` definitions work through `runtime`, but typed `compile` still
-  returns `NativeNumberUnsupported`; the schema-driven generator below supports
-  exact numbers through ordinary codecs.
+  returns `NativeNumberUnsupported`.
 
 From the repository root in its Nix shell, regenerate its fixtures with:
 
 ```sh
 gleam run -m compiled_codec_runner
-gleam run -m schema_codegen_runner
 gleam format test/generated
 ```
 
 From the repository root, `nix develop --command sh scripts/benchmark.sh` runs the timing harness on both targets and writes a fresh evidence directory. [ADR 0008](https://github.com/gleam-dream/json_blueprint/blob/main/docs/adr/0008-development-time-source-generation.md) records generation ownership and the remaining scope, and [ADR 0010](https://github.com/gleam-dream/json_blueprint/blob/main/docs/adr/0010-retain-benchmark-observations-as-non-asserting-evidence.md) records the measurement policy; method, provenance and retained results are in [docs/BENCHMARKS.md](https://github.com/gleam-dream/json_blueprint/blob/main/docs/BENCHMARKS.md).
-
-### Generate native records from a schema
-
-- The separate `json/blueprint/codegen/schema` module accepts an admitted closed-object `codec.Schema` and explicit module and root names. Its `compile` function returns the same `GeneratedModule` source record as the typed-definition generator.
-- A generated schema module exports native root and nested record types plus one root codec accessor. Applications use ordinary `codec.encode`, `codec.decode`, and their strict text counterparts with that codec.
-- Supported children include closed records, strings, booleans, native integers and integer ranges, exact numbers and number ranges, lists, pairs, nullable values, and optional properties. Constraints and descriptions survive generation; supported structure is checked by Gleam on outbound native values while ordinary codecs check value constraints. A nullable directly inside a nullable is refused.
-- Wire names are preserved. Native names are deterministic; invalid names, name collisions, and unsupported shapes return typed failures with logical schema locations instead of partial source.
-- Enums, tagged unions, unconstrained values, shared or recursive definitions, and non-object roots are outside this generation slice. Runtime-schema admission does not imply generation support.
-- The [separate order consumer](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/README.md) demonstrates the complete workflow, including a schema file, development-only generation task, committed output, application-owned policy, recovery, both runtime targets, and freshly generated-code integration tests. Its production package depends only on JSON Blueprint and compiled source.
-- Generated codecs use public runtime combinators and add no second contract-validation pass. Codec accessors construct values on each call; retain a codec for repeated use in the process that uses it. Their output is combinator code, so the [codec practice guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/CODEC-PRACTICE.md) applies before a schema-generated codec is sent to another process. [ADR 0010](https://github.com/gleam-dream/json_blueprint/blob/main/docs/adr/0010-retain-benchmark-observations-as-non-asserting-evidence.md) records the separate construction, conversion, and build-time generation costs.
 
 ## Examples and references
 

@@ -1,4 +1,4 @@
-name = "schema_order_consumer"
+name = "codegen_consumer"
 version = "0.1.0"
 
 [dependencies]

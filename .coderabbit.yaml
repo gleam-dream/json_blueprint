@@ -56,9 +56,7 @@ reviews:
     - "!docs/design/design-layer.pdf"
     - "!docs/benchmarks/**"
     - "!test/generated/**"
-    - "!examples/codegen/src/commerce/order.gleam"
     - "!examples/codegen/src/jobs/export_job_codec.gleam"
-    - "!examples/codegen/src/projection/numbers.gleam"
 
   path_instructions:
     - path: "{src,examples}/**"

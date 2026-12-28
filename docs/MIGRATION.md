@@ -19,8 +19,8 @@ boundary.
 
 ## From 4.x to the next major version
 
-Not released yet. The compiler finds the changes in sections 1 to 4, 7 and 9,
-except for a type that contains itself, for a codec made from loaded data, and
+Not released yet. The compiler finds the changes in sections 1 to 4, 7, 9 and
+10, except for a type that contains itself, for a codec made from loaded data, and
 for code in comments and documentation. It does not find those in sections 5, 6
 and 8.
 
@@ -368,7 +368,8 @@ Such a codec has no schema: `codec.schema` returns `UnknownSchema`.
 
 #### Modules generated from a JSON Schema
 
-Generate them again: they call `codec.success`, which is gone.
+The generator that wrote them is removed; see
+[section 10](#10-the-generator-of-types-from-a-schema-is-removed).
 
 `DefinitionError` loses `NotARecord`, which can no longer be written, and gains
 `CheckAtNoField`.
@@ -487,7 +488,6 @@ Delete the branches that name them:
 | `contract.MalformedReason` | `MissingKeyword`, `UndeclaredRequiredName`, `IncompleteIntegerRange`, `IncompleteNumberRange`, `ExpectedObjectSchema`, `ExpectedClosedTag`; an absent keyword is `UnsupportedDocument` |
 | `number.FloatProjectionError` | `InvalidFloatCandidate` |
 | `codegen.CompileError` | `DuplicateSchemaAccessor`, `UnknownSchema`, `UnsupportedSchemaConstructor` |
-| `codegen/schema.UnsupportedKind` | `NestedNullable`; a nested nullable is read as the inner one |
 
 ### 5. Contracts load and describe some schemas differently
 
@@ -620,6 +620,32 @@ Error(value.ByteLimitExceeded(max)) -> max
 
 `describe_parse_error` no longer says `at line 1, column 1` for a text over the
 byte limit.
+
+### 10. The generator of types from a schema is removed
+
+`json/blueprint/codegen/schema` is gone. The generator for a type that you
+already have, `json/blueprint/codegen`, stays.
+
+A module that it wrote is ordinary codec source and needs nothing from the
+generator. Keep the module as your own code:
+
+1. Delete the build task that calls `schema.compile`.
+2. Change its records to `codec.record` and `codec.build`, as in
+   [section 1](#1-records-open-with-record-and-end-with-build). The JSON does
+   not change.
+3. If you keep the schema file, compare it with the codec in a test:
+
+```gleam
+pub fn order_codec_matches_the_schema_test() {
+  let assert Ok(published) = contract.parse(schema_text, value.default_limits())
+  let assert Ok(ours) = contract.from_codec(order.order_codec())
+  assert contract.same_schema(published, ours)
+}
+```
+
+The test fails when the schema file changes in a way that the codec does not
+follow. `contract.same_schema` ignores descriptions and the order of
+properties.
 
 ### Not changed: numbers keep their value, not their spelling
 
@@ -960,16 +986,16 @@ states the supported profile and the limits of its independent evidence.
 
 ## Keep generation in the build
 
-The package now includes `json/blueprint/codegen` and
-`json/blueprint/codegen/schema`. The separate `json_blueprint_codegen` package
-was an unpublished checkout package; remove that dependency if you used it.
-Keep the same generator imports and depend on `json_blueprint` alone.
+The package now includes `json/blueprint/codegen`. The separate
+`json_blueprint_codegen` package was an unpublished checkout package; remove
+that dependency if you used it. Keep the same generator import and depend on
+`json_blueprint` alone.
 
 Generation returns source. Your build task writes, formats, compiles, and reviews
 that source for each target. Regenerate checked-in modules with the 3.0
 generator, review the diff, and rerun parity and application tests before
-committing the output. The schema generator's attribution header now names
-JSON Blueprint. Do not edit generator output by hand to make a drift check pass.
+committing the output. Do not edit generator output by hand to make a drift
+check pass.
 
 Typed-definition output now registers specialized text encoding and direct
 strict decoding on its codec accessor. Ordinary `codec.encode_json` and
@@ -990,8 +1016,7 @@ metadata do not replay runtime placeholder introspection. Conversion order is
 preserved, but introspection callback counts are not an equivalence guarantee.
 
 Specialization does not expand the typed generator's supported shapes. Exact
-`Number` compilation still returns `NativeNumberUnsupported`. Schema-driven
-codecs retain exact-number support through ordinary runtime combinators.
+`Number` compilation still returns `NativeNumberUnsupported`.
 Generated schema structures are retained, but schema JSON text is rendered on
 demand. Ordinary composition around a generated codec preserves semantics and
 direct child decoding; its outer text encoder uses the ordinary Value path.
@@ -1000,10 +1025,7 @@ add fields to another record. Use an ordinary record codec to extend a
 record. Replacement equivalence
 covers value, text, and schema operations, not record-builder capability.
 
-Schema-driven generation supports a narrower closed-object subset than runtime
-contracts. Admitting a schema as a contract does not guarantee generation support.
-
 The [generation consumer](https://github.com/gleam-dream/json_blueprint/blob/main/examples/codegen/README.md)
-shows a separate build task, generated records, application policy, and
-production compilation. Generation does not create new native types at
+shows a generation task, a check of the committed module, and production
+compilation. Generation does not create new native types at
 application runtime.

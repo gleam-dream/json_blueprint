@@ -1,22 +1,15 @@
 #!/bin/sh
-# Run from the repository Nix shell. Generation is an explicit build task.
+# Test the example that generates a codec from a typed definition, in a copy.
+# Run from the repository Nix shell.
 set -eu
 cd "$(dirname "$0")/.."
 repository=$(pwd)
 consumer="$repository/examples/codegen"
 output=$(mktemp -d)
 trap 'rm -rf "$output"' EXIT HUP INT TERM
-(
-  cd "$consumer/generate"
-  rm -rf build/dev/erlang/schema_order_generate build/dev/javascript/schema_order_generate
-
-  gleam build --warnings-as-errors
-  SCHEMA_OUTPUT="$output" gleam run -m generate_order
-)
 
 mkdir -p "$output/consumer"
-cp -R "$consumer/src" "$consumer/test" "$consumer/schema" "$consumer/check-generated.sh" "$consumer/gleam.toml" "$consumer/manifest.toml" "$output/consumer/"
-cp -R "$output/commerce" "$output/projection" "$output/consumer/src/"
+cp -R "$consumer/src" "$consumer/test" "$consumer/check-generated.sh" "$consumer/gleam.toml" "$consumer/manifest.toml" "$output/consumer/"
 python3 - "$output/consumer/gleam.toml" "$repository" <<'PYCODE'
 import json
 from pathlib import Path
@@ -78,19 +71,5 @@ PYCODE
   cd "$output/production"
   for target in erlang javascript; do
     gleam build --target="$target" --warnings-as-errors
-  done
-  # The positive production build above rules out unrelated dependency failures.
-  cp "$repository/examples/codegen/number_is_not_float.gleam.txt" src/number_is_not_float.gleam
-  for target in erlang javascript; do
-    if gleam check --target="$target" >number-negative.log 2>&1; then
-      echo "An exact Number was accepted as a native Float" >&2
-      exit 1
-    fi
-    for expected in 'Type mismatch' 'number_is_not_float.gleam' 'Number' 'Float'; do
-      if ! grep -qF "$expected" number-negative.log; then
-        cat number-negative.log >&2
-        exit 1
-      fi
-    done
   done
 )

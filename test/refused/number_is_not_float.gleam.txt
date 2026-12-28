@@ -1,0 +1,7 @@
+//// expect: Expected type:
+//// An exact number does not become a float without a conversion.
+import json/blueprint/number.{type Number}
+
+pub fn f(exact: Number) -> Float {
+  exact
+}

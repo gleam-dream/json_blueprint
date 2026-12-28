@@ -3,35 +3,32 @@
 #let accent = "violet"
 #let body = [
   #section(title: "Foundation", lead: [Development tools return reviewable Gleam source for native types and codecs. The application build owns writing, formatting and compiling that source.], body: [
-    #goal(title: "Generate reviewable native source")[A caller-authored typed definition or an admitted closed-object schema produces Gleam source that compiles to a codec with the behavior of the public combinators.]
+    #goal(title: "Generate reviewable native source")[A caller-authored typed definition produces Gleam source that compiles to a codec with the behavior of the public combinators.]
     #invariant(title: "Generation never discards a supported constraint", enforcement: "partial")[Descriptions, exact bounds, requiredness, and wire names survive lowering. A shape the generator cannot lower returns a located failure instead of a weaker codec.]
     #invariant(title: "A failed generation returns no module", enforcement: "mechanism")[Invalid names, name collisions, and unsupported shapes return a typed failure. No partial source is returned, and generation performs no file effect.]
-    #principle(title: "Keep generation out of application runtime")[Generated applications depend on the contracts runtime and their compiled source. The build compiler, not schema text at runtime, supplies each native type.]
+    #principle(title: "Keep generation out of application runtime")[Generated applications depend on the contracts runtime and their compiled source. The caller writes each native type; no type is made from a schema. #adr(34)]
     #points(
-      [The generators share the json_blueprint package with the runtime; their placement is recorded in #adr(8). Contracts supplies the codec, schema, and runtime helpers that generated source uses, as declared in #lnk("../../CONTEXT-MAP.md")[the context map].],
+      [The generator shares the json_blueprint package with the runtime; its placement is recorded in #adr(8). Contracts supplies the codec, schema, and runtime helpers that generated source uses, as declared in #lnk("../../CONTEXT-MAP.md")[the context map].],
     )
   ])
 
   #pagebreak(weak: true)
   #pending-ledger(
-    pending-entry(title: "Broader runtime-schema generation is not designed", kind: "build", since: "2026-10-08", adr: [#adr(8)])[Selected naming overrides, shared named definitions, string and numeric enums, tagged and broader unions, format sets (codec.formats, #adr(23); the schema generator refuses their anyOf as an unknown shape and typed definitions have no format form), aliases, recursive forms, and a general command-line workflow are outside generation. The build compiler creates each native type, so parsing a schema at application runtime cannot supply a typed codec. Formatter integration and upgrade fixtures remain tooling work beyond the focused consumer integration tests; committed-output freshness is reviewed manually.],
+    pending-entry(title: "Wider typed generation is not designed", kind: "build", since: "2026-10-08", adr: [#adr(8)])[Exact numbers, tagged unions, format sets (codec.formats, #adr(23)), shared and recursive definitions, type aliases, and a general command-line workflow are outside generation. Formatter integration and upgrade fixtures remain tooling work beyond the consumer integration tests.],
   )
 
   #pagebreak(weak: true)
-  #section(title: "System at a glance", lead: [Three generators lower definitions and schemas to source; each returns a module and starts no process.], body: [
-    #diagram(altitude: "L3", viewpoint: "dataflow", title: "Generators and output", caption: [Generators run at build time. Generated source uses specialized typed functions or public codec combinators, with shared contracts-runtime admission and conversion helpers.], flow: "top-to-bottom", nodes: (
+  #section(title: "System at a glance", lead: [The generator lowers a definition to source. It returns a module and starts no process.], body: [
+    #diagram(altitude: "L3", viewpoint: "dataflow", title: "Generator and output", caption: [The generator runs at build time. Generated source uses specialized typed functions, with shared contracts-runtime admission and conversion helpers.], flow: "top-to-bottom", nodes: (
       (id: "typed", label: "Typed-definition generator", kind: "component", tint: "violet"),
-      (id: "schema", label: "Schema-driven generator", kind: "component", tint: "violet"),
       (id: "materializer", label: "Schema materializer", kind: "component", tint: "violet"),
       (id: "output", label: "Generated module", kind: "value-object", tint: "violet"),
       (id: "runtime", label: "Contracts runtime", kind: "bounded-context", tint: "teal"),
     ), edges: (
       (from: "typed", to: "runtime", relation: "dependency", label: "codec constructors, internal helpers"),
-      (from: "schema", to: "runtime", relation: "dependency", label: "schema model, codec names"),
       (from: "materializer", to: "runtime", relation: "dependency", label: "schema tree helpers"),
       (from: "typed", to: "output", relation: "dataflow", label: "returns source"),
-      (from: "schema", to: "output", relation: "dataflow", label: "returns source"),
-      (from: "materializer", to: "output", relation: "dataflow", label: "returns source"),
+      (from: "typed", to: "materializer", relation: "dependency", label: "schema expression, name checks"),
     ))
   ])
 
@@ -66,76 +63,10 @@
     ]
     #subsection(title: "Schema materialization")[
       #points(
-        [The internal materializer writes the expression that implements #term("term-schema-materialization"): it reconstructs checked schema structure without constructing codec callbacks. Both generators use it, with its checks of module and accessor names and its escaping of labels as data.],
+        [The internal materializer writes the expression that implements #term("term-schema-materialization"): it reconstructs checked schema structure without constructing codec callbacks. The typed-definition generator uses it, with its checks of module and accessor names and its escaping of labels as data.],
         [A generated schema function may allocate a schema tree on each call. It establishes no constant-evaluation or constant-time lookup guarantee.],
         [Lowering emits supported tree constructors and preserves descriptions, child schemas, property requiredness, and variant payload presence. Unknown or unsupported structure returns a located MaterializationError rather than dropping constraints.],
         [Sources: #lnk("../../../src/json/blueprint/codegen/internal/schema_materialize.gleam")[materializer] and #lnk("../../../test/schema_materialization_test.gleam")[schema materialization evidence].],
-      )
-    ]
-    #subsection(title: "Schema-driven native generator")[
-      #answers(title: "Schema generation boundary", responsibility: [Generate native record types and a typed codec from an admitted closed-object schema.], interface: [json/blueprint/codegen/schema.compile(module_path: String, name: String, schema: codec.Schema) returns Result(codegen.GeneratedModule, schema.CompileError).], interactions: [The build compiler creates native types from returned source. Generated codec expressions use public codec combinators.], invariants: [No supported constraint is discarded. Native fields retain their original wire names through their codecs.], failure: [Typed generation failures distinguish invalid names, conflicting names, and unsupported shapes with logical schema paths. No partial module is returned.])
-      #points(
-        [The #term("term-schema-driven-generator") accepts only a closed-object root. The explicit name is a validated lowercase accessor stem: order selects public Order and `order_codec()`. The module path follows the existing generator's source-path validation.],
-        [Generated root and nested record types are public so consumers can construct native values. Only the root codec accessor is public; nested codec functions are private. Generated applications depend on JSON Blueprint and their compiled source; generation runs only when explicitly invoked.],
-        [The generated module uses ordinary public codec constructors and the record builder. It does not emit a second Value validator or route through the typed-definition generator's specialized emitter. Caller mappings from generated records to business types remain application-owned.],
-        [Calling the root accessor constructs its codec and binds child codec definitions before the record's block. Exact bounds are reconstructed during that construction; retaining the returned codec reuses those child definitions and bounds across conversions, while their operations are built on each use like any codec's. Each accessor call constructs a new codec without a global cache.],
-      )
-      #md-table(3, (
-        [Admitted schema shape], [Native type], [Preserved behavior],
-        [Closed object], [Public named record], [Requiredness, original wire names, and closed-object decoding],
-        [String / boolean], [String / Bool], [Primitive conversion],
-        [Integer / inclusive integer range], [Int], [Target-specific native projection and inclusive bounds],
-        [Number / inclusive number range], [Number], [Exact mathematical values and exact inclusive bounds],
-        [List / pair], [List(a) / `#(a, b)`], [Item conversion and exact pair length],
-        [Nullable], [Option(a)], [Existing nullable codec semantics],
-        [Optional object property], [Option(a)], [None omits the property; Some encodes through its child codec],
-      ))
-      #points(
-        [Optional nullable properties use Option(Option(a)). None means missing, Some(None) means explicit null, and Some(Some(value)) means present non-null data. No admitted schema holds a nullable directly inside a nullable: codec definition refuses it, and document loading reads it as the inner nullable. #adr(24) #adr(25)],
-        [Schema descriptions and exact numeric bounds survive generation. Object properties are sorted by Unicode codepoint order of their original wire names before traversal and source emission, so input property order does not select names or layout.],
-        [Native Int bounds retain the ordinary codec's target-specific limits. A bound admitted on Erlang may exceed JavaScript's safe-integer range; generated source must be checked on each intended target, where warnings-as-errors compilation and codec definition validation refuse unsafe integer bounds. Exact Number bounds remain independent of native Int and Float representation.],
-        [String enums, tagged unions, AnySchema, future OtherSchema, and every unsupported root produce located generation failures. Admitting a schema for runtime validation does not imply admitting it for native generation.],
-      )
-      #subsection(title: "Generated names and failures")[
-        #points(
-          [Native field names retain lowercase ASCII letters and digits. Each uppercase ASCII letter becomes lowercase and starts an underscore-separated word; runs of non-ASCII or nonalphanumeric delimiters collapse to one underscore. Leading and trailing underscores are removed, digit-leading results receive `field_`, Gleam keywords receive a trailing underscore, and an empty result is rejected.],
-          [A nested object stem joins its parent stem and normalized field name with an underscore. List children append `_item`; pair children append `_first` or `_second`; nullable wrappers keep the stem. Pascal-case conversion supplies record type and constructor names.],
-          [Native field collisions are rejected within one record. Generated type collisions are rejected across the module, including conflicts with builtin or used imported type names. Failures retain both origins as schema locations or reserved-name markers; the generator never assigns ordinal suffixes to hide a collision.],
-          [CompileError distinguishes invalid module paths, invalid root or field names, name collisions, and unsupported shapes. Locations use codec.PathSegment in the logical canonical rendered schema, including properties and collection positions; they are not byte offsets in the original document.],
-          [Module source is returned as a #term("term-generated-module"). The caller owns writing, formatting, compiling, reviewing, and drift checking the source. Generation starts no process, stores no global state, and adds no runtime cache.],
-        )
-      ]
-      #behavior(title: "A supported schema supplies compilable native records", level: "boundary", area: "Schema generation")[
-        #given[An admitted closed-object schema uses supported child forms and nonconflicting names.]
-        #given[Its integer bounds fit the intended target's native Int.]
-        #when[The caller generates the supported schema module.]
-        #then[The returned source compiles into public root and nested native records with a public root codec accessor.]
-        #then[The codec preserves the schema's supported constraints, descriptions, and wire names.]
-      ]
-      #behavior(title: "Native outbound values retain numeric constraints", level: "boundary", area: "Schema generation")[
-        #given[A generated native record contains a value outside a declared inclusive numeric bound.]
-        #when[The application encodes the record through its generated codec.]
-        #then[Encoding fails with the ordinary codec's located bound failure.]
-      ]
-      #behavior(title: "Optional nullable fields preserve three states", level: "boundary", area: "Schema generation")[
-        #given[A generated record has an optional nullable property.]
-        #when[The application converts a value through the generated codec.]
-        #then[Missing, explicit null, and present non-null values remain distinct native and wire states.]
-      ]
-      #behavior(title: "Unrepresentable source fails before a module is returned", level: "boundary", area: "Schema generation")[
-        #given[A schema has an unsupported shape or an invalid or conflicting generated name.]
-        #when[The caller generates its module.]
-        #then[Generation returns the typed failure and its applicable logical schema locations.]
-        #then[No partial source module is returned and no constraint is silently removed.]
-      ]
-      #behavior(title: "Equivalent property order regenerates identical source", level: "boundary", area: "Schema generation")[
-        #given[Two supported schemas differ only in object property order and use the same selected module path and root name.]
-        #when[The caller generates both modules.]
-        #then[Their sources are identical.]
-      ]
-      #points(
-        [The #lnk("../../../examples/codegen/README.md")[separate consumer] loads an order schema, compiles generated records, adds an application-owned envelope and dispatch policy, and tests failure recovery. Its separate generation task owns file effects and works before the generated application module exists. The same consumer generates a fixed queue payload from a typed definition whose enum names every constructor; that definition refers to the application's native types, so it and its runner are development modules of the consumer. The #lnk("../../../scripts/check-schema-consumer.sh")[consumer check] regenerates source into a disposable consumer, requires the regenerated typed module to equal the committed one, builds with warnings as errors and runs the consumer tests on both targets, and compiles a production copy without development dependencies.],
-        [The consumer's two-target corpus uses portable native bounds. Acceptance comparison distinguishes exact wire acceptance from native Int projection failures; it does not claim full-profile parity or general JSON Schema conformance. CPU, construction, generation, and allocation measurements are separate evidence and impose no timing assertion on semantic tests. #adr(8) records the implementation choice.],
       )
     ]
     #subsection(title: "Generated parity and verification")[
@@ -148,8 +79,8 @@
       ]
       #points(
         [The package gate formats regenerated source and compares it with the retained modules. Generated fixture tests compile those modules, compare schema bytes and behavior, and run both targets. Named mapping references need parity evidence beyond source type checking.],
-        [A separate consumer regenerates its module, compares it with committed output, runs its tests on both targets, and builds an isolated production copy without development dependencies. The same consumer owns the acceptance corpus and the comparison harness for cost measurements.],
-        [Benchmarks of generation, codec construction, and conversion are observations rather than semantic limits. #adr(10) records the method and the accepted findings.],
+        [The #lnk("../../../examples/codegen/README.md")[separate consumer] generates a fixed queue payload from a typed definition whose enum names every constructor. That definition refers to the application's native types, so it and its runner are development modules of the consumer. The #lnk("../../../scripts/check-codegen-consumer.sh")[consumer check] works in a disposable copy: it requires the regenerated module to equal the committed one, builds with warnings as errors and runs the consumer tests on both targets, and compiles a production copy without development dependencies.],
+        [Benchmarks of codec construction and conversion are observations rather than semantic limits. #adr(10) records the method and the accepted findings.],
       )
     ]
   ])

@@ -1,7 +1,7 @@
 # Benchmarks
 
-Local timing and allocation observations for the runtime contracts, the codec
-paths and the schema-driven generator. They describe specific checkouts and
+Local timing and allocation observations for the runtime contracts and the codec
+paths. They describe specific checkouts and
 machines, give no guarantee for a published release or another workload, and
 never gate a change. The [oracle](ORACLE.md) is the companion document for
 correctness evidence. The [design](design/design.typ#repository-verification)
@@ -13,7 +13,6 @@ states the verification model, and [AGENTS.md](../AGENTS.md#references) points h
 | --- | --- |
 | `scripts/benchmark.sh` | Runtime and generated codecs versus vanilla native encoding/decoding; construction and schema operations |
 | `scripts/parser_benchmark.py` | Current strict Value parsing versus native parsing, on both targets; fresh-process timing and peak RSS |
-| `scripts/schema_generation_benchmark.py` | Generated, handwritten and dynamic schema-consumer operations |
 | `gleam run -m copy_cost_profile_runner` | Copied, serialized and in-heap size of record-heavy codecs on the BEAM |
 | `gleam run -m record_benchmark_runner` | One use of a record codec and lists of records, on either target |
 | `gleam run -m render_benchmark_runner` | `value.to_string` on deeply nested and wide values, on either target |
@@ -56,8 +55,6 @@ fixtures remain maintained separately.
 
 ```sh
 sh scripts/benchmark.sh                       # current codegen harness on both targets
-nix develop --command python3 scripts/schema_generation_benchmark.py \
-  --output /tmp/schema-generation-results
 nix develop --command python3 scripts/parser_benchmark.py \
   --output /tmp/parser-results --trials 3
 ```
@@ -135,6 +132,9 @@ early name failures before the dictionary. The baseline is commit
   inputs per runtime matched the baseline's outcomes.
 
 ### Schema-driven generation, 2026-10-08
+
+The generator measured here, its example and its runner are removed
+([ADR 0034](adr/0034-remove-the-generator-of-types-from-a-schema.md)).
 
 Generated native `Order` codecs (G) against a handwritten public-combinator codec
 (H) and a runtime contract over prebuilt `Value` (D). Native conversion constructs
@@ -331,7 +331,7 @@ Copy size, bytes on a 64-bit BEAM, flat / in-heap, from
 Where flat exceeds in-heap in the candidate, the fixture shares a value between
 layers, or a union variant's reference is held by the variant and its tagging
 function; `test/codec_input_once_test.gleam` asserts both bounds per combinator.
-The schema-generated order codec of `examples/codegen`, unchanged, copies in
+The schema-generated order codec that `examples/codegen` held then copies in
 1,912 bytes against 105,112 (1,832 in-heap), and the generated export job codec
 in 944 bytes against 1,376 for the runtime codec from the same definition.
 

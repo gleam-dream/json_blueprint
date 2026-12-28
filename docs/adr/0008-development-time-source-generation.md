@@ -2,7 +2,7 @@
 
 <a id="adr-0008"></a>
 
-- **Status.** The closing statement that the ADR 0011 version hold remains in force is superseded by [ADR-0013](0013-prepare-the-consolidated-package-as-2-0-0.md#adr-0013), recorded the same day, which ended the hold. The sentence on schema materialization is superseded by [ADR-0032](0032-remove-the-export-of-a-module-of-schemas.md#adr-0032).
+- **Status.** The closing statement that the ADR 0011 version hold remains in force is superseded by [ADR-0013](0013-prepare-the-consolidated-package-as-2-0-0.md#adr-0013), recorded the same day, which ended the hold. The sentence on schema materialization is superseded by [ADR-0032](0032-remove-the-export-of-a-module-of-schemas.md#adr-0032). The generation of types from a schema is superseded by [ADR-0034](0034-remove-the-generator-of-types-from-a-schema.md#adr-0034).
 
 - **Decision.** The typed-definition generator is a dev-only package. Runtime applications use generated source and stable major-version runtime helpers. Schema materialization remains a distinct internal experiment. Full schema-driven native generation remains intended capability.
 - **Rationale.** Generation needs explicit source references and a compiler to establish native types. Keeping it outside application dependencies avoids a runtime type-generation fiction and unnecessary generator machinery in the ordinary facade.
@@ -25,7 +25,7 @@
 - **Portability.** Generated integer codecs preserve Erlang's supported native bounds instead of silently narrowing the schema to JavaScript's safe-integer range. Callers compile and check generated source for each intended target; the shared consumer corpus covers portable bounds, while exact Number keeps a separate representation contract.
 - **Construction.** Generated accessors prebind child codecs and exact bounds before record continuations. Retaining one constructed codec avoids repeating that setup during field conversion without introducing a global cache or changing caller ownership.
 - **Determinism.** Original wire names sort by Unicode codepoint order across runtimes. Normalization starts a new underscore-separated word for each uppercase ASCII letter, so acronym handling has one explicit rule instead of target-dependent segmentation.
-- **Acceptance.** The [separate consumer](https://github.com/lostbean/json_blueprint/blob/ada6bb18e1b1f5ba3ecb7cfd86fa26e0560d9ac3/codegen/consumer/README.md), [regeneration and isolated-build check](../../scripts/check-schema-consumer.sh), and package gate established the closed-object slice on Erlang and Node. The consumer keeps generation effects outside the production dependency graph and exercises an application envelope, domain policy, located recovery, native projection, and missing/null/value distinctions.
+- **Acceptance.** The [separate consumer](https://github.com/lostbean/json_blueprint/blob/ada6bb18e1b1f5ba3ecb7cfd86fa26e0560d9ac3/codegen/consumer/README.md), [regeneration and isolated-build check](../../scripts/check-codegen-consumer.sh), and package gate established the closed-object slice on Erlang and Node. The consumer keeps generation effects outside the production dependency graph and exercises an application envelope, domain policy, located recovery, native projection, and missing/null/value distinctions.
 - **Measurement.** The retained summary under `docs/benchmarks/schema-generation-2026-10-08/` records generation, codec construction, CPU, and allocation separately. The results per trial, with their source provenance, are in repository history at commit `3346cd6`; [BENCHMARKS.md](../BENCHMARKS.md#schema-driven-generation-2026-10-08) summarizes it; [ADR-0010](0010-retain-benchmark-observations-as-non-asserting-evidence.md#adr-0010) records its findings. Measurements support cost comparisons for those fixtures; broader generation and conformance obligations remain unresolved.
 
 ## Package consolidation, 2026-10-25
@@ -44,8 +44,8 @@
   in its generation task and production application. Production conversion does
   not invoke generation.
 - **Evidence.** [Generator source](../../src/json/blueprint/codegen.gleam),
-  [schema generator](../../src/json/blueprint/codegen/schema.gleam),
+  [schema generator](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/src/json/blueprint/codegen/schema.gleam),
   [compiled parity fixtures](../../test/compiled_codec_test.gleam) and the
-  [isolated consumer check](../../scripts/check-schema-consumer.sh) cover the
+  [isolated consumer check](../../scripts/check-codegen-consumer.sh) cover the
   consolidated boundary on both targets. The release-version hold in ADR 0011
   remains in force.

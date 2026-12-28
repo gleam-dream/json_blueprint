@@ -4,7 +4,6 @@
 *.ez
 /build
 /examples/codegen/build
-/examples/codegen/generate/build
 erl_crash.dump
 .render/
 .ci-results/

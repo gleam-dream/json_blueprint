@@ -43,7 +43,6 @@
             "docs/design/*"
             "build/*"
             "examples/codegen/build/*"
-            "examples/codegen/generate/build/*"
             "examples/build/*"
             ".ci-results/*"
           ];
