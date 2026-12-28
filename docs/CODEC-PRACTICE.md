@@ -120,11 +120,6 @@ These timings are dated observations, not guarantees.
 [ADR 0010](adr/0010-retain-benchmark-observations-as-non-asserting-evidence.md)
 records the measurement policy.
 
-The schema-driven generator (`json/blueprint/codegen/schema`) is a third path:
-it turns a closed-object JSON Schema into native records and an ordinary
-combinator codec. Its output is combinator code, so the rules below apply to
-it on 2.1.x.
-
 ## Write combinator codecs that copy cheaply
 
 With a minimum of 2.2.0, skip rules 1 and 3 and reverse rule 2: a record codec
@@ -244,7 +239,6 @@ Measured flat sizes on 2.1.1 (on 2.2.0 the answer codec copies in 464 B and
 | Codec | `let`-bound children | Children built in their fields |
 | --- | ---: | ---: |
 | [`child_codecs`](../examples/src/examples/child_codecs.gleam) answer codec | 19.7 kB | 1.6 kB |
-| Codegen consumer submission envelope (`order_app.submission_codec`) | 1.26 MB | 1.7 kB |
 | [`child_codecs`](../examples/src/examples/child_codecs.gleam) reply codec, contact codec as a parameter | 19.7 kB (later field) | 3.0 kB (first field) |
 | A consumer's model-answer codec ([observation](BENCHMARKS.md#generated-and-combinator-codecs-in-a-consumer-2026-11-19)) | 88.6 kB | 1.9 kB |
 
@@ -562,10 +556,6 @@ Generated modules have these costs:
   out a constructor of its type produces a module that does not compile; list
   every constructor. Up to 2.1.1, a definition that named every constructor
   produced `Unreachable pattern` warnings instead.
-
-The schema-driven generator binds each child codec with `let` before its field
-chain, the form that rule 1 forbids on 2.1.x. There its order codec copies in
-105 kB; on 2.2.0 the same generated source copies in 1.9 kB.
 
 On 2.1.x, even when every rule is followed, a record codec holds each
 continuation in about twelve callbacks, so a copied record codec costs several

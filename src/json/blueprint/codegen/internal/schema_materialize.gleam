@@ -48,7 +48,7 @@ const gleam_keywords = [
   "panic", "pub", "test", "todo", "try", "type", "use",
 ]
 
-pub fn is_gleam_keyword(name: String) -> Bool {
+fn is_gleam_keyword(name: String) -> Bool {
   list.contains(gleam_keywords, name)
 }
 

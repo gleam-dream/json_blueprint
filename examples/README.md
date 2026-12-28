@@ -40,8 +40,8 @@ a type that contains itself with `codec.recursive`.
 [`migration_from_4_test.gleam`](test/migration_from_4_test.gleam) holds the new
 form of each kind of 4.x field.
 
-Build-time code generation, from a schema and from a typed definition, is the
-separate [`examples/codegen`](codegen/README.md).
+Build-time code generation from a typed definition is the separate
+[`examples/codegen`](codegen/README.md).
 
 Follow the [migration guide](../docs/MIGRATION.md) for the package upgrade
 steps and the separate review of codec wire formats.
