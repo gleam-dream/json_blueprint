@@ -14,6 +14,6 @@ gleam_json = ">= 3.0.0 and < 4.0.0"
 gleeunit = ">= 1.0.0 and < 2.0.0"
 
 [[documentation.pages]]
-title = "Migrating to 4.0"
+title = "Migrating to 5.0"
 path = "migration.html"
 source = "./docs/MIGRATION.md"

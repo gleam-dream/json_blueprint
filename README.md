@@ -9,8 +9,10 @@
 > - No codec needs a placeholder value: `codec.placeholder`, `codec.decoder`
 >   and `contract.decode` are removed.
 > - `try_map` refuses to write a value that it would not read back.
-> - `json/blueprint/codegen/schema` is removed. Generate a module that an
->   earlier version wrote again.
+> - Run the generator again for each module that an earlier version of it
+>   wrote.
+> - `json/blueprint/codegen/schema`, which made types from a schema, is
+>   removed. Keep a module that it wrote as ordinary source.
 > - Dependents move their range to `>= 5.0.0 and < 6.0.0`.
 
 [![CI](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml)
