@@ -1,17 +1,19 @@
 # JSON Blueprint
 
-> **Version 4.0.0 is a breaking release.** Read the
+> **Version 5.0.0 is a breaking release.** Read the
 > [migration guide](https://github.com/gleam-dream/json_blueprint/blob/main/docs/MIGRATION.md)
-> before upgrading from 3.x or earlier.
+> before upgrading.
 >
-> - `contract.value_codec` is a `Codec(ValidatedValue)`: encoding writes a
->   value validated by `contract.validate`.
-> - A `nullable` around a codec that can write `null`, such as another
->   `nullable` or `value()`, is a definition mistake, `NestedNullable`.
-> - `DefinitionError` gains `NestedNullable`, `EmptyFormats` and
->   `OverlappingFormats`; generated enum encoders match every constructor.
-> - Encoding still returns a `Result`, as in 3.x.
-> - Dependents move their range to `>= 4.0.0 and < 5.0.0`.
+> - A record codec opens with `use <- codec.record` and ends with
+>   `codec.build`. Its field lines stay as they are.
+> - No codec needs a placeholder value: `codec.placeholder`, `codec.decoder`
+>   and `contract.decode` are removed.
+> - `try_map` refuses to write a value that it would not read back.
+> - Run the generator again for each module that an earlier version of it
+>   wrote.
+> - `json/blueprint/codegen/schema`, which made types from a schema, is
+>   removed. Keep a module that it wrote as ordinary source.
+> - Dependents move their range to `>= 5.0.0 and < 6.0.0`.
 
 [![CI](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/gleam-dream/json_blueprint/actions/workflows/test.yml)
 [![json_blueprint on Hex](https://img.shields.io/hexpm/v/json_blueprint?label=Hex%3A%20json_blueprint)](https://hex.pm/packages/json_blueprint)
@@ -83,15 +85,11 @@ acceptance, while a `Codec(a)` owns conversion to and from an application type.
 
 ## Installation
 
-Install JSON Blueprint 4 from Hex:
+Install JSON Blueprint 5 from Hex:
 
 ```sh
-gleam add json_blueprint@4
+gleam add json_blueprint@5
 ```
-
-The rest of this page describes the next major version, which is not released
-yet. For version 4, read
-[its own page](https://github.com/gleam-dream/json_blueprint/blob/v4.0.0/README.md).
 
 The 1.x `json/blueprint` and `json/blueprint/schema` modules are removed in
 3.0; 2.x releases still include them. Before upgrading an existing
